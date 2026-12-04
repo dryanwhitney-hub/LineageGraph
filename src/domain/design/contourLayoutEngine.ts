@@ -1137,6 +1137,13 @@ export function computeSynchronizedContourLayout(
     const lvl = orderedLevelNums[i];
     const contentH = Math.max(64, maxHeightByLevel.get(lvl) ?? 64);
     const totalBandH = contentH + LEVEL_PAD_TOP + LEVEL_PAD_BOTTOM;
+    const prevLvl = i > 0 ? orderedLevelNums[i - 1] : undefined;
+    const gapAboveLowerLevel = prevLvl !== undefined ? Math.min(lvl, prevLvl) : undefined;
+    const gapAboveDelta =
+      gapAboveLowerLevel !== undefined
+        ? masterDoc.groupRules[`__level_gap__::${gapAboveLowerLevel}`]?.relativeDeltaX ?? 0
+        : undefined;
+
     const band: SceneLevelBand = {
       level: lvl,
       label: `Ebene ${lvl}`,
@@ -1145,6 +1152,8 @@ export function computeSynchronizedContourLayout(
       height: totalBandH,
       contentTopY: cursorY + LEVEL_PAD_TOP,
       contentHeight: contentH,
+      gapAboveLowerLevel,
+      gapAboveDelta,
     };
     levels.push(band);
     levelByNum.set(lvl, band);
@@ -1152,8 +1161,12 @@ export function computeSynchronizedContourLayout(
     if (i < orderedLevelNums.length - 1) {
       const lowerLvl = Math.min(lvl, orderedLevelNums[i + 1]);
       const edgeCnt = parentEdgeCountByLevelGap.get(lowerLvl) ?? 1;
-      const dynamicChannelGap = BASE_CHANNEL_GAP_Y + Math.min(18, Math.max(0, edgeCnt - 1)) * LEVEL_LANE_STEP_Y;
-      cursorY += totalBandH + dynamicChannelGap;
+      const dynamicChannelGap =
+        BASE_CHANNEL_GAP_Y + Math.min(18, Math.max(0, edgeCnt - 1)) * LEVEL_LANE_STEP_Y;
+      const manualGapDelta = masterDoc.groupRules[`__level_gap__::${lowerLvl}`]?.relativeDeltaX ?? 0;
+      const effectiveGap = dynamicChannelGap + manualGapDelta;
+      // Erlaubt auch negative Abstände zum Übereinanderschieben von Sub-Ebenen, ohne die Ebenenreihenfolge umzukehren
+      cursorY += Math.max(0, totalBandH + effectiveGap);
     }
   }
 
@@ -1304,8 +1317,22 @@ export function computeSynchronizedContourLayout(
     const maxBand = levelByNum.get(st.levelMax);
     if (!minBand || !maxBand) continue;
 
-    const topEdge = Math.min(minBand.topY, maxBand.topY) - SUBTREE_FRAME_PAD_Y;
-    const bottomEdge = Math.max(minBand.bottomY, maxBand.bottomY) + SUBTREE_FRAME_PAD_Y;
+    let rawMinTop = Infinity;
+    let rawMaxBottom = -Infinity;
+    for (let l = st.levelMin; l <= st.levelMax; l++) {
+      const b = levelByNum.get(l);
+      if (b) {
+        if (b.topY < rawMinTop) rawMinTop = b.topY;
+        if (b.bottomY > rawMaxBottom) rawMaxBottom = b.bottomY;
+      }
+    }
+    if (!Number.isFinite(rawMinTop) || !Number.isFinite(rawMaxBottom)) {
+      rawMinTop = Math.min(minBand.topY, maxBand.topY);
+      rawMaxBottom = Math.max(minBand.bottomY, maxBand.bottomY);
+    }
+
+    const topEdge = rawMinTop - SUBTREE_FRAME_PAD_Y;
+    const bottomEdge = rawMaxBottom + SUBTREE_FRAME_PAD_Y;
     const frameX = entry.minX;
     const frameY = topEdge;
     const frameW = Math.max(120, entry.maxX - entry.minX);

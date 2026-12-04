@@ -1300,6 +1300,43 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     layoutRevision.value++;
   }
 
+  function getLevelGapDelta(lowerLevel: number): number {
+    const doc = activeDocument.value;
+    if (!doc) return 0;
+    return doc.groupRules[`__level_gap__::${lowerLevel}`]?.relativeDeltaX ?? 0;
+  }
+
+  function setLevelGapLive(lowerLevel: number, deltaPx: number) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    const ruleKey = `__level_gap__::${lowerLevel}`;
+    const rule = ensureGroupRule(doc, ruleKey, null);
+    rule.relativeDeltaX = Math.round(deltaPx * 10) / 10;
+    isDirty.value = true;
+    layoutRevision.value++;
+  }
+
+  function adjustLevelGap(lowerLevel: number, stepPx: number) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    const cur = getLevelGapDelta(lowerLevel);
+    const ruleKey = `__level_gap__::${lowerLevel}`;
+    const rule = ensureGroupRule(doc, ruleKey, null);
+    rule.relativeDeltaX = Math.round((cur + stepPx) * 10) / 10;
+    saveDraftToLocal();
+  }
+
+  function resetLevelGap(lowerLevel: number) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    const ruleKey = `__level_gap__::${lowerLevel}`;
+    if (!doc.groupRules[ruleKey]) return;
+    pushUndoSnapshot();
+    delete doc.groupRules[ruleKey];
+    saveDraftToLocal();
+  }
+
   function dockGroupCluster(
     sourceGroupKey: string,
     targetGroupKey: string,
@@ -2321,6 +2358,10 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     moveCardManualOffset,
     setGroupRelativeXLive,
     moveGroupRelativeXLive,
+    getLevelGapDelta,
+    setLevelGapLive,
+    adjustLevelGap,
+    resetLevelGap,
     hasManualOffset,
     resetManualOffset,
     dockGroupCluster,

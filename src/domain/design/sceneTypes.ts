@@ -138,6 +138,10 @@ export interface SceneLevelBand {
   height: number;
   contentTopY: number;
   contentHeight: number;
+  /** Lower level index (`min(lvl, prevLvl)`) identifying the vertical gap above this band */
+  gapAboveLowerLevel?: number;
+  /** Current manual pixel delta applied to the gap above this band (negative = overlapping) */
+  gapAboveDelta?: number;
 }
 
 export interface SceneBackgroundLayer {

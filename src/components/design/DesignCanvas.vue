@@ -136,6 +136,12 @@ const selectedCard = computed<ScenePersonCard | null>(() => {
   return sg.cards.find(c => c.personId === pid) || null;
 });
 
+const selectedLevelBand = computed(() => {
+  const card = selectedCard.value;
+  if (!card || !scene.value) return null;
+  return scene.value.levels.find(l => l.level === card.level) || null;
+});
+
 const selectedGroup = computed<SceneSiblingGroup | null>(() => {
   const sg = scene.value;
   if (!sg) return null;
@@ -388,6 +394,15 @@ type ActiveDragState =
       startClientX: number;
       startClientY: number;
     }
+  | {
+      kind: 'level_gap';
+      lowerLevel: number;
+      startClientY: number;
+      latestClientY: number;
+      startDeltaY: number;
+      undoPushed: boolean;
+      moved: boolean;
+    }
   | null;
 
 let activeDrag: ActiveDragState = null;
@@ -560,6 +575,21 @@ function onWaypointDragStart(edge: SceneConnectorEdge, axis: 'x' | 'y', e: Mouse
   window.addEventListener('mouseup', onGlobalMouseUp);
 }
 
+function startLevelGapDrag(lowerLevel: number, e: MouseEvent) {
+  if (e.button !== 0) return;
+  activeDrag = {
+    kind: 'level_gap',
+    lowerLevel,
+    startClientY: e.clientY,
+    latestClientY: e.clientY,
+    startDeltaY: props.store.getLevelGapDelta(lowerLevel),
+    undoPushed: false,
+    moved: false,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
 function flushDragFrame() {
   dragRafId = null;
   if (!activeDrag) return;
@@ -594,6 +624,13 @@ function flushDragFrame() {
       },
       false
     );
+  } else if (activeDrag.kind === 'level_gap') {
+    if (!activeDrag.undoPushed) {
+      props.store.beginInteractiveDrag();
+      activeDrag.undoPushed = true;
+    }
+    const worldDy = (activeDrag.latestClientY - activeDrag.startClientY) / z;
+    props.store.setLevelGapLive(activeDrag.lowerLevel, activeDrag.startDeltaY + worldDy);
   }
 }
 
@@ -626,6 +663,12 @@ function onGlobalMouseMove(e: MouseEvent) {
       dx,
       dy,
     };
+  } else if (activeDrag.kind === 'level_gap') {
+    const rawDy = e.clientY - activeDrag.startClientY;
+    if (!activeDrag.moved && Math.abs(rawDy) < 2) return;
+    activeDrag.moved = true;
+    activeDrag.latestClientY = e.clientY;
+    if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
   }
 }
 
@@ -651,6 +694,8 @@ function onGlobalMouseUp() {
       props.store.finishInteractiveDrag();
     }
   } else if (activeDrag.kind === 'bg' && activeDrag.moved) {
+    props.store.finishInteractiveDrag();
+  } else if (activeDrag.kind === 'level_gap' && activeDrag.moved) {
     props.store.finishInteractiveDrag();
   } else if (activeDrag.kind === 'edge' && preview && preview.kind === 'edge') {
     if (Math.abs(preview.dx) >= 1 || Math.abs(preview.dy) >= 1) {
@@ -738,7 +783,7 @@ function onMountExistingChange(ev: Event) {
           v-for="(lvl, idx) in scene.levels"
           :key="'lvl-' + lvl.level"
           class="design-level-band"
-          :class="{ 'is-odd': idx % 2 === 1 }"
+          :class="{ 'is-odd': idx % 2 === 1, 'is-overlapped': (lvl.gapAboveDelta ?? 0) < -40 }"
           :style="{
             left: levelBandExtent.left + 'px',
             top: lvl.topY + 'px',
@@ -746,7 +791,49 @@ function onMountExistingChange(ev: Event) {
             height: lvl.height + 'px',
           }"
         >
-          <span class="design-level-label">{{ lvl.label }}</span>
+          <div class="design-level-label-row">
+            <span class="design-level-label">{{ lvl.label }}</span>
+            <div
+              v-if="lvl.gapAboveLowerLevel !== undefined"
+              class="design-level-gap-controls"
+              @mousedown.stop
+              @click.stop
+            >
+              <button
+                type="button"
+                class="lvl-gap-drag"
+                title="Ebene vertikal ziehen (auch zum Übereinanderschieben von Sub-Ebenen)"
+                @mousedown.stop="startLevelGapDrag(lvl.gapAboveLowerLevel!, $event)"
+              >
+                ↕
+              </button>
+              <button
+                type="button"
+                class="lvl-gap-btn"
+                title="Abstand zur darüberliegenden Ebene verringern"
+                @click="store.adjustLevelGap(lvl.gapAboveLowerLevel!, -16)"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                class="lvl-gap-btn"
+                title="Abstand zur darüberliegenden Ebene vergrößern"
+                @click="store.adjustLevelGap(lvl.gapAboveLowerLevel!, 16)"
+              >
+                +
+              </button>
+              <button
+                v-if="lvl.gapAboveDelta"
+                type="button"
+                class="lvl-gap-reset"
+                :title="`Abstand zurücksetzen (${lvl.gapAboveDelta > 0 ? '+' : ''}${Math.round(lvl.gapAboveDelta)} px)`"
+                @click="store.resetLevelGap(lvl.gapAboveLowerLevel!)"
+              >
+                {{ lvl.gapAboveDelta > 0 ? '+' : '' }}{{ Math.round(lvl.gapAboveDelta) }}px ↺
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -976,11 +1063,11 @@ function onMountExistingChange(ev: Event) {
         </div>
 
         <div v-else class="floating-actions-row">
-          <!-- Gruppen-Wrapping (Spalten pro Reihe) -->
+          <!-- Gruppen-Wrapping (Spalten pro Reihe – auch mehrstufig 1..6) -->
           <div v-if="selectedGroup && selectedGroup.memberIds.length > 1" class="floating-chip-group">
             <span class="chip-label">Spalten:</span>
             <button
-              v-for="cols in [null, 2, 3, 4, 6]"
+              v-for="cols in [null, 1, 2, 3, 4, 5, 6]"
               :key="String(cols)"
               type="button"
               class="f-btn"
@@ -997,8 +1084,8 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Eine Ebene tiefer / weiter vom Spitzenahn"
-              @click="store.shiftGroupLevel(selectedGroup.groupKey, [selectedCard.personId], 1)"
+              title="Eine Ebene tiefer / Sub-Ebene erstellen"
+              @click="store.shiftGroupLevel(selectedGroup.groupKey, selectedGroup.memberIds, 1)"
             >
               +1
             </button>
@@ -1007,9 +1094,42 @@ function onMountExistingChange(ev: Event) {
               class="f-btn"
               title="Ebene zurücksetzen"
               :disabled="!selectedPersonRule || selectedPersonRule.levelOffset === 0"
-              @click="store.shiftGroupLevel(selectedGroup.groupKey, [selectedCard.personId], -1)"
+              @click="store.shiftGroupLevel(selectedGroup.groupKey, selectedGroup.memberIds, -1)"
             >
               -1
+            </button>
+          </div>
+
+          <!-- Ebenenabstand manuell anpassen (inkl. Übereinanderschieben von Sub-Ebenen) -->
+          <div
+            v-if="selectedLevelBand && selectedLevelBand.gapAboveLowerLevel !== undefined"
+            class="floating-chip-group"
+          >
+            <span class="chip-label">Abstand:</span>
+            <button
+              type="button"
+              class="f-btn"
+              title="Ebenenabstand verringern (bei Bedarf Sub-Ebenen übereinanderschieben)"
+              @click="store.adjustLevelGap(selectedLevelBand.gapAboveLowerLevel!, -16)"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              class="f-btn"
+              title="Ebenenabstand vergrößern"
+              @click="store.adjustLevelGap(selectedLevelBand.gapAboveLowerLevel!, 16)"
+            >
+              +
+            </button>
+            <button
+              v-if="selectedLevelBand.gapAboveDelta"
+              type="button"
+              class="f-btn"
+              :title="`Ebenenabstand zurücksetzen (${selectedLevelBand.gapAboveDelta > 0 ? '+' : ''}${Math.round(selectedLevelBand.gapAboveDelta)} px)`"
+              @click="store.resetLevelGap(selectedLevelBand.gapAboveLowerLevel!)"
+            >
+              ↺ {{ selectedLevelBand.gapAboveDelta > 0 ? '+' : '' }}{{ Math.round(selectedLevelBand.gapAboveDelta) }}
             </button>
           </div>
 
@@ -1286,12 +1406,22 @@ function onMountExistingChange(ev: Event) {
   background: rgba(255, 255, 255, 0.38);
 }
 
-.design-level-label {
+.design-level-band.is-overlapped {
+  border-top-color: rgba(245, 158, 11, 0.65);
+}
+
+.design-level-label-row {
   position: sticky;
   left: 16px;
   top: 8px;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin: 6px 14px;
+}
+
+.design-level-label {
+  display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.85);
@@ -1299,6 +1429,49 @@ function onMountExistingChange(ev: Event) {
   font-size: 10px;
   font-weight: 700;
   color: #64748b;
+}
+
+.design-level-gap-controls {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.lvl-gap-drag,
+.lvl-gap-btn,
+.lvl-gap-reset {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 1px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.lvl-gap-drag {
+  cursor: var(--cursor-ns-resize, ns-resize);
+  color: #2563eb;
+}
+
+.lvl-gap-drag:hover,
+.lvl-gap-btn:hover,
+.lvl-gap-reset:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.lvl-gap-reset {
+  color: #b45309;
+  background: #fef3c7;
 }
 
 /* Hintergrundbilder */
