@@ -666,7 +666,8 @@ export function generateInteractiveTreeHtml(
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="format-detection" content="telephone=no">
-    <meta name="generator" content="LineageGraph ${escapeHtmlAttr(APP_VERSION)}">${
+    <meta name="generator" content="LineageGraph ${escapeHtmlAttr(APP_VERSION)}">
+    <meta http-equiv="X-Clacks-Overhead" content="GNU Terry Pratchett">${
       creatorName ? `\n    <meta name="author" content="${escapeHtmlAttr(creatorName)}">` : ''
     }
     <link rel="icon" type="image/png" sizes="64x64" href="${ICON_LIGHT_FAVICON_DATA_URL}">
