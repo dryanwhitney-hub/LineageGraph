@@ -1,4 +1,4 @@
-export interface DesignCardConfig {
+export interface CardDisplayConfig {
   // Formatierungen pro Zeile (#1 bis #5)
   line1Bold: boolean;
   line1Italic: boolean;
@@ -15,7 +15,8 @@ export interface DesignCardConfig {
   showHenryId: boolean;
   showGeneration: boolean;
 
-  // #2: Name ist Pflichtfeld (mandatory)
+  // #2: Name (standardmäßig aktiv, optional ausblendbar)
+  showPersonName?: boolean;
 
   // #3
   lifeDatesLayout: 'multi' | 'single';
@@ -31,7 +32,9 @@ export interface DesignCardConfig {
   // #4: Ehe & Partner
   showMarriageCounter: boolean;
   showMarriageDate: boolean;
+  showMarriagePlace?: boolean;
   showSpouseName: boolean;
+  showSpouseHenryId?: boolean;
 
   // #5
   showSpouseBirthDate: boolean;
@@ -43,6 +46,8 @@ export interface DesignCardConfig {
   // Kompakte Platzersparnis: Leere Zeilen kosten keinen vertikalen Platz
   dynamicCompactHeight?: boolean;
 }
+
+export type DesignCardConfig = CardDisplayConfig;
 
 export interface DesignBackgroundConfig {
   visible: boolean;
@@ -67,7 +72,7 @@ export const DEFAULT_BACKGROUND_CONFIG: DesignBackgroundConfig = {
   locked: true,
 };
 
-export const DEFAULT_CARD_CONFIG: DesignCardConfig = {
+export const DEFAULT_CARD_CONFIG: CardDisplayConfig = {
   line1Bold: false,
   line1Italic: false,
   line2Bold: true,
@@ -79,6 +84,7 @@ export const DEFAULT_CARD_CONFIG: DesignCardConfig = {
   line5Bold: false,
   line5Italic: false,
 
+  showPersonName: true,
   showHenryId: true,
   showGeneration: true,
 
@@ -94,7 +100,9 @@ export const DEFAULT_CARD_CONFIG: DesignCardConfig = {
 
   showMarriageCounter: true,
   showMarriageDate: true,
+  showMarriagePlace: false,
   showSpouseName: true,
+  showSpouseHenryId: true,
 
   showSpouseBirthDate: false,
   showSpouseBirthPlace: false,
@@ -104,60 +112,6 @@ export const DEFAULT_CARD_CONFIG: DesignCardConfig = {
 
   dynamicCompactHeight: true,
 };
-
-/**
- * Grobe Vorschau-Höhe für die Einstellungs-Vorschaukarte (z. B. SettingsModal).
- */
-export function computeCardHeight(cfg: DesignCardConfig, maxSpouseCount: number = 0): number {
-  let h = 16;
-
-  if (cfg.showHenryId || cfg.showGeneration) {
-    h += 20;
-  }
-
-  h += 40;
-
-  const activeDatesCount = [cfg.showBirthDate, cfg.showChrDate, cfg.showDeathDate].filter(Boolean).length;
-  if (activeDatesCount > 0) {
-    h += cfg.lifeDatesLayout === 'single' ? 20 : activeDatesCount * 18;
-  }
-
-  const hasMarriage =
-    cfg.showSpouseName ||
-    cfg.showMarriageCounter ||
-    cfg.showMarriageDate ||
-    cfg.showDivorce ||
-    cfg.showSpouseBirthDate ||
-    cfg.showSpouseDeathDate;
-
-  if (hasMarriage && maxSpouseCount > 0) {
-    let perMarriage = 0;
-    if (cfg.showSpouseName || cfg.showMarriageCounter) perMarriage += 34;
-
-    const hasAnyMarriageDate = cfg.showMarriageDate || cfg.showDivorce;
-    const hasAnyLifeDate = cfg.showSpouseBirthDate || cfg.showSpouseDeathDate;
-
-    if (cfg.lifeDatesLayout === 'single') {
-      if (hasAnyMarriageDate && hasAnyLifeDate) {
-        perMarriage += 36;
-      } else if (hasAnyMarriageDate || hasAnyLifeDate) {
-        perMarriage += cfg.showMarriageDate && cfg.showDivorce ? 34 : 20;
-      }
-    } else {
-      const activeSpouseDatesCount = [
-        cfg.showMarriageDate,
-        cfg.showDivorce,
-        cfg.showSpouseBirthDate,
-        cfg.showSpouseDeathDate,
-      ].filter(Boolean).length;
-      perMarriage += activeSpouseDatesCount * 18;
-    }
-
-    h += 8 + (perMarriage + 6) * Math.min(4, maxSpouseCount);
-  }
-
-  return Math.max(50, h);
-}
 
 const GEDCOM_MONTHS: Record<string, { deNum: string; deName: string; enName: string }> = {
   JAN: { deNum: '01', deName: 'Jan.', enName: 'Jan' },

@@ -4,10 +4,11 @@ import {
   readPersonOccupation,
   type ResolvedLineageResult,
 } from '../domain/design/lineageResolver';
-import type {
-  DesignDocumentModel,
-  DesignTreeBundle,
-  LineagePolicy,
+import {
+  createDefaultPlacementSettings,
+  type DesignDocumentModel,
+  type DesignTreeBundle,
+  type LineagePolicy,
 } from '../domain/design/sceneTypes';
 import { getLocaleDefinition, type SupportedLocale } from '../locales/registry';
 import type { ExportPersonInput } from './htmlExport';
@@ -758,6 +759,9 @@ function createSyntheticDoc(rootPersonId: string, lineagePolicy: LineagePolicy):
     cardConfig: {} as DesignDocumentModel['cardConfig'],
     bgAssetId: null,
     bgConfig: {} as DesignDocumentModel['bgConfig'],
+    placementSettings: createDefaultPlacementSettings(),
+    knownPersonIds: [],
+    targetZones: [],
     createdAt: now,
     updatedAt: now,
     personRules: {},

@@ -6,9 +6,9 @@ pub mod gedcom_import_merge;
 pub mod csv_export;
 pub mod research;
 pub mod design_repo;
+pub mod design_solver;
+pub mod design_router;
 
-use petgraph::algo::astar;
-use petgraph::graph::{DiGraph, NodeIndex};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use chrono::{Datelike, Timelike};
 
 pub fn current_gedcom_chan() -> serde_json::Value {
@@ -127,17 +127,6 @@ pub struct RootAncestorConfig {
     pub starting_code: String,
     pub given_name: Option<String>,
     pub surname: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct DesignLayoutEntry {
-    pub id: String,
-    pub proband_id: String,
-    pub name: String,
-    pub created_at: String,
-    pub layout_data: String,
-    pub layout_type: Option<String>,
-    pub anchor_person_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -2964,23 +2953,6 @@ fn update_persons_batch(state: State<AppState>, updates: Vec<PersonUpdate>) -> R
     update_persons_batch_internal(&mut conn, updates)
 }
 
-#[tauri::command]
-fn update_person(
-    state: State<AppState>,
-    person: Person,
-    original_id: Option<String>,
-) -> Result<(), String> {
-    let orig_id = original_id.unwrap_or_else(|| person.id.clone());
-    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
-    update_persons_batch_internal(
-        &mut conn,
-        vec![PersonUpdate {
-            original_id: orig_id,
-            person,
-        }],
-    )
-}
-
 fn backup_current_tree_db(app_dir: &std::path::Path, active_tree: &str, action_prefix: &str) -> Result<String, String> {
     if active_tree.is_empty() {
         return Ok(String::new());
@@ -3670,201 +3642,6 @@ fn import_gedcom_file(state: State<AppState>, file_path: String) -> Result<usize
     Ok(count)
 }
 
-#[tauri::command]
-fn find_relationship_path(
-    state: State<AppState>,
-    start_id: String,
-    target_id: String,
-) -> Result<Vec<String>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let mut stmt = conn
-        .prepare("SELECT family_id, child_id FROM parent_child")
-        .map_err(|e| e.to_string())?;
-    let mut graph = DiGraph::<String, ()>::new();
-    let mut nodes: HashMap<String, NodeIndex> = HashMap::new();
-    let edges = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|e| e.to_string())?;
-
-    for edge in edges {
-        let (f_id, c_id) = edge.map_err(|e| e.to_string())?;
-        let f_idx = *nodes
-            .entry(f_id.clone())
-            .or_insert_with(|| graph.add_node(f_id));
-        let c_idx = *nodes
-            .entry(c_id.clone())
-            .or_insert_with(|| graph.add_node(c_id));
-        graph.add_edge(f_idx, c_idx, ());
-        graph.add_edge(c_idx, f_idx, ());
-    }
-
-    let (&start_idx, &target_idx) = match (nodes.get(&start_id), nodes.get(&target_id)) {
-        (Some(s), Some(t)) => (s, t),
-        _ => return Err("Person nicht gefunden.".into()),
-    };
-
-    if let Some((_, path)) = astar(
-        &graph,
-        start_idx,
-        |finish| finish == target_idx,
-        |_| 1,
-        |_| 0,
-    ) {
-        Ok(path.into_iter().map(|idx| graph[idx].clone()).collect())
-    } else {
-        Ok(vec![])
-    }
-}
-
-#[tauri::command]
-fn save_design_layout(
-    state: State<'_, AppState>,
-    proband_id: String,
-    name: String,
-    created_at: String,
-    layout_data: String,
-    overwrite_id: Option<String>,
-    layout_type: Option<String>,
-    anchor_person_id: Option<String>,
-) -> Result<DesignLayoutEntry, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let l_type = layout_type.unwrap_or_else(|| "master".to_string());
-
-    if let Some(oid) = overwrite_id.filter(|s| !s.is_empty()) {
-        conn.execute(
-            "UPDATE design_layouts SET name = ?1, created_at = ?2, layout_data = ?3, layout_type = ?4, anchor_person_id = ?5 WHERE id = ?6",
-            rusqlite::params![name, created_at, layout_data, l_type, anchor_person_id, oid],
-        )
-        .map_err(|e| e.to_string())?;
-        return Ok(DesignLayoutEntry {
-            id: oid,
-            proband_id,
-            name,
-            created_at,
-            layout_data,
-            layout_type: Some(l_type),
-            anchor_person_id,
-        });
-    }
-
-    let existing_id: Option<String> = conn
-        .query_row(
-            "SELECT id FROM design_layouts WHERE proband_id = ?1 AND name = ?2 LIMIT 1",
-            [&proband_id, &name],
-            |r| r.get(0),
-        )
-        .ok();
-
-    if let Some(eid) = existing_id {
-        conn.execute(
-            "UPDATE design_layouts SET created_at = ?1, layout_data = ?2, layout_type = ?3, anchor_person_id = ?4 WHERE id = ?5",
-            rusqlite::params![created_at, layout_data, l_type, anchor_person_id, eid],
-        )
-        .map_err(|e| e.to_string())?;
-        return Ok(DesignLayoutEntry {
-            id: eid,
-            proband_id,
-            name,
-            created_at,
-            layout_data,
-            layout_type: Some(l_type),
-            anchor_person_id,
-        });
-    }
-
-    let id = uuid::Uuid::new_v4().to_string();
-    conn.execute(
-        "INSERT INTO design_layouts (id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        rusqlite::params![id, proband_id, name, created_at, layout_data, l_type, anchor_person_id],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(DesignLayoutEntry {
-        id,
-        proband_id,
-        name,
-        created_at,
-        layout_data,
-        layout_type: Some(l_type),
-        anchor_person_id,
-    })
-}
-
-fn map_design_layout_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DesignLayoutEntry> {
-    Ok(DesignLayoutEntry {
-        id: r.get(0)?,
-        proband_id: r.get(1)?,
-        name: r.get(2)?,
-        created_at: r.get(3)?,
-        layout_data: r.get(4)?,
-        layout_type: r.get(5).ok(),
-        anchor_person_id: r.get(6).ok(),
-    })
-}
-
-#[tauri::command]
-fn get_design_layouts(
-    state: State<'_, AppState>,
-    proband_id: Option<String>,
-    anchor_person_id: Option<String>,
-    layout_type: Option<String>,
-) -> Result<Vec<DesignLayoutEntry>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-
-    if let Some(aid) = anchor_person_id.filter(|s| !s.is_empty()) {
-        let mut stmt = conn
-            .prepare("SELECT id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id FROM design_layouts WHERE anchor_person_id = ?1 ORDER BY created_at DESC")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([&aid], map_design_layout_row)
-            .map_err(|e| e.to_string())?;
-        return rows
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string());
-    }
-
-    if let Some(pid) = proband_id.filter(|s| !s.is_empty()) {
-        if let Some(lt) = layout_type.filter(|s| !s.is_empty()) {
-            let mut stmt = conn
-                .prepare("SELECT id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id FROM design_layouts WHERE proband_id = ?1 AND layout_type = ?2 ORDER BY created_at DESC")
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([&pid, &lt], map_design_layout_row)
-                .map_err(|e| e.to_string())?;
-            return rows
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string());
-        }
-        let mut stmt = conn
-            .prepare("SELECT id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id FROM design_layouts WHERE proband_id = ?1 ORDER BY created_at DESC")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([&pid], map_design_layout_row)
-            .map_err(|e| e.to_string())?;
-        return rows
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string());
-    }
-
-    let mut stmt = conn
-        .prepare("SELECT id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id FROM design_layouts ORDER BY created_at DESC")
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], map_design_layout_row)
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn delete_design_layout(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM design_layouts WHERE id = ?1", [&id])
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct MediaAssetPayloadDto {
     pub meta: design_repo::MediaAssetMetaDto,
@@ -3916,6 +3693,183 @@ fn save_design_document_v2(
 fn delete_design_document_v2(state: State<'_, AppState>, document_id: String) -> Result<(), String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     design_repo::delete_design_document(&conn, &document_id)
+}
+
+#[tauri::command]
+fn upsert_design_target_zone(
+    state: State<'_, AppState>,
+    document_id: String,
+    zone: design_repo::DesignTargetZoneDto,
+) -> Result<design_repo::DesignTargetZoneDto, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::upsert_design_target_zone(&mut conn, &document_id, zone)
+}
+
+#[tauri::command]
+fn delete_design_target_zone(
+    state: State<'_, AppState>,
+    document_id: String,
+    zone_id: String,
+) -> Result<(), String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::delete_design_target_zone(&mut conn, &document_id, &zone_id)
+}
+
+#[tauri::command]
+fn update_design_card_display_config(
+    state: State<'_, AppState>,
+    document_id: String,
+    config: design_repo::CardDisplayConfigDto,
+) -> Result<String, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::update_card_display_config(&mut conn, &document_id, config)
+}
+
+#[tauri::command]
+fn upsert_person_layout_override(
+    state: State<'_, AppState>,
+    document_id: String,
+    person_id: String,
+    layout_override: design_repo::LayoutOverrideDto,
+    auto_pin_on_change: Option<bool>,
+) -> Result<design_repo::PersonDesignRuleDto, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::upsert_person_layout_override(
+        &mut conn,
+        &document_id,
+        &person_id,
+        layout_override,
+        auto_pin_on_change.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
+fn update_design_placement_settings(
+    state: State<'_, AppState>,
+    document_id: String,
+    settings: design_repo::PlacementSettingsDto,
+) -> Result<String, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::update_placement_settings(&mut conn, &document_id, settings)
+}
+
+#[tauri::command]
+fn upsert_subtree_mount_override(
+    state: State<'_, AppState>,
+    parent_document_id: String,
+    anchor_person_id: String,
+    layout_override: design_repo::LayoutOverrideDto,
+    target_zone_id: Option<String>,
+    detach_from_level_bands: Option<bool>,
+    auto_pin_on_change: Option<bool>,
+) -> Result<design_repo::SubtreeMountRuleDto, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::upsert_subtree_mount_override(
+        &mut conn,
+        &parent_document_id,
+        &anchor_person_id,
+        layout_override,
+        target_zone_id,
+        detach_from_level_bands,
+        auto_pin_on_change.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
+fn upsert_group_layout_override(
+    state: State<'_, AppState>,
+    document_id: String,
+    group_key: String,
+    layout_override: design_repo::LayoutOverrideDto,
+    auto_pin_on_change: Option<bool>,
+) -> Result<design_repo::GroupDesignRuleDto, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::upsert_group_layout_override(
+        &mut conn,
+        &document_id,
+        &group_key,
+        layout_override,
+        auto_pin_on_change.unwrap_or(true),
+    )
+}
+
+#[tauri::command]
+async fn solve_design_layout(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    request: design_solver::DesignSolveRequest,
+) -> Result<design_solver::DesignSolveResult, String> {
+    let (bundle, persons) = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        let bundle = design_repo::load_design_tree_bundle(&conn, &request.document_id)?;
+        let persons = get_all_persons_internal(&conn)?;
+        (bundle, persons)
+    };
+
+    let doc_id_for_solve = request.document_id.clone();
+    let app_for_solve = app.clone();
+    let mut solved = tauri::async_runtime::spawn_blocking(move || {
+        design_solver::solve_design_bundle_in_memory(bundle, &persons, &request, |progress| {
+            let _ = app_for_solve.emit("design-solver-progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| format!("Solver-Task fehlgeschlagen: {}", e))??;
+
+    {
+        let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+        design_solver::persist_solved_bundle(&mut conn, &solved.bundle)?;
+        solved.bundle = design_repo::load_design_tree_bundle(&conn, &doc_id_for_solve)?;
+    }
+
+    Ok(solved)
+}
+
+#[tauri::command]
+fn upsert_edge_waypoint(
+    state: State<'_, AppState>,
+    document_id: String,
+    waypoint: design_repo::EdgeWaypointRuleDto,
+) -> Result<design_repo::EdgeWaypointRuleDto, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::upsert_edge_waypoint(&mut conn, &document_id, waypoint)
+}
+
+#[tauri::command]
+fn delete_edge_waypoint(
+    state: State<'_, AppState>,
+    document_id: String,
+    edge_key: String,
+) -> Result<(), String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::delete_edge_waypoint(&mut conn, &document_id, &edge_key)
+}
+
+#[tauri::command]
+async fn route_design_edges_global(
+    request: design_router::GlobalRoutingRequest,
+) -> Result<design_router::GlobalRoutingResult, String> {
+    tauri::async_runtime::spawn_blocking(move || design_router::route_global_edges(&request))
+        .await
+        .map_err(|e| format!("Globales Routing fehlgeschlagen: {}", e))
+}
+
+#[tauri::command]
+fn resolve_review_flag(
+    state: State<'_, AppState>,
+    document_id: String,
+    person_ids: Vec<String>,
+    mark_resolved: Option<bool>,
+    reason: Option<String>,
+) -> Result<usize, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_repo::resolve_review_flag(
+        &mut conn,
+        &document_id,
+        &person_ids,
+        mark_resolved.unwrap_or(true),
+        reason.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -4611,18 +4565,6 @@ fn update_research_task_status(
 }
 
 #[tauri::command]
-fn get_research_statistics(
-    state: State<AppState>,
-    scope: research::ResearchScope,
-    settings: research::ResearchSettings,
-) -> Result<research::ResearchStatsDto, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let all_persons = get_all_persons_internal(&conn)?;
-    let tasks = research::analyze_gaps(&conn, &all_persons, &scope, &settings)?;
-    Ok(research::calculate_statistics(&tasks))
-}
-
-#[tauri::command]
 fn get_isolated_branches(
     state: State<AppState>,
     active_proband_id: Option<String>,
@@ -4709,9 +4651,7 @@ pub fn run() {
             close_peer_session,
             get_all_persons,
             get_person_details,
-            find_relationship_path,
             import_gedcom_file,
-            update_person,
             update_persons_batch,
             get_next_person_id,
             update_person_parents,
@@ -4725,13 +4665,22 @@ pub fn run() {
             add_root_ancestor,
             remove_root_ancestor,
             calculate_henry_codes_from_roots,
-            save_design_layout,
-            get_design_layouts,
-            delete_design_layout,
             list_design_documents,
             load_design_tree_bundle,
             save_design_document_v2,
             delete_design_document_v2,
+            upsert_design_target_zone,
+            delete_design_target_zone,
+            update_design_card_display_config,
+            update_design_placement_settings,
+            upsert_person_layout_override,
+            upsert_subtree_mount_override,
+            upsert_group_layout_override,
+            upsert_edge_waypoint,
+            delete_edge_waypoint,
+            route_design_edges_global,
+            solve_design_layout,
+            resolve_review_flag,
             upload_design_media_asset,
             get_design_media_asset,
             export_encrypted_project,
@@ -4756,7 +4705,6 @@ pub fn run() {
             open_user_guide,
             analyze_research_gaps,
             update_research_task_status,
-            get_research_statistics,
             get_isolated_branches,
             delete_person,
             delete_persons_batch,
@@ -5727,47 +5675,6 @@ mod tests {
     }
 
     #[test]
-    fn test_save_and_get_design_layouts_with_subtrees() {
-        let conn = db::init_in_memory_database().unwrap();
-
-        // 1. Insert Master Layout
-        conn.execute(
-            "INSERT INTO design_layouts (id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id)
-             VALUES ('L1', 'P1', 'Master Layout', '2026-11-06T12:00:00Z', '{}', 'master', NULL)",
-            [],
-        ).unwrap();
-
-        // 2. Insert Subtree Layout for Anchor C1
-        conn.execute(
-            "INSERT INTO design_layouts (id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id)
-             VALUES ('L2', 'P1', 'Zweig C1', '2026-11-06T12:10:00Z', '{}', 'subtree', 'C1')",
-            [],
-        ).unwrap();
-
-        // Query Master Layouts
-        let mut stmt = conn.prepare(
-            "SELECT id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id 
-             FROM design_layouts WHERE layout_type = 'master'"
-        ).unwrap();
-        let masters: Vec<DesignLayoutEntry> = stmt.query_map([], |row| map_design_layout_row(row)).unwrap().map(|r| r.unwrap()).collect();
-        assert_eq!(masters.len(), 1);
-        assert_eq!(masters[0].id, "L1");
-        assert_eq!(masters[0].layout_type.as_deref(), Some("master"));
-        assert_eq!(masters[0].anchor_person_id, None);
-
-        // Query Subtree Layouts for Anchor C1
-        let mut stmt2 = conn.prepare(
-            "SELECT id, proband_id, name, created_at, layout_data, layout_type, anchor_person_id 
-             FROM design_layouts WHERE layout_type = 'subtree' AND anchor_person_id = 'C1'"
-        ).unwrap();
-        let subtrees: Vec<DesignLayoutEntry> = stmt2.query_map([], |row| map_design_layout_row(row)).unwrap().map(|r| r.unwrap()).collect();
-        assert_eq!(subtrees.len(), 1);
-        assert_eq!(subtrees[0].id, "L2");
-        assert_eq!(subtrees[0].layout_type.as_deref(), Some("subtree"));
-        assert_eq!(subtrees[0].anchor_person_id.as_deref(), Some("C1"));
-    }
-
-    #[test]
     fn test_delete_person_and_cleanup_empty_families() {
         let mut conn = db::init_in_memory_database().unwrap();
 
@@ -5877,8 +5784,12 @@ mod tests {
             enable_line_bridges: true,
             card_density_profile: "standard".to_string(),
             card_config_json: "{}".to_string(),
+            card_display_config: None,
             bg_asset_id: None,
             bg_config_json: None,
+            placement_settings: Default::default(),
+            known_person_ids: vec![],
+            target_zones: vec![],
             created_at: "2026-11-13T12:00:00Z".to_string(),
             updated_at: "2026-11-13T12:00:00Z".to_string(),
             person_rules: vec![],
@@ -5899,8 +5810,12 @@ mod tests {
             enable_line_bridges: true,
             card_density_profile: "compact_years".to_string(),
             card_config_json: "{}".to_string(),
+            card_display_config: None,
             bg_asset_id: None,
             bg_config_json: None,
+            placement_settings: Default::default(),
+            known_person_ids: vec![],
+            target_zones: vec![],
             created_at: "2026-11-13T12:00:00Z".to_string(),
             updated_at: "2026-11-13T12:00:00Z".to_string(),
             person_rules: vec![design_repo::PersonDesignRuleDto {
@@ -5910,6 +5825,10 @@ mod tests {
                 level_offset: 1,
                 implex_active_parent_id: Some("I1".to_string()),
                 split_children_by_marriage: true,
+                layout_override: Default::default(),
+                needs_review: false,
+                review_reason: None,
+                auto_placed_at: None,
             }],
             group_rules: vec![design_repo::GroupDesignRuleDto {
                 group_key: "grp_I1".to_string(),
@@ -5919,18 +5838,29 @@ mod tests {
                 dock_target_group_key: None,
                 custom_member_ids: Some(vec!["I2".to_string()]),
                 level_override: None,
+                detach_from_level_band: false,
+                target_zone_id: None,
+                auto_transform: None,
+                layout_override: Default::default(),
             }],
             subtree_mounts: vec![design_repo::SubtreeMountRuleDto {
                 anchor_person_id: "I2".to_string(),
                 sub_document_id: "sub_doc_1".to_string(),
                 display_mode: "inline".to_string(),
                 relative_delta_x: 0.0,
+                target_zone_id: None,
+                detach_from_level_bands: false,
+                auto_transform: Default::default(),
+                layout_override: Default::default(),
             }],
             edge_waypoints: vec![design_repo::EdgeWaypointRuleDto {
                 edge_key: "I1->grp_I1".to_string(),
                 parent_person_id: "I1".to_string(),
                 lane_offset_delta: -12.0,
                 vertical_channel_delta_x: 4.0,
+                bus_offset_delta: 0.0,
+                custom_waypoints: vec![],
+                is_pinned: false,
             }],
         };
         design_repo::save_design_document(&mut conn, master_doc, false).unwrap();
@@ -6261,8 +6191,12 @@ mod tests {
             enable_line_bridges: true,
             card_density_profile: "standard".to_string(),
             card_config_json: "{}".to_string(),
+            card_display_config: None,
             bg_asset_id: None,
             bg_config_json: None,
+            placement_settings: Default::default(),
+            known_person_ids: Vec::new(),
+            target_zones: Vec::new(),
             created_at: String::new(),
             updated_at: String::new(),
             person_rules: Vec::new(),

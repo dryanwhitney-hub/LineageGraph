@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   DEFAULT_CARD_CONFIG,
@@ -9,6 +9,7 @@ import type { Person, RootAncestorConfig } from '../composables/usePersons';
 import { useDesignNavigation } from '../composables/useDesignNavigation';
 import { useDesignStudioStore } from '../composables/useDesignStudioStore';
 import DesignSidebar from './design/DesignSidebar.vue';
+import DesignInspectorDock from './design/DesignInspectorDock.vue';
 import DesignCanvas from './design/DesignCanvas.vue';
 
 const { locale } = useI18n();
@@ -55,8 +56,6 @@ const emit = defineEmits<{
   (e: 'tree-imported', treeName: string): void;
 }>();
 
-const isBgPopoverOpen = ref(false);
-
 const personsRef = toRef(props, 'persons');
 const rootAncestorsRef = toRef(props, 'rootAncestors');
 const activeProbandIdRef = toRef(props, 'activeProbandId');
@@ -78,12 +77,12 @@ const navigation = useDesignNavigation({
   sceneGraph: store.sceneGraph,
   activeDesignPersonId: store.selectedPersonId,
   isBgDragging: () => false,
-  closeBgPopover: () => {
-    isBgPopoverOpen.value = false;
-  },
+  closeBgPopover: () => {},
   onClearSelectionEmit: () => {
     store.selectedGroupKey.value = '';
     store.selectedEdgeKey.value = '';
+    store.selectedZoneId.value = '';
+    store.selectedSubtreeAnchorId.value = '';
     emit('clear-selection');
   },
 });
@@ -183,7 +182,10 @@ function handleKeyDown(e: KeyboardEvent) {
     e.preventDefault();
     store.redo();
   } else if (e.key === 'Escape') {
-    isBgPopoverOpen.value = false;
+    if (store.activeZoneTool.value !== 'none') {
+      store.activeZoneTool.value = 'none';
+      return;
+    }
     navigation.clearSelection();
   }
 }
@@ -206,36 +208,42 @@ onUnmounted(() => {
       :store="store"
       :root-ancestors="rootAncestors"
       :persons="persons"
-      :is-bg-popover-open="isBgPopoverOpen"
       :fit-to-screen="fitToScreen"
       :center-on-origin="centerOnOrigin"
-      @update:is-bg-popover-open="val => { isBgPopoverOpen = val }"
+      :focus-person="pid => focusPersonIfVisible(pid, Boolean(isDetailsOpen))"
       @select-proband="pid => emit('select-proband', pid)"
       @open-settings="emit('open-settings')"
-      @card-config-changed="onCardConfigChanged"
       @tree-imported="name => emit('tree-imported', name)"
     />
 
-    <DesignCanvas
-      :store="store"
-      :pan="pan"
-      :zoom="zoom"
-      :is-panning="isPanning"
-      :is-details-open="isDetailsOpen"
-      :highlighted-path-ids="highlightedPathIds"
-      :saved-subtree-list="store.savedSubtreeList.value"
-      :set-viewport-ref="el => { viewportRef = el }"
-      :start-canvas-pan="startCanvasPan"
-      :on-canvas-pan="onCanvasPan"
-      :stop-canvas-pan="stopCanvasPan"
-      :on-viewport-click="onViewportClick"
-      :handle-wheel-zoom="handleWheelZoom"
-      :zoom-step-center="zoomStepCenter"
-      :center-on-origin="centerOnOrigin"
-      :fit-to-screen="fitToScreen"
-      @select-person="onSelectPersonFromCanvas"
-      @open-details="pid => emit('open-details', pid)"
-    />
+    <div class="design-studio-body">
+      <DesignInspectorDock
+        :store="store"
+        :focus-person="pid => { focusPersonIfVisible(pid, Boolean(isDetailsOpen)); }"
+        @card-config-changed="onCardConfigChanged"
+      />
+
+      <DesignCanvas
+        :store="store"
+        :pan="pan"
+        :zoom="zoom"
+        :is-panning="isPanning"
+        :is-details-open="isDetailsOpen"
+        :highlighted-path-ids="highlightedPathIds"
+        :saved-subtree-list="store.savedSubtreeList.value"
+        :set-viewport-ref="el => { viewportRef = el }"
+        :start-canvas-pan="startCanvasPan"
+        :on-canvas-pan="onCanvasPan"
+        :stop-canvas-pan="stopCanvasPan"
+        :on-viewport-click="onViewportClick"
+        :handle-wheel-zoom="handleWheelZoom"
+        :zoom-step-center="zoomStepCenter"
+        :center-on-origin="centerOnOrigin"
+        :fit-to-screen="fitToScreen"
+        @select-person="onSelectPersonFromCanvas"
+        @open-details="pid => emit('open-details', pid)"
+      />
+    </div>
 
     <!-- Status- & Fehlermeldungen -->
     <div v-if="store.statusToast.value" class="studio-toast success">
@@ -255,6 +263,14 @@ onUnmounted(() => {
   width: 100%;
   position: relative;
   background: #f5f7fa;
+  overflow: hidden;
+}
+
+.design-studio-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   overflow: hidden;
 }
 

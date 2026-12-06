@@ -1,4 +1,5 @@
 use rusqlite::{Connection, Result};
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -231,6 +232,8 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             card_config_json TEXT NOT NULL,
             bg_asset_id TEXT,
             bg_config_json TEXT,
+            placement_settings_json TEXT NOT NULL DEFAULT '{}',
+            known_person_ids_json TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             FOREIGN KEY(root_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -238,6 +241,21 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
         );
         CREATE INDEX IF NOT EXISTS idx_design_docs_root ON design_documents(root_person_id);
         CREATE INDEX IF NOT EXISTS idx_design_docs_kind ON design_documents(document_kind);
+
+        CREATE TABLE IF NOT EXISTS design_target_zones (
+            id TEXT NOT NULL,
+            document_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            shape_kind TEXT NOT NULL,
+            shape_json TEXT NOT NULL,
+            guide_axis_json TEXT,
+            allow_auto_rotation INTEGER NOT NULL DEFAULT 0,
+            target_fill_ratio REAL NOT NULL DEFAULT 0.65,
+            PRIMARY KEY (document_id, id),
+            FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_design_target_zones_doc ON design_target_zones(document_id);
 
         CREATE TABLE IF NOT EXISTS design_person_rules (
             document_id TEXT NOT NULL,
@@ -247,6 +265,14 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             level_offset INTEGER NOT NULL DEFAULT 0,
             implex_active_parent_id TEXT,
             split_children_by_marriage INTEGER NOT NULL DEFAULT 0,
+            override_offset_x REAL NOT NULL DEFAULT 0.0,
+            override_offset_y REAL NOT NULL DEFAULT 0.0,
+            override_rotation_deg REAL NOT NULL DEFAULT 0.0,
+            override_scale REAL NOT NULL DEFAULT 1.0,
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            needs_review INTEGER NOT NULL DEFAULT 0,
+            review_reason TEXT,
+            auto_placed_at TEXT,
             PRIMARY KEY (document_id, person_id),
             FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE,
             FOREIGN KEY(person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -262,6 +288,17 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             dock_target_group_key TEXT,
             custom_member_ids_json TEXT,
             level_override INTEGER,
+            detach_from_level_band INTEGER NOT NULL DEFAULT 0,
+            target_zone_id TEXT,
+            auto_x REAL,
+            auto_y REAL,
+            auto_rotation_deg REAL NOT NULL DEFAULT 0.0,
+            auto_scale REAL NOT NULL DEFAULT 1.0,
+            override_offset_x REAL NOT NULL DEFAULT 0.0,
+            override_offset_y REAL NOT NULL DEFAULT 0.0,
+            override_rotation_deg REAL NOT NULL DEFAULT 0.0,
+            override_scale REAL NOT NULL DEFAULT 1.0,
+            is_pinned INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (document_id, group_key),
             FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE,
             FOREIGN KEY(anchor_parent_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE
@@ -273,6 +310,17 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             sub_document_id TEXT NOT NULL,
             display_mode TEXT NOT NULL DEFAULT 'inline',
             relative_delta_x REAL NOT NULL DEFAULT 0.0,
+            target_zone_id TEXT,
+            detach_from_level_bands INTEGER NOT NULL DEFAULT 0,
+            auto_x REAL NOT NULL DEFAULT 0.0,
+            auto_y REAL NOT NULL DEFAULT 0.0,
+            auto_rotation_deg REAL NOT NULL DEFAULT 0.0,
+            auto_scale REAL NOT NULL DEFAULT 1.0,
+            override_offset_x REAL NOT NULL DEFAULT 0.0,
+            override_offset_y REAL NOT NULL DEFAULT 0.0,
+            override_rotation_deg REAL NOT NULL DEFAULT 0.0,
+            override_scale REAL NOT NULL DEFAULT 1.0,
+            is_pinned INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (parent_document_id, anchor_person_id),
             FOREIGN KEY(parent_document_id) REFERENCES design_documents(id) ON DELETE CASCADE,
             FOREIGN KEY(anchor_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -285,6 +333,9 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             parent_person_id TEXT NOT NULL,
             lane_offset_delta REAL NOT NULL DEFAULT 0.0,
             vertical_channel_delta_x REAL NOT NULL DEFAULT 0.0,
+            bus_offset_delta REAL NOT NULL DEFAULT 0.0,
+            custom_waypoints_json TEXT NOT NULL DEFAULT '[]',
+            is_pinned INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (document_id, edge_key),
             FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE,
             FOREIGN KEY(parent_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE
@@ -342,9 +393,135 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
         conn.execute("ALTER TABLE design_layouts ADD COLUMN anchor_person_id TEXT", [])?;
     }
 
+    ensure_design_v3_schema(&conn)?;
+
     let _ = crate::design_repo::migrate_legacy_design_layouts(&conn);
 
     Ok(conn)
+}
+
+fn table_column_names(conn: &Connection, table_name: &str) -> Result<HashSet<String>> {
+    let sql = format!("PRAGMA table_info({})", table_name);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    Ok(rows.filter_map(Result::ok).collect())
+}
+
+/// Idempotente Migration bestehender Design-Studio-v2-Datenbanken auf Schema v3.
+pub fn ensure_design_v3_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS design_target_zones (
+            id TEXT NOT NULL,
+            document_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            shape_kind TEXT NOT NULL,
+            shape_json TEXT NOT NULL,
+            guide_axis_json TEXT,
+            allow_auto_rotation INTEGER NOT NULL DEFAULT 0,
+            target_fill_ratio REAL NOT NULL DEFAULT 0.65,
+            PRIMARY KEY (document_id, id),
+            FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_design_target_zones_doc ON design_target_zones(document_id);
+        ",
+    )?;
+
+    let doc_cols = table_column_names(conn, "design_documents")?;
+    if !doc_cols.contains("placement_settings_json") {
+        conn.execute(
+            "ALTER TABLE design_documents ADD COLUMN placement_settings_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        )?;
+    }
+    if !doc_cols.contains("known_person_ids_json") {
+        conn.execute(
+            "ALTER TABLE design_documents ADD COLUMN known_person_ids_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+
+    let pr_cols = table_column_names(conn, "design_person_rules")?;
+    for (col, ddl) in [
+        ("override_offset_x", "ALTER TABLE design_person_rules ADD COLUMN override_offset_x REAL NOT NULL DEFAULT 0.0"),
+        ("override_offset_y", "ALTER TABLE design_person_rules ADD COLUMN override_offset_y REAL NOT NULL DEFAULT 0.0"),
+        ("override_rotation_deg", "ALTER TABLE design_person_rules ADD COLUMN override_rotation_deg REAL NOT NULL DEFAULT 0.0"),
+        ("override_scale", "ALTER TABLE design_person_rules ADD COLUMN override_scale REAL NOT NULL DEFAULT 1.0"),
+        ("is_pinned", "ALTER TABLE design_person_rules ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0"),
+        ("needs_review", "ALTER TABLE design_person_rules ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0"),
+        ("review_reason", "ALTER TABLE design_person_rules ADD COLUMN review_reason TEXT"),
+        ("auto_placed_at", "ALTER TABLE design_person_rules ADD COLUMN auto_placed_at TEXT"),
+    ] {
+        if !pr_cols.contains(col) {
+            conn.execute(ddl, [])?;
+        }
+    }
+
+    let gr_cols = table_column_names(conn, "design_group_rules")?;
+    let gr_added_offset_x = !gr_cols.contains("override_offset_x");
+    for (col, ddl) in [
+        ("detach_from_level_band", "ALTER TABLE design_group_rules ADD COLUMN detach_from_level_band INTEGER NOT NULL DEFAULT 0"),
+        ("target_zone_id", "ALTER TABLE design_group_rules ADD COLUMN target_zone_id TEXT"),
+        ("auto_x", "ALTER TABLE design_group_rules ADD COLUMN auto_x REAL"),
+        ("auto_y", "ALTER TABLE design_group_rules ADD COLUMN auto_y REAL"),
+        ("auto_rotation_deg", "ALTER TABLE design_group_rules ADD COLUMN auto_rotation_deg REAL NOT NULL DEFAULT 0.0"),
+        ("auto_scale", "ALTER TABLE design_group_rules ADD COLUMN auto_scale REAL NOT NULL DEFAULT 1.0"),
+        ("override_offset_x", "ALTER TABLE design_group_rules ADD COLUMN override_offset_x REAL NOT NULL DEFAULT 0.0"),
+        ("override_offset_y", "ALTER TABLE design_group_rules ADD COLUMN override_offset_y REAL NOT NULL DEFAULT 0.0"),
+        ("override_rotation_deg", "ALTER TABLE design_group_rules ADD COLUMN override_rotation_deg REAL NOT NULL DEFAULT 0.0"),
+        ("override_scale", "ALTER TABLE design_group_rules ADD COLUMN override_scale REAL NOT NULL DEFAULT 1.0"),
+        ("is_pinned", "ALTER TABLE design_group_rules ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !gr_cols.contains(col) {
+            conn.execute(ddl, [])?;
+        }
+    }
+    if gr_added_offset_x {
+        conn.execute(
+            "UPDATE design_group_rules SET override_offset_x = relative_delta_x WHERE relative_delta_x != 0.0",
+            [],
+        )?;
+    }
+
+    let sm_cols = table_column_names(conn, "design_subtree_mounts")?;
+    let sm_added_offset_x = !sm_cols.contains("override_offset_x");
+    for (col, ddl) in [
+        ("target_zone_id", "ALTER TABLE design_subtree_mounts ADD COLUMN target_zone_id TEXT"),
+        ("detach_from_level_bands", "ALTER TABLE design_subtree_mounts ADD COLUMN detach_from_level_bands INTEGER NOT NULL DEFAULT 0"),
+        ("auto_x", "ALTER TABLE design_subtree_mounts ADD COLUMN auto_x REAL NOT NULL DEFAULT 0.0"),
+        ("auto_y", "ALTER TABLE design_subtree_mounts ADD COLUMN auto_y REAL NOT NULL DEFAULT 0.0"),
+        ("auto_rotation_deg", "ALTER TABLE design_subtree_mounts ADD COLUMN auto_rotation_deg REAL NOT NULL DEFAULT 0.0"),
+        ("auto_scale", "ALTER TABLE design_subtree_mounts ADD COLUMN auto_scale REAL NOT NULL DEFAULT 1.0"),
+        ("override_offset_x", "ALTER TABLE design_subtree_mounts ADD COLUMN override_offset_x REAL NOT NULL DEFAULT 0.0"),
+        ("override_offset_y", "ALTER TABLE design_subtree_mounts ADD COLUMN override_offset_y REAL NOT NULL DEFAULT 0.0"),
+        ("override_rotation_deg", "ALTER TABLE design_subtree_mounts ADD COLUMN override_rotation_deg REAL NOT NULL DEFAULT 0.0"),
+        ("override_scale", "ALTER TABLE design_subtree_mounts ADD COLUMN override_scale REAL NOT NULL DEFAULT 1.0"),
+        ("is_pinned", "ALTER TABLE design_subtree_mounts ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !sm_cols.contains(col) {
+            conn.execute(ddl, [])?;
+        }
+    }
+    if sm_added_offset_x {
+        conn.execute(
+            "UPDATE design_subtree_mounts SET override_offset_x = relative_delta_x WHERE relative_delta_x != 0.0",
+            [],
+        )?;
+    }
+
+    let ew_cols = table_column_names(conn, "design_edge_waypoints")?;
+    for (col, ddl) in [
+        ("bus_offset_delta", "ALTER TABLE design_edge_waypoints ADD COLUMN bus_offset_delta REAL NOT NULL DEFAULT 0.0"),
+        ("custom_waypoints_json", "ALTER TABLE design_edge_waypoints ADD COLUMN custom_waypoints_json TEXT NOT NULL DEFAULT '[]'"),
+        ("is_pinned", "ALTER TABLE design_edge_waypoints ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !ew_cols.contains(col) {
+            conn.execute(ddl, [])?;
+        }
+    }
+
+    Ok(())
 }
 
 /// Generiert den nächsten Henry-Code ohne Punkt (z.B. 1, 11, 1A)

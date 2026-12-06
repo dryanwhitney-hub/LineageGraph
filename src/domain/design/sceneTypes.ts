@@ -1,10 +1,144 @@
-import type { DesignBackgroundConfig, DesignCardConfig } from '../../types/design';
+import type { CardDisplayConfig, DesignBackgroundConfig } from '../../types/design';
+import type { AffineMatrix2D, WorldAabb, ZoneReferenceRect } from './affineTransform';
 
 export type GrowthDirection = 'bottom_up' | 'top_down';
 export type LineagePolicy = 'patrilinear' | 'matrilinear' | 'oldest_branch';
 export type RoutingStyle = 'orthogonal_bus' | 'organic_bezier';
 export type CardDensityProfile = 'detail' | 'standard' | 'compact_years' | 'narrow';
 export type SubtreeDisplayMode = 'inline' | 'capsule';
+export type LayoutMode = 'hierarchical_bands' | 'flexible_hierarchy' | 'shape_packed';
+export type CardScaleHarmonizationMode = 'locked_uniform' | 'bounded_ratio' | 'independent_fit';
+export type ReviewReason = 'incremental_insert' | 'gedcom_merge' | 'manual';
+
+export interface Transform2D {
+  x: number;
+  y: number;
+  rotationDeg: number;
+  scale: number;
+}
+
+export interface LayoutOverride {
+  offsetX: number;
+  offsetY: number;
+  rotationDeg: number;
+  scale: number;
+  isPinned: boolean;
+}
+
+export const DEFAULT_TRANSFORM_2D: Transform2D = {
+  x: 0,
+  y: 0,
+  rotationDeg: 0,
+  scale: 1,
+};
+
+export const DEFAULT_LAYOUT_OVERRIDE: LayoutOverride = {
+  offsetX: 0,
+  offsetY: 0,
+  rotationDeg: 0,
+  scale: 1,
+  isPinned: false,
+};
+
+export function createDefaultTransform2D(): Transform2D {
+  return { ...DEFAULT_TRANSFORM_2D };
+}
+
+export function createDefaultLayoutOverride(): LayoutOverride {
+  return { ...DEFAULT_LAYOUT_OVERRIDE };
+}
+
+export function normalizeAngleDeg(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  let a = deg % 360;
+  if (a <= -180) a += 360;
+  else if (a > 180) a -= 360;
+  return a === 0 ? 0 : a;
+}
+
+export function composeTransform2D(base: Transform2D, ovr?: LayoutOverride | null): Transform2D {
+  if (!ovr) return { ...base };
+  const baseScale = Number.isFinite(base.scale) && base.scale > 0 ? base.scale : 1;
+  const ovrScale = Number.isFinite(ovr.scale) && ovr.scale > 0 ? ovr.scale : 1;
+  return {
+    x: base.x + (ovr.offsetX || 0),
+    y: base.y + (ovr.offsetY || 0),
+    rotationDeg: normalizeAngleDeg((base.rotationDeg || 0) + (ovr.rotationDeg || 0)),
+    scale: Math.max(0.1, Math.min(10, baseScale * ovrScale)),
+  };
+}
+
+export type TargetZoneShape =
+  | { kind: 'polygon'; points: [number, number][] }
+  | {
+      kind: 'circle_sector';
+      cx: number;
+      cy: number;
+      innerRadius: number;
+      outerRadius: number;
+      startAngleDeg: number;
+      endAngleDeg: number;
+    }
+  | { kind: 'svg_path'; d: string; viewBox?: [number, number, number, number] | null };
+
+export interface DesignTargetZone {
+  id: string;
+  name: string;
+  sortOrder: number;
+  shape: TargetZoneShape;
+  guideAxis?: [number, number][] | null;
+  allowAutoRotation: boolean;
+  targetFillRatio: number;
+}
+
+export interface CardScaleHarmonization {
+  mode: CardScaleHarmonizationMode;
+  minRelativeScale: number;
+  maxRelativeScale: number;
+  minNameFontSizePx: number;
+  harmonizeCardProfile: boolean;
+}
+
+export interface PlacementSettings {
+  layoutMode: LayoutMode;
+  breakGenerationLevels: boolean;
+  enableForceRelaxation: boolean;
+  relaxationIterations: number;
+  containerPaddingPx: number;
+  crossingWeight: number;
+  computedWorldScale: number;
+  scaleHarmonization: CardScaleHarmonization;
+  bridgeStyle?: 'arc' | 'gap';
+  edgeObstaclePaddingPx?: number;
+  edgeLineSpacingPx?: number;
+}
+
+export const DEFAULT_PLACEMENT_SETTINGS: PlacementSettings = {
+  layoutMode: 'hierarchical_bands',
+  breakGenerationLevels: false,
+  enableForceRelaxation: false,
+  relaxationIterations: 100,
+  containerPaddingPx: 24,
+  crossingWeight: 10,
+  computedWorldScale: 1,
+  scaleHarmonization: {
+    mode: 'locked_uniform',
+    minRelativeScale: 0.8,
+    maxRelativeScale: 1.0,
+    minNameFontSizePx: 9.0,
+    harmonizeCardProfile: true,
+  },
+  bridgeStyle: 'arc',
+  edgeObstaclePaddingPx: 12,
+  edgeLineSpacingPx: 8,
+};
+
+export function createDefaultPlacementSettings(): PlacementSettings {
+  return {
+    ...DEFAULT_PLACEMENT_SETTINGS,
+    scaleHarmonization: { ...DEFAULT_PLACEMENT_SETTINGS.scaleHarmonization },
+  };
+}
 
 export interface PersonDesignRule {
   personId: string;
@@ -13,6 +147,10 @@ export interface PersonDesignRule {
   levelOffset: number;
   implexActiveParentId?: string | null;
   splitChildrenByMarriage: boolean;
+  layoutOverride: LayoutOverride;
+  needsReview: boolean;
+  reviewReason?: ReviewReason | null;
+  autoPlacedAt?: string | null;
 }
 
 export interface GroupDesignRule {
@@ -23,6 +161,10 @@ export interface GroupDesignRule {
   dockTargetGroupKey?: string | null;
   customMemberIds?: string[] | null;
   levelOverride?: number | null;
+  detachFromLevelBand: boolean;
+  targetZoneId?: string | null;
+  autoTransform?: Transform2D | null;
+  layoutOverride: LayoutOverride;
 }
 
 export interface SubtreeMountRule {
@@ -30,6 +172,10 @@ export interface SubtreeMountRule {
   subDocumentId: string;
   displayMode: SubtreeDisplayMode;
   relativeDeltaX: number;
+  targetZoneId?: string | null;
+  detachFromLevelBands: boolean;
+  autoTransform: Transform2D;
+  layoutOverride: LayoutOverride;
 }
 
 export interface EdgeWaypointRule {
@@ -37,6 +183,9 @@ export interface EdgeWaypointRule {
   parentPersonId: string;
   laneOffsetDelta: number;
   verticalChannelDeltaX: number;
+  busOffsetDelta?: number;
+  customWaypoints: [number, number][];
+  isPinned: boolean;
 }
 
 export interface MediaAssetMeta {
@@ -59,9 +208,12 @@ export interface DesignDocumentModel {
   routingStyle: RoutingStyle;
   enableLineBridges: boolean;
   cardDensityProfile: CardDensityProfile;
-  cardConfig: DesignCardConfig;
+  cardConfig: CardDisplayConfig;
   bgAssetId: string | null;
   bgConfig: DesignBackgroundConfig;
+  placementSettings: PlacementSettings;
+  knownPersonIds: string[];
+  targetZones: DesignTargetZone[];
   createdAt: string;
   updatedAt: string;
   personRules: Record<string, PersonDesignRule>;
@@ -154,7 +306,10 @@ export interface SceneBackgroundLayer {
   y: number;
   width: number;
   height: number;
+  naturalWidth: number;
+  naturalHeight: number;
   opacity: number;
+  worldAabb: WorldAabb;
 }
 
 export interface SceneSubtreeFrame {
@@ -172,6 +327,31 @@ export interface SceneSubtreeFrame {
   personCount: number;
   generationSpan: number;
   depth: number;
+  pivotX: number;
+  pivotY: number;
+  localTransform: Transform2D;
+  localMatrix: AffineMatrix2D;
+  parentWorldMatrix: AffineMatrix2D;
+  worldMatrix: AffineMatrix2D;
+  cssMatrix: string;
+  svgMatrix: string;
+  isPinned: boolean;
+  targetZoneId?: string | null;
+  obbCornersWorld: [[number, number], [number, number], [number, number], [number, number]];
+  worldAabb: WorldAabb;
+}
+
+export interface SceneTargetZone {
+  id: string;
+  name: string;
+  sortOrder: number;
+  shape: TargetZoneShape;
+  svgPath: string;
+  pathTransform?: string;
+  guidePointsWorld: [number, number][];
+  centerWorld: [number, number];
+  allowAutoRotation: boolean;
+  targetFillRatio: number;
 }
 
 export interface SceneSiblingGroup {
@@ -214,7 +394,7 @@ export interface ScenePersonCard {
   width: number;
   height: number;
   densityProfile: CardDensityProfile;
-  cardConfig: DesignCardConfig;
+  cardConfig: CardDisplayConfig;
   henryCode: string;
   generation: number;
   givenName: string;
@@ -229,6 +409,12 @@ export interface ScenePersonCard {
   isSubtreeMember: boolean;
   subDocumentId?: string;
   isCapsule: boolean;
+  rotationDeg: number;
+  scale: number;
+  isPinned: boolean;
+  needsReview: boolean;
+  reviewReason?: ReviewReason | null;
+  worldAabb: WorldAabb;
   capsuleMeta?: {
     subDocumentId: string;
     name: string;
@@ -242,8 +428,39 @@ export interface SceneBridgeArc {
   cx: number;
   cy: number;
   radius: number;
-  orientation: 'horizontal' | 'vertical';
+  orientation: 'horizontal' | 'vertical' | 'oblique';
   sweepUp: boolean;
+  angleDeg?: number;
+  style?: 'arc' | 'gap';
+}
+
+export interface RoutedGlobalEdgeCacheEntry {
+  edge_key: string;
+  svg_path: string;
+  trunk_path: string;
+  branch_path: string;
+  polyline_points: [number, number][];
+  parent_port: [number, number];
+  parent_anchor: {
+    x: number;
+    y: number;
+    d: string;
+  };
+  child_arrows: {
+    x: number;
+    y: number;
+    points: string;
+  }[];
+  bridge_arcs: {
+    cx: number;
+    cy: number;
+    radius: number;
+    orientation: 'horizontal' | 'vertical' | 'oblique';
+    sweep_up: boolean;
+    angle_deg: number;
+    style: 'arc' | 'gap';
+  }[];
+  crossing_count: number;
 }
 
 export interface SceneConnectorEdge {
@@ -260,6 +477,10 @@ export interface SceneConnectorEdge {
   trunkPath: string;
   branchPath: string;
   bridgeArcs: SceneBridgeArc[];
+  polylinePoints?: [number, number][];
+  customWaypoints?: [number, number][];
+  isGlobalRouted?: boolean;
+  isPinned?: boolean;
   trunkX1: number;
   trunkX2: number;
   trunkY: number;
@@ -277,6 +498,8 @@ export interface SceneConnectorEdge {
   }[];
   groupCenterX: number;
   busY: number;
+  busX1?: number;
+  busX2?: number;
   isSubtreeEdge: boolean;
   isFeedThrough: boolean;
 }
@@ -291,6 +514,8 @@ export interface DesignSceneGraph {
   enableLineBridges: boolean;
   levels: SceneLevelBand[];
   backgrounds: SceneBackgroundLayer[];
+  zoneReferenceRect: ZoneReferenceRect;
+  targetZones: SceneTargetZone[];
   subtreeFrames: SceneSubtreeFrame[];
   groups: SceneSiblingGroup[];
   cards: ScenePersonCard[];

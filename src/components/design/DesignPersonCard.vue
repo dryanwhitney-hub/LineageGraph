@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import type { ScenePersonCard } from '../../domain/design/sceneTypes';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   card: ScenePersonCard;
@@ -12,10 +15,19 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'select', personId: string): void;
+  (e: 'select', personId: string, event?: MouseEvent): void;
+  (e: 'card-dblclick', personId: string, event?: MouseEvent): void;
   (e: 'enter-subtree', subDocumentId: string): void;
   (e: 'card-mousedown', event: MouseEvent): void;
+  (e: 'resolve-review', personId: string): void;
 }>();
+
+function cardTransformStyle(card: ScenePersonCard): string | undefined {
+  const rot = card.rotationDeg || 0;
+  const sc = card.scale && card.scale !== 1 ? card.scale : 1;
+  if (Math.abs(rot) < 0.01 && Math.abs(sc - 1) < 0.001) return undefined;
+  return `rotate(${rot}deg) scale(${sc})`;
+}
 
 function getLineStyle(bold: boolean, italic: boolean) {
   return {
@@ -24,7 +36,11 @@ function getLineStyle(bold: boolean, italic: boolean) {
   };
 }
 
-function onDoubleClick() {
+function onDoubleClick(e: MouseEvent) {
+  if (props.isLockedInParent) {
+    emit('card-dblclick', props.card.personId, e);
+    return;
+  }
   if (props.card.isCapsule && props.card.capsuleMeta) {
     emit('enter-subtree', props.card.capsuleMeta.subDocumentId);
   } else if (props.card.subDocumentId) {
@@ -46,20 +62,39 @@ function onDoubleClick() {
       'is-subtree-member': card.isSubtreeMember && !card.isCapsule,
       'is-locked-in-parent': isLockedInParent && !card.isCapsule,
       'is-group-dragging': isGroupDragging,
+      'is-pinned': card.isPinned,
+      'needs-review': card.needsReview,
       'density-compact': card.densityProfile === 'compact_years',
       'density-narrow': card.densityProfile === 'narrow',
       'density-detail': card.densityProfile === 'detail',
     }"
+    :title="isLockedInParent && !card.isCapsule ? t('design_tt_card_locked_in_master') : undefined"
     :style="{
       left: card.x + 'px',
       top: card.y + 'px',
       width: card.width + 'px',
       height: card.height + 'px',
+      transform: cardTransformStyle(card),
+      transformOrigin: 'center center',
     }"
     @mousedown.stop="e => emit('card-mousedown', e)"
-    @click.stop="emit('select', card.personId)"
+    @click.stop="e => emit('select', card.personId, e)"
     @dblclick.stop="onDoubleClick"
   >
+    <!-- Suspect / Review-Badge für inkrementelle Neuzugänge (bleibt bis Bestätigung aktiv) -->
+    <div v-if="card.needsReview && !card.isCapsule" class="d-review-ribbon" @mousedown.stop @click.stop>
+      <span class="d-review-badge" :title="t('design_tt_card_review_badge')">
+        ⚠️ Neu / Prüfen
+      </span>
+      <button
+        type="button"
+        class="d-review-resolve-btn"
+        :title="t('design_tt_review_resolve_one')"
+        @click.stop="emit('resolve-review', card.personId)"
+      >
+        ✓
+      </button>
+    </div>
     <!-- Verweis-Kapsel Modus für ausgelagerten Sub-Baum -->
     <template v-if="card.isCapsule && card.capsuleMeta">
       <div class="capsule-accent-bar"></div>
@@ -73,7 +108,7 @@ function onDoubleClick() {
       <button
         type="button"
         class="capsule-open-btn"
-        title="Sub-Baum im separaten Studio öffnen"
+        :title="t('design_tt_card_capsule_open')"
         @mousedown.stop
         @click.stop="emit('enter-subtree', card.capsuleMeta.subDocumentId)"
       >
@@ -91,6 +126,7 @@ function onDoubleClick() {
           (card.cardConfig.showHenryId && card.henryCode) ||
           card.cardConfig.showGeneration ||
           card.isSubtreeMember ||
+          card.isPinned ||
           card.cardConfig.dynamicCompactHeight === false
         "
         class="d-card-top"
@@ -103,13 +139,17 @@ function onDoubleClick() {
         <span v-if="card.cardConfig.showGeneration" class="d-gen-badge">
           Gen. {{ card.generation }}
         </span>
-        <span v-if="card.isSubtreeMember" class="d-subtree-pill" title="Mitglied eines Sub-Baums">
+        <span v-if="card.isSubtreeMember" class="d-subtree-pill" :title="t('design_tt_card_subtree_pill')">
           🌿
+        </span>
+        <span v-if="card.isPinned" class="d-pin-pill" :title="t('design_tt_card_pin_pill')">
+          📌
         </span>
       </div>
 
-      <!-- Zeile #2: Name (Pflichtfeld) -->
+      <!-- Zeile #2: Name -->
       <div
+        v-if="card.cardConfig.showPersonName !== false"
         class="d-card-name"
         :class="{ 'is-bold': card.cardConfig.line2Bold, 'is-italic': card.cardConfig.line2Italic }"
         :style="getLineStyle(card.cardConfig.line2Bold, card.cardConfig.line2Italic)"
@@ -147,7 +187,7 @@ function onDoubleClick() {
             v-if="
               card.cardConfig.showSpouseName ||
               card.cardConfig.showMarriageCounter ||
-              (card.cardConfig.showHenryId && sp.henryCode)
+              (card.cardConfig.showSpouseHenryId !== false && sp.henryCode)
             "
             class="d-marriage-header"
             :class="{ 'is-bold': card.cardConfig.line4Bold, 'is-italic': card.cardConfig.line4Italic }"
@@ -162,7 +202,7 @@ function onDoubleClick() {
             <span v-if="card.cardConfig.showMarriageCounter" class="d-marriage-idx">
               {{ sp.orderIndex }}.
             </span>
-            <span v-if="card.cardConfig.showHenryId && sp.henryCode" class="d-spouse-henry">
+            <span v-if="card.cardConfig.showSpouseHenryId !== false && sp.henryCode" class="d-spouse-henry">
               [{{ sp.henryCode }}]
             </span>
             <span v-if="card.cardConfig.showSpouseName && sp.fullName" class="d-spouse-name">
@@ -172,7 +212,7 @@ function onDoubleClick() {
 
           <div
             v-if="
-              (card.cardConfig.showMarriageDate && sp.marriageText) ||
+              ((card.cardConfig.showMarriageDate || card.cardConfig.showMarriagePlace) && sp.marriageText) ||
               (card.cardConfig.showDivorce && sp.divorceText) ||
               ((card.cardConfig.showSpouseBirthDate || card.cardConfig.showSpouseBirthPlace) && sp.birthText) ||
               ((card.cardConfig.showSpouseDeathDate || card.cardConfig.showSpouseDeathPlace) && sp.deathText)
@@ -185,7 +225,7 @@ function onDoubleClick() {
             }"
             :style="getLineStyle(card.cardConfig.line5Bold, card.cardConfig.line5Italic)"
           >
-            <span v-if="card.cardConfig.showMarriageDate && sp.marriageText" class="d-marriage-date">
+            <span v-if="(card.cardConfig.showMarriageDate || card.cardConfig.showMarriagePlace) && sp.marriageText" class="d-marriage-date">
               {{ sp.marriageText }}
             </span>
             <span v-if="card.cardConfig.showDivorce && sp.divorceText" class="d-divorce-text">
@@ -288,6 +328,60 @@ function onDoubleClick() {
   z-index: 40 !important;
   box-shadow: 0 12px 26px rgba(15, 23, 42, 0.25) !important;
   transition: none !important;
+}
+
+.design-person-card.needs-review {
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 4px 12px rgba(217, 119, 6, 0.2);
+  overflow: visible;
+}
+
+.d-review-ribbon {
+  position: absolute;
+  top: -11px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  z-index: 30;
+  background: #fef3c7;
+  border: 1px solid #d97706;
+  border-radius: 999px;
+  padding: 1px 4px 1px 6px;
+  box-shadow: 0 2px 5px rgba(180, 83, 9, 0.22);
+}
+
+.d-review-badge {
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #92400e;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.d-review-resolve-btn {
+  border: none;
+  background: #16a34a;
+  color: #ffffff;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.d-review-resolve-btn:hover {
+  background: #15803d;
+}
+
+.d-pin-pill {
+  font-size: 9px;
 }
 
 .person-accent-bar {

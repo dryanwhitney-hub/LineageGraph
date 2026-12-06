@@ -160,15 +160,18 @@ export function computeCardMetricsForPerson(
   const compactMode = cfg.dynamicCompactHeight !== false;
 
   const p = meta.person;
+  const showPersonName = cfg.showPersonName !== false;
   const displayName = `${p.given_name || ''} ${p.surname || ''}`.trim() || 'N.N.';
-  const nameLines = wrapTextToWidth(
-    displayName,
-    innerW,
-    spec.nameFontSize,
-    cfg.line2Bold,
-    cfg.line2Italic
-  );
-  const nameLineCount = Math.max(1, nameLines.length);
+  const nameLines = showPersonName
+    ? wrapTextToWidth(
+        displayName,
+        innerW,
+        spec.nameFontSize,
+        cfg.line2Bold,
+        cfg.line2Italic
+      )
+    : [];
+  const nameLineCount = nameLines.length;
 
   // Lebensdaten gemäß aktiver Kachel-Konfiguration aufbereiten
   // (Ortsangaben erscheinen auch dann, wenn nur der Ort ohne Datum aktiviert ist)
@@ -236,12 +239,13 @@ export function computeCardMetricsForPerson(
     cfg.showSpouseName ||
     cfg.showMarriageCounter ||
     cfg.showMarriageDate ||
+    Boolean(cfg.showMarriagePlace) ||
     cfg.showDivorce ||
     cfg.showSpouseBirthDate ||
     cfg.showSpouseBirthPlace ||
     cfg.showSpouseDeathDate ||
     cfg.showSpouseDeathPlace ||
-    cfg.showHenryId;
+    cfg.showSpouseHenryId !== false;
 
   const renderedSpouses: SceneSpouseRow[] = showAnyMarriage
     ? meta.spouses.map(sp => {
@@ -263,8 +267,10 @@ export function computeCardMetricsForPerson(
   }
 
   // #2 Name (CSS line-height: 1.25 + 2px Card-Flex-Gap)
-  const nameLineH = Math.max(spec.lineHeightName, Math.ceil(spec.nameFontSize * 1.25));
-  h += nameLineCount * nameLineH + 2;
+  if (nameLineCount > 0) {
+    const nameLineH = Math.max(spec.lineHeightName, Math.ceil(spec.nameFontSize * 1.25));
+    h += nameLineCount * nameLineH + 2;
+  }
 
   // #3 Lebensdaten + Beruf (CSS line-height: 1.25, 1px Item-Gap, + 2px Card-Flex-Gap)
   const metaLineH = Math.max(spec.lineHeightMeta, Math.ceil(spec.metaFontSize * 1.28));
@@ -287,7 +293,7 @@ export function computeCardMetricsForPerson(
       let hasHeader = false;
       const headerPieces: string[] = [];
       if (cfg.showMarriageCounter) headerPieces.push(`${sp.orderIndex}.`);
-      if (cfg.showHenryId && sp.henryCode) headerPieces.push(`[${sp.henryCode}]`);
+      if (cfg.showSpouseHenryId !== false && sp.henryCode) headerPieces.push(`[${sp.henryCode}]`);
       if (cfg.showSpouseName && sp.fullName) headerPieces.push(sp.fullName);
       if (headerPieces.length > 0) {
         hasHeader = true;
@@ -301,7 +307,7 @@ export function computeCardMetricsForPerson(
         spH += Math.max(1, spNameLines.length) * spouseHeaderLineH;
       }
       const spDates: string[] = [];
-      if (cfg.showMarriageDate && sp.marriageText) {
+      if ((cfg.showMarriageDate || cfg.showMarriagePlace) && sp.marriageText) {
         spDates.push(sp.marriageText);
       }
       if (cfg.showDivorce && sp.divorceText) {

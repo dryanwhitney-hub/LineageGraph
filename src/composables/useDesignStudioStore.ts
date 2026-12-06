@@ -1,5 +1,6 @@
 import { computed, ref, toRaw, watch, type Ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { FALLBACK_LOCALE, resolveLocale } from '../locales/registry';
 import type { Person, RootAncestorConfig } from './usePersons';
@@ -10,22 +11,44 @@ import {
   type DesignCardConfig,
 } from '../types/design';
 import { buildDesignSceneGraph } from '../domain/design/sceneGraphBuilder';
-import { BRANCH_GAP_X, DOCKED_GROUP_GAP_X } from '../domain/design/contourLayoutEngine';
+import { DENSITY_PROFILE_SPECS } from '../domain/design/cardMetrics';
+import {
+  BRANCH_GAP_X,
+  DOCKED_GROUP_GAP_X,
+  computeSynchronizedContourLayout,
+} from '../domain/design/contourLayoutEngine';
+import { buildGlobalRoutingRequest } from '../domain/design/edgeRouter';
 import { resolveGenealogyTree } from '../domain/design/lineageResolver';
-import type {
-  CardDensityProfile,
-  DesignDocumentModel,
-  DesignSceneGraph,
-  DesignTreeBundle,
-  EdgeWaypointRule,
-  GroupDesignRule,
-  GrowthDirection,
-  LineagePolicy,
-  MediaAssetMeta,
-  PersonDesignRule,
-  RoutingStyle,
-  SubtreeDisplayMode,
-  SubtreeMountRule,
+import {
+  parseSvgSnippetForZoneImport,
+  targetZoneToExportSvgPath,
+} from '../domain/design/affineTransform';
+import {
+  createDefaultLayoutOverride,
+  createDefaultPlacementSettings,
+  createDefaultTransform2D,
+  normalizeAngleDeg,
+  type CardDensityProfile,
+  type CardScaleHarmonization,
+  type DesignDocumentModel,
+  type DesignSceneGraph,
+  type DesignTargetZone,
+  type DesignTreeBundle,
+  type EdgeWaypointRule,
+  type GroupDesignRule,
+  type GrowthDirection,
+  type LayoutOverride,
+  type LineagePolicy,
+  type MediaAssetMeta,
+  type PersonDesignRule,
+  type PlacementSettings,
+  type ReviewReason,
+  type RoutedGlobalEdgeCacheEntry,
+  type ScenePersonCard,
+  type SubtreeDisplayMode,
+  type SubtreeMountRule,
+  type TargetZoneShape,
+  type Transform2D,
 } from '../domain/design/sceneTypes';
 
 // ============================================================================
@@ -42,6 +65,66 @@ interface MediaAssetMetaDto {
   created_at: string;
 }
 
+interface Transform2DDto {
+  x: number;
+  y: number;
+  rotation_deg: number;
+  scale: number;
+}
+
+interface LayoutOverrideDto {
+  offset_x: number;
+  offset_y: number;
+  rotation_deg: number;
+  scale: number;
+  is_pinned: boolean;
+}
+
+type TargetZoneShapeDto =
+  | { kind: 'polygon'; points: [number, number][] }
+  | {
+      kind: 'circle_sector';
+      cx: number;
+      cy: number;
+      inner_radius: number;
+      outer_radius: number;
+      start_angle_deg: number;
+      end_angle_deg: number;
+    }
+  | { kind: 'svg_path'; d: string; view_box?: [number, number, number, number] | null };
+
+interface DesignTargetZoneDto {
+  id: string;
+  name: string;
+  sort_order: number;
+  shape: TargetZoneShapeDto;
+  guide_axis?: [number, number][] | null;
+  allow_auto_rotation: boolean;
+  target_fill_ratio: number;
+}
+
+interface CardScaleHarmonizationDto {
+  mode: string;
+  min_relative_scale: number;
+  max_relative_scale: number;
+  min_name_font_size_px: number;
+  harmonize_card_profile: boolean;
+}
+
+interface PlacementSettingsDto {
+  layout_mode: string;
+  break_generation_levels: boolean;
+  enable_force_relaxation: boolean;
+  relaxation_iterations: number;
+  container_padding_px: number;
+  crossing_weight: number;
+  computed_world_scale: number;
+  scale_harmonization: CardScaleHarmonizationDto;
+  bridge_style?: string;
+  edge_obstacle_padding_px?: number;
+  edge_line_spacing_px?: number;
+}
+
 interface PersonDesignRuleDto {
   person_id: string;
   is_hidden: boolean;
@@ -49,6 +132,10 @@ interface PersonDesignRuleDto {
   level_offset: number;
   implex_active_parent_id: string | null;
   split_children_by_marriage: boolean;
+  layout_override?: LayoutOverrideDto;
+  needs_review?: boolean;
+  review_reason?: string | null;
+  auto_placed_at?: string | null;
 }
 
 interface GroupDesignRuleDto {
@@ -59,6 +146,10 @@ interface GroupDesignRuleDto {
   dock_target_group_key: string | null;
   custom_member_ids: string[] | null;
   level_override: number | null;
+  detach_from_level_band?: boolean;
+  target_zone_id?: string | null;
+  auto_transform?: Transform2DDto | null;
+  layout_override?: LayoutOverrideDto;
 }
 
 interface SubtreeMountRuleDto {
@@ -66,6 +157,10 @@ interface SubtreeMountRuleDto {
   sub_document_id: string;
   display_mode: string;
   relative_delta_x: number;
+  target_zone_id?: string | null;
+  detach_from_level_bands?: boolean;
+  auto_transform?: Transform2DDto;
+  layout_override?: LayoutOverrideDto;
 }
 
 interface EdgeWaypointRuleDto {
@@ -73,6 +168,9 @@ interface EdgeWaypointRuleDto {
   parent_person_id: string;
   lane_offset_delta: number;
   vertical_channel_delta_x: number;
+  bus_offset_delta?: number;
+  custom_waypoints?: [number, number][];
+  is_pinned?: boolean;
 }
 
 export interface DesignDocumentDto {
@@ -86,8 +184,12 @@ export interface DesignDocumentDto {
   enable_line_bridges: boolean;
   card_density_profile: string;
   card_config_json: string;
+  card_display_config?: DesignCardConfig | null;
   bg_asset_id: string | null;
   bg_config_json: string | null;
+  placement_settings?: PlacementSettingsDto;
+  known_person_ids?: string[];
+  target_zones?: DesignTargetZoneDto[];
   created_at: string;
   updated_at: string;
   person_rules: PersonDesignRuleDto[];
@@ -122,6 +224,179 @@ export interface BreadcrumbItem {
   documentKind: 'master' | 'subtree';
 }
 
+function dtoToOverride(dto?: LayoutOverrideDto | null, legacyDeltaX: number = 0): LayoutOverride {
+  const base = createDefaultLayoutOverride();
+  if (!dto) {
+    return { ...base, offsetX: legacyDeltaX || 0 };
+  }
+  return {
+    offsetX: dto.offset_x || legacyDeltaX || 0,
+    offsetY: dto.offset_y || 0,
+    rotationDeg: normalizeAngleDeg(dto.rotation_deg || 0),
+    scale: dto.scale && dto.scale > 0 ? dto.scale : 1,
+    isPinned: Boolean(dto.is_pinned),
+  };
+}
+
+function overrideToDto(ovr?: LayoutOverride | null): LayoutOverrideDto {
+  return {
+    offset_x: ovr?.offsetX || 0,
+    offset_y: ovr?.offsetY || 0,
+    rotation_deg: normalizeAngleDeg(ovr?.rotationDeg || 0),
+    scale: ovr?.scale && ovr.scale > 0 ? ovr.scale : 1,
+    is_pinned: Boolean(ovr?.isPinned),
+  };
+}
+
+function dtoToTransform(dto?: Transform2DDto | null): Transform2D {
+  if (!dto) return createDefaultTransform2D();
+  return {
+    x: dto.x || 0,
+    y: dto.y || 0,
+    rotationDeg: normalizeAngleDeg(dto.rotation_deg || 0),
+    scale: dto.scale && dto.scale > 0 ? dto.scale : 1,
+  };
+}
+
+function transformToDto(t?: Transform2D | null): Transform2DDto {
+  return {
+    x: t?.x || 0,
+    y: t?.y || 0,
+    rotation_deg: normalizeAngleDeg(t?.rotationDeg || 0),
+    scale: t?.scale && t.scale > 0 ? t.scale : 1,
+  };
+}
+
+function dtoToTargetZone(dto: DesignTargetZoneDto): DesignTargetZone {
+  let shape: TargetZoneShape;
+  if (dto.shape.kind === 'circle_sector') {
+    shape = {
+      kind: 'circle_sector',
+      cx: dto.shape.cx,
+      cy: dto.shape.cy,
+      innerRadius: dto.shape.inner_radius,
+      outerRadius: dto.shape.outer_radius,
+      startAngleDeg: dto.shape.start_angle_deg,
+      endAngleDeg: dto.shape.end_angle_deg,
+    };
+  } else if (dto.shape.kind === 'svg_path') {
+    shape = {
+      kind: 'svg_path',
+      d: dto.shape.d,
+      viewBox: dto.shape.view_box ?? null,
+    };
+  } else {
+    shape = {
+      kind: 'polygon',
+      points: dto.shape.points || [],
+    };
+  }
+  return {
+    id: dto.id,
+    name: dto.name,
+    sortOrder: dto.sort_order || 0,
+    shape,
+    guideAxis: dto.guide_axis ?? null,
+    allowAutoRotation: Boolean(dto.allow_auto_rotation),
+    targetFillRatio: dto.target_fill_ratio > 0 ? dto.target_fill_ratio : 0.65,
+  };
+}
+
+function targetZoneToDto(z: DesignTargetZone): DesignTargetZoneDto {
+  let shape: TargetZoneShapeDto;
+  if (z.shape.kind === 'circle_sector') {
+    shape = {
+      kind: 'circle_sector',
+      cx: z.shape.cx,
+      cy: z.shape.cy,
+      inner_radius: z.shape.innerRadius,
+      outer_radius: z.shape.outerRadius,
+      start_angle_deg: z.shape.startAngleDeg,
+      end_angle_deg: z.shape.endAngleDeg,
+    };
+  } else if (z.shape.kind === 'svg_path') {
+    shape = {
+      kind: 'svg_path',
+      d: z.shape.d,
+      view_box: z.shape.viewBox ?? null,
+    };
+  } else {
+    shape = {
+      kind: 'polygon',
+      points: z.shape.points,
+    };
+  }
+  return {
+    id: z.id,
+    name: z.name,
+    sort_order: z.sortOrder,
+    shape,
+    guide_axis: z.guideAxis ?? null,
+    allow_auto_rotation: Boolean(z.allowAutoRotation),
+    target_fill_ratio: z.targetFillRatio,
+  };
+}
+
+function dtoToPlacementSettings(dto?: PlacementSettingsDto | null): PlacementSettings {
+  const def = createDefaultPlacementSettings();
+  if (!dto) return def;
+  const harmMode =
+    dto.scale_harmonization?.mode === 'bounded_ratio' ||
+    dto.scale_harmonization?.mode === 'independent_fit'
+      ? dto.scale_harmonization.mode
+      : 'locked_uniform';
+  const layoutMode =
+    dto.layout_mode === 'flexible_hierarchy' || dto.layout_mode === 'shape_packed'
+      ? dto.layout_mode
+      : 'hierarchical_bands';
+  return {
+    layoutMode,
+    breakGenerationLevels: Boolean(dto.break_generation_levels),
+    enableForceRelaxation: Boolean(dto.enable_force_relaxation),
+    relaxationIterations: dto.relaxation_iterations || def.relaxationIterations,
+    containerPaddingPx: dto.container_padding_px ?? def.containerPaddingPx,
+    crossingWeight: dto.crossing_weight ?? def.crossingWeight,
+    computedWorldScale:
+      dto.computed_world_scale && dto.computed_world_scale > 0 ? dto.computed_world_scale : 1,
+    scaleHarmonization: {
+      mode: harmMode,
+      minRelativeScale:
+        dto.scale_harmonization?.min_relative_scale ?? def.scaleHarmonization.minRelativeScale,
+      maxRelativeScale:
+        dto.scale_harmonization?.max_relative_scale ?? def.scaleHarmonization.maxRelativeScale,
+      minNameFontSizePx:
+        dto.scale_harmonization?.min_name_font_size_px ?? def.scaleHarmonization.minNameFontSizePx,
+      harmonizeCardProfile: dto.scale_harmonization?.harmonize_card_profile !== false,
+    },
+    bridgeStyle: dto.bridge_style === 'gap' ? 'gap' : 'arc',
+    edgeObstaclePaddingPx: dto.edge_obstacle_padding_px ?? def.edgeObstaclePaddingPx,
+    edgeLineSpacingPx: dto.edge_line_spacing_px ?? def.edgeLineSpacingPx ?? 8,
+  };
+}
+
+function placementSettingsToDto(ps?: PlacementSettings | null): PlacementSettingsDto {
+  const s = ps || createDefaultPlacementSettings();
+  return {
+    layout_mode: s.layoutMode,
+    break_generation_levels: s.breakGenerationLevels,
+    enable_force_relaxation: s.enableForceRelaxation,
+    relaxation_iterations: s.relaxationIterations,
+    container_padding_px: s.containerPaddingPx,
+    crossing_weight: s.crossingWeight,
+    computed_world_scale: s.computedWorldScale,
+    scale_harmonization: {
+      mode: s.scaleHarmonization.mode,
+      min_relative_scale: s.scaleHarmonization.minRelativeScale,
+      max_relative_scale: s.scaleHarmonization.maxRelativeScale,
+      min_name_font_size_px: s.scaleHarmonization.minNameFontSizePx,
+      harmonize_card_profile: s.scaleHarmonization.harmonizeCardProfile,
+    },
+    bridge_style: s.bridgeStyle === 'gap' ? 'gap' : 'arc',
+    edge_obstacle_padding_px: s.edgeObstaclePaddingPx ?? 12,
+    edge_line_spacing_px: s.edgeLineSpacingPx ?? 8,
+  };
+}
+
 export function dtoToModel(dto: DesignDocumentDto): DesignDocumentModel {
   let parsedCardCfg: Partial<DesignCardConfig> = {};
   try {
@@ -134,6 +409,12 @@ export function dtoToModel(dto: DesignDocumentDto): DesignDocumentModel {
 
   const personRules: Record<string, PersonDesignRule> = {};
   for (const r of dto.person_rules || []) {
+    const reason =
+      r.review_reason === 'incremental_insert' ||
+      r.review_reason === 'gedcom_merge' ||
+      r.review_reason === 'manual'
+        ? (r.review_reason as ReviewReason)
+        : null;
     personRules[r.person_id] = {
       personId: r.person_id,
       isHidden: r.is_hidden,
@@ -141,29 +422,43 @@ export function dtoToModel(dto: DesignDocumentDto): DesignDocumentModel {
       levelOffset: r.level_offset || 0,
       implexActiveParentId: r.implex_active_parent_id,
       splitChildrenByMarriage: r.split_children_by_marriage,
+      layoutOverride: dtoToOverride(r.layout_override),
+      needsReview: Boolean(r.needs_review),
+      reviewReason: reason,
+      autoPlacedAt: r.auto_placed_at ?? null,
     };
   }
 
   const groupRules: Record<string, GroupDesignRule> = {};
   for (const g of dto.group_rules || []) {
+    const ovr = dtoToOverride(g.layout_override, g.relative_delta_x || 0);
     groupRules[g.group_key] = {
       groupKey: g.group_key,
       anchorParentId: g.anchor_parent_id,
       maxColumnsPerRow: g.max_columns_per_row,
-      relativeDeltaX: g.relative_delta_x || 0,
+      relativeDeltaX: ovr.offsetX,
       dockTargetGroupKey: g.dock_target_group_key,
       customMemberIds: g.custom_member_ids,
       levelOverride: g.level_override,
+      detachFromLevelBand: Boolean(g.detach_from_level_band),
+      targetZoneId: g.target_zone_id ?? null,
+      autoTransform: g.auto_transform ? dtoToTransform(g.auto_transform) : null,
+      layoutOverride: ovr,
     };
   }
 
   const subtreeMounts: Record<string, SubtreeMountRule> = {};
   for (const m of dto.subtree_mounts || []) {
+    const ovr = dtoToOverride(m.layout_override, m.relative_delta_x || 0);
     subtreeMounts[m.anchor_person_id] = {
       anchorPersonId: m.anchor_person_id,
       subDocumentId: m.sub_document_id,
       displayMode: m.display_mode === 'capsule' ? 'capsule' : 'inline',
-      relativeDeltaX: m.relative_delta_x || 0,
+      relativeDeltaX: ovr.offsetX,
+      targetZoneId: m.target_zone_id ?? null,
+      detachFromLevelBands: Boolean(m.detach_from_level_bands),
+      autoTransform: dtoToTransform(m.auto_transform),
+      layoutOverride: ovr,
     };
   }
 
@@ -174,6 +469,9 @@ export function dtoToModel(dto: DesignDocumentDto): DesignDocumentModel {
       parentPersonId: w.parent_person_id,
       laneOffsetDelta: w.lane_offset_delta || 0,
       verticalChannelDeltaX: w.vertical_channel_delta_x || 0,
+      busOffsetDelta: w.bus_offset_delta || 0,
+      customWaypoints: w.custom_waypoints || [],
+      isPinned: Boolean(w.is_pinned),
     };
   }
 
@@ -196,9 +494,12 @@ export function dtoToModel(dto: DesignDocumentDto): DesignDocumentModel {
     )
       ? dto.card_density_profile
       : 'standard') as CardDensityProfile,
-    cardConfig: { ...DEFAULT_CARD_CONFIG, ...parsedCardCfg },
+    cardConfig: { ...DEFAULT_CARD_CONFIG, ...parsedCardCfg, ...(dto.card_display_config || {}) },
     bgAssetId: dto.bg_asset_id || null,
     bgConfig: { ...DEFAULT_BACKGROUND_CONFIG, ...parsedBgCfg },
+    placementSettings: dtoToPlacementSettings(dto.placement_settings),
+    knownPersonIds: Array.isArray(dto.known_person_ids) ? [...dto.known_person_ids] : [],
+    targetZones: (dto.target_zones || []).map(dtoToTargetZone),
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
     personRules,
@@ -220,8 +521,12 @@ function modelToDto(m: DesignDocumentModel): DesignDocumentDto {
     enable_line_bridges: m.enableLineBridges,
     card_density_profile: m.cardDensityProfile,
     card_config_json: JSON.stringify(m.cardConfig),
+    card_display_config: m.cardConfig,
     bg_asset_id: m.bgAssetId,
     bg_config_json: JSON.stringify(m.bgConfig),
+    placement_settings: placementSettingsToDto(m.placementSettings),
+    known_person_ids: [...(m.knownPersonIds || [])],
+    target_zones: (m.targetZones || []).map(targetZoneToDto),
     created_at: m.createdAt,
     updated_at: m.updatedAt,
     person_rules: Object.values(m.personRules).map(pr => ({
@@ -231,27 +536,42 @@ function modelToDto(m: DesignDocumentModel): DesignDocumentDto {
       level_offset: pr.levelOffset || 0,
       implex_active_parent_id: pr.implexActiveParentId ?? null,
       split_children_by_marriage: pr.splitChildrenByMarriage,
+      layout_override: overrideToDto(pr.layoutOverride),
+      needs_review: Boolean(pr.needsReview),
+      review_reason: pr.reviewReason ?? null,
+      auto_placed_at: pr.autoPlacedAt ?? null,
     })),
     group_rules: Object.values(m.groupRules).map(gr => ({
       group_key: gr.groupKey,
       anchor_parent_id: gr.anchorParentId ?? null,
       max_columns_per_row: gr.maxColumnsPerRow ?? null,
-      relative_delta_x: gr.relativeDeltaX || 0,
+      relative_delta_x: gr.layoutOverride?.offsetX ?? gr.relativeDeltaX ?? 0,
       dock_target_group_key: gr.dockTargetGroupKey ?? null,
       custom_member_ids: gr.customMemberIds ?? null,
       level_override: gr.levelOverride ?? null,
+      detach_from_level_band: Boolean(gr.detachFromLevelBand),
+      target_zone_id: gr.targetZoneId ?? null,
+      auto_transform: gr.autoTransform ? transformToDto(gr.autoTransform) : null,
+      layout_override: overrideToDto(gr.layoutOverride),
     })),
     subtree_mounts: Object.values(m.subtreeMounts).map(sm => ({
       anchor_person_id: sm.anchorPersonId,
       sub_document_id: sm.subDocumentId,
       display_mode: sm.displayMode,
-      relative_delta_x: sm.relativeDeltaX || 0,
+      relative_delta_x: sm.layoutOverride?.offsetX ?? sm.relativeDeltaX ?? 0,
+      target_zone_id: sm.targetZoneId ?? null,
+      detach_from_level_bands: Boolean(sm.detachFromLevelBands),
+      auto_transform: transformToDto(sm.autoTransform),
+      layout_override: overrideToDto(sm.layoutOverride),
     })),
     edge_waypoints: Object.values(m.edgeWaypoints).map(ew => ({
       edge_key: ew.edgeKey,
       parent_person_id: ew.parentPersonId,
       lane_offset_delta: ew.laneOffsetDelta || 0,
       vertical_channel_delta_x: ew.verticalChannelDeltaX || 0,
+      bus_offset_delta: ew.busOffsetDelta || 0,
+      custom_waypoints: ew.customWaypoints || [],
+      is_pinned: Boolean(ew.isPinned),
     })),
   };
 }
@@ -276,6 +596,9 @@ function createFreshDocument(
     cardConfig: { ...DEFAULT_CARD_CONFIG, ...(baseCardConfig || {}) },
     bgAssetId: null,
     bgConfig: { ...DEFAULT_BACKGROUND_CONFIG },
+    placementSettings: createDefaultPlacementSettings(),
+    knownPersonIds: [],
+    targetZones: [],
     createdAt: now,
     updatedAt: now,
     personRules: {},
@@ -313,6 +636,58 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
   const breadcrumbStack = ref<BreadcrumbItem[]>([]);
   const activeDocumentId = ref<string>('');
 
+  // Rust Constraint Solver Status (Stufe 3)
+  interface DesignSolveProgressPayload {
+    document_id: string;
+    phase: string;
+    percent: number;
+    processed: number;
+    total: number;
+    message: string;
+  }
+  interface DesignSolveResultDto {
+    bundle: DesignTreeBundleDto;
+    computed_world_scale: number;
+    master_card_scale: number;
+    effective_layout_mode: string;
+    overlap_count_after_relaxation: number;
+    edge_crossing_estimate_before: number;
+    edge_crossing_estimate_after: number;
+    subtree_reports: {
+      anchor_person_id: string;
+      sub_document_id: string;
+      resolved_zone_id: string | null;
+      assignment_reason: string;
+      auto_transform: Transform2DDto;
+      applied_card_scale: number;
+      is_pinned: boolean;
+    }[];
+    incremental_placements: {
+      document_id: string;
+      person_id: string;
+      anchor_relative_id: string | null;
+      offset_x: number;
+      offset_y: number;
+      needs_review: boolean;
+    }[];
+    elapsed_ms: number;
+  }
+
+  const isSolvingLayout = ref<boolean>(false);
+  const solverProgress = ref<DesignSolveProgressPayload | null>(null);
+  const resolvedZoneBySubtree = ref<
+    Record<string, { zoneId: string | null; reason: string; appliedCardScale: number }>
+  >({});
+  const lastSolveSummary = ref<{
+    computedWorldScale: number;
+    masterCardScale: number;
+    overlaps: number;
+    crossingsBefore: number;
+    crossingsAfter: number;
+    elapsedMs: number;
+    incrementalCount: number;
+  } | null>(null);
+
   // Datenbank-Kataloge (Sub-Bäume strikt auf Nachkommen des gewählten Stammahns gefiltert)
   const savedMasterList = ref<DesignDocumentSummaryDto[]>([]);
   const allSubtreeSummaries = ref<DesignDocumentSummaryDto[]>([]);
@@ -321,8 +696,16 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
   const selectedPersonId = ref<string>('');
   const selectedGroupKey = ref<string>('');
   const selectedEdgeKey = ref<string>('');
+  const selectedZoneId = ref<string>('');
+  const selectedSubtreeAnchorId = ref<string>('');
   const showLevelGrid = ref<boolean>(true);
+  const showTargetZones = ref<boolean>(true);
   const isSplitToolActive = ref<boolean>(false);
+  const isInspectorCollapsed = ref<boolean>(false);
+  const activeInspectorTab = ref<'cards' | 'zones' | 'reviews'>('cards');
+  const activeZoneTool = ref<
+    'none' | 'draw_polygon' | 'draw_circle' | 'draw_fan'
+  >('none');
   const statusToast = ref<string>('');
   const errorToast = ref<string>('');
   const isDirty = ref<boolean>(false);
@@ -330,9 +713,66 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
   const baseUpdatedAtById = ref<Record<string, string>>({});
   const hasExternalDesignConflict = ref<boolean>(false);
   let lastSeenDbDesignTimestamps: Record<string, string> = {};
+  let localDbWriteInFlight = 0;
+
+  async function syncDocumentTimestampsFromDb(docIds: string[]) {
+    const validIds = Array.from(new Set(docIds.filter(id => id && !id.startsWith('draft_'))));
+    if (validIds.length === 0) return;
+    try {
+      const allDocs = await invoke<DesignDocumentSummaryDto[]>('list_design_documents', {
+        rootPersonId: null,
+        documentKind: null,
+      });
+      const tsById = new Map<string, string>();
+      for (const s of allDocs || []) {
+        tsById.set(s.id, s.updated_at);
+      }
+      let updatedAny = false;
+      for (const id of validIds) {
+        const ts = tsById.get(id);
+        if (!ts) continue;
+        if (documentsById.value[id]) {
+          documentsById.value[id].updatedAt = ts;
+        }
+        baseUpdatedAtById.value[id] = ts;
+        lastSeenDbDesignTimestamps[id] = ts;
+        updatedAny = true;
+      }
+      if (updatedAny) {
+        hasExternalDesignConflict.value = false;
+        saveDraftToLocal();
+      }
+    } catch (err) {
+      console.warn('syncDocumentTimestampsFromDb fehlgeschlagen:', err);
+    }
+  }
+
+  async function withLocalDbWrite<T>(docIds: string[], fn: () => Promise<T>): Promise<T> {
+    localDbWriteInFlight++;
+    try {
+      const result = await fn();
+      await syncDocumentTimestampsFromDb(docIds);
+      return result;
+    } finally {
+      localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
+    }
+  }
 
   // Transientes 60fps Drag Preview
-  const dragPreview = ref<{ kind: 'group' | 'edge'; key: string; dx: number; dy: number } | null>(null);
+  const dragPreview = ref<{
+    kind: 'group' | 'edge';
+    key: string;
+    dx: number;
+    dy: number;
+    segmentId?: string;
+    snapGuide?: {
+      axis: 'x' | 'y';
+      coord: number;
+      spanMin: number;
+      spanMax: number;
+      kind: 'same_edge' | 'foreign_disjoint' | 'foreign_parallel';
+    } | null;
+  } | null>(null);
 
   // Undo / Redo Stack auf aktives Dokument
   const undoStack = ref<DesignDocumentModel[]>([]);
@@ -487,12 +927,93 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     };
   });
 
+  const routedGlobalEdges = ref<Record<string, RoutedGlobalEdgeCacheEntry>>({});
+  const isRoutingGlobalEdges = ref<boolean>(false);
+  let routeSeqCounter = 0;
+  let routeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingRoutePromise: Promise<void> | null = null;
+
   const sceneGraph = computed<DesignSceneGraph | null>(() => {
     void layoutRevision.value;
     const b = currentBundle.value;
     if (!b) return null;
-    return buildDesignSceneGraph(b, persons.value, resolveLocale(locale.value) ?? FALLBACK_LOCALE);
+    return buildDesignSceneGraph(
+      b,
+      persons.value,
+      resolveLocale(locale.value) ?? FALLBACK_LOCALE,
+      routedGlobalEdges.value
+    );
   });
+
+  async function runGlobalRoutingNow(): Promise<void> {
+    const b = currentBundle.value;
+    if (!b) return;
+    const loc = resolveLocale(locale.value) ?? FALLBACK_LOCALE;
+    const layout = computeSynchronizedContourLayout(b, persons.value, loc);
+    const req = buildGlobalRoutingRequest(b, layout);
+    if (req.edges.length === 0) {
+      if (Object.keys(routedGlobalEdges.value).length > 0) {
+        routedGlobalEdges.value = {};
+      }
+      return;
+    }
+
+    const seq = ++routeSeqCounter;
+    isRoutingGlobalEdges.value = true;
+    try {
+      const res = await invoke<{
+        document_id: string;
+        edges: RoutedGlobalEdgeCacheEntry[];
+      }>('route_design_edges_global', { request: req });
+      if (seq !== routeSeqCounter) return;
+      const next: Record<string, RoutedGlobalEdgeCacheEntry> = {};
+      for (const re of res.edges || []) {
+        next[re.edge_key] = re;
+      }
+      routedGlobalEdges.value = next;
+    } catch {
+      // Fallback-Geometrie im Frontend bleibt nahtlos aktiv
+    } finally {
+      if (seq === routeSeqCounter) {
+        isRoutingGlobalEdges.value = false;
+      }
+    }
+  }
+
+  function scheduleGlobalRoutingRefresh(immediate = false) {
+    if (routeDebounceTimer !== null) {
+      clearTimeout(routeDebounceTimer);
+      routeDebounceTimer = null;
+    }
+    if (immediate) {
+      pendingRoutePromise = runGlobalRoutingNow();
+      return;
+    }
+    routeDebounceTimer = setTimeout(() => {
+      routeDebounceTimer = null;
+      pendingRoutePromise = runGlobalRoutingNow();
+    }, 90);
+  }
+
+  async function ensureGlobalRoutingSettled(): Promise<void> {
+    if (routeDebounceTimer !== null) {
+      clearTimeout(routeDebounceTimer);
+      routeDebounceTimer = null;
+      pendingRoutePromise = runGlobalRoutingNow();
+    }
+    if (pendingRoutePromise) {
+      await pendingRoutePromise;
+    } else {
+      await runGlobalRoutingNow();
+    }
+  }
+
+  watch(
+    [() => layoutRevision.value, () => activeDocumentId.value, () => persons.value.length],
+    () => {
+      scheduleGlobalRoutingRefresh(false);
+    }
+  );
 
   const canUndo = computed(() => undoStack.value.length > 0);
   const canRedo = computed(() => redoStack.value.length > 0);
@@ -682,6 +1203,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       }
     }
     baseUpdatedAtById.value = nextBase;
+    lastSeenDbDesignTimestamps = { ...lastSeenDbDesignTimestamps, ...nextBase };
     hasExternalDesignConflict.value = false;
 
     const assets: Record<string, string> = {};
@@ -719,6 +1241,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     selectedPersonId.value = '';
     selectedGroupKey.value = '';
     selectedEdgeKey.value = '';
+    syncKnownPersonsAndFlagNew();
   }
 
   async function initStudioForActiveRoot() {
@@ -739,7 +1262,41 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
             parsed?.activeDocumentId &&
             parsed?.documentsById?.[parsed.activeDocumentId]
           ) {
-            documentsById.value = parsed.documentsById;
+            const restoredDocs = parsed.documentsById as Record<string, DesignDocumentModel>;
+            for (const d of Object.values(restoredDocs)) {
+              d.cardConfig = { ...DEFAULT_CARD_CONFIG, ...(d.cardConfig || {}) };
+              if (!d.placementSettings) {
+                d.placementSettings = createDefaultPlacementSettings();
+              }
+              if (!Array.isArray(d.knownPersonIds)) {
+                d.knownPersonIds = [];
+              }
+              if (!Array.isArray(d.targetZones)) {
+                d.targetZones = [];
+              }
+              for (const pr of Object.values(d.personRules || {})) {
+                if (!pr.layoutOverride) pr.layoutOverride = createDefaultLayoutOverride();
+                pr.needsReview = Boolean(pr.needsReview);
+              }
+              for (const gr of Object.values(d.groupRules || {})) {
+                if (!gr.layoutOverride) {
+                  gr.layoutOverride = {
+                    ...createDefaultLayoutOverride(),
+                    offsetX: gr.relativeDeltaX || 0,
+                  };
+                }
+              }
+              for (const sm of Object.values(d.subtreeMounts || {})) {
+                if (!sm.autoTransform) sm.autoTransform = createDefaultTransform2D();
+                if (!sm.layoutOverride) {
+                  sm.layoutOverride = {
+                    ...createDefaultLayoutOverride(),
+                    offsetX: sm.relativeDeltaX || 0,
+                  };
+                }
+              }
+            }
+            documentsById.value = restoredDocs;
             breadcrumbStack.value = parsed.breadcrumbStack || [];
             activeDocumentId.value = parsed.activeDocumentId;
             baseUpdatedAtById.value = parsed.baseUpdatedAtById || {};
@@ -779,6 +1336,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
                 };
               }
             }
+            syncKnownPersonsAndFlagNew();
             isLoading.value = false;
             return;
           } else {
@@ -826,6 +1384,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       isDirty.value = false;
       baseUpdatedAtById.value = {};
       hasExternalDesignConflict.value = false;
+      syncKnownPersonsAndFlagNew();
     } finally {
       isLoading.value = false;
     }
@@ -854,6 +1413,11 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
   ): Promise<DesignDocumentSummaryDto | null> {
     const doc = activeDocument.value;
     if (!doc) return null;
+    if (cardConfigSyncTimer) {
+      clearTimeout(cardConfigSyncTimer);
+      cardConfigSyncTimer = null;
+    }
+    localDbWriteInFlight++;
     try {
       const toSave = cloneDocModel(doc);
       const isNewDraft = toSave.id.startsWith('draft_');
@@ -939,6 +1503,8 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         showError(`Speichern fehlgeschlagen: ${errStr}`);
       }
       return null;
+    } finally {
+      localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
     }
   }
 
@@ -968,6 +1534,9 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
   }
 
   async function handleExternalDesignSync(dbTimestamps: Record<string, string>) {
+    if (localDbWriteInFlight > 0) {
+      return;
+    }
     const prevEntries = Object.entries(lastSeenDbDesignTimestamps);
     const nextEntries = Object.entries(dbTimestamps || {});
     const timestampsChanged =
@@ -1058,14 +1627,6 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     saveDraftToLocal();
   }
 
-  function setRoutingStyle(style: RoutingStyle) {
-    const doc = activeDocument.value;
-    if (!doc || doc.routingStyle === style) return;
-    pushUndoSnapshot();
-    doc.routingStyle = style;
-    saveDraftToLocal();
-  }
-
   function setEnableLineBridges(enabled: boolean) {
     const doc = activeDocument.value;
     if (!doc || doc.enableLineBridges === enabled) return;
@@ -1079,6 +1640,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       showOnlyYears: false,
       showBirthPlace: true,
       showDeathPlace: true,
+      showMarriagePlace: true,
       showOccupation: true,
       lifeDatesLayout: 'multi',
     },
@@ -1086,6 +1648,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       showOnlyYears: false,
       showBirthPlace: false,
       showDeathPlace: false,
+      showMarriagePlace: false,
       showOccupation: false,
       lifeDatesLayout: 'single',
     },
@@ -1094,6 +1657,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       showBirthPlace: false,
       showChrPlace: false,
       showDeathPlace: false,
+      showMarriagePlace: false,
       showSpouseBirthPlace: false,
       showSpouseDeathPlace: false,
       showOccupation: false,
@@ -1104,6 +1668,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       showBirthPlace: false,
       showChrPlace: false,
       showDeathPlace: false,
+      showMarriagePlace: false,
       showSpouseBirthPlace: false,
       showSpouseDeathPlace: false,
       showOccupation: false,
@@ -1130,6 +1695,8 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     saveDraftToLocal();
   }
 
+  let cardConfigSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
   function updateCardConfig(partial: Partial<DesignCardConfig>) {
     const doc = activeDocument.value;
     if (!doc) return;
@@ -1137,20 +1704,98 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     const nextCfg: DesignCardConfig = { ...doc.cardConfig, ...partial };
     const nextDocs: Record<string, DesignDocumentModel> = { ...documentsById.value };
     nextDocs[doc.id] = { ...doc, cardConfig: nextCfg };
+    const syncTargets: { id: string; cfg: DesignCardConfig }[] = [];
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      syncTargets.push({ id: doc.id, cfg: nextCfg });
+    }
     // Bei Änderungen am Master-Baum auch geladene Sub-Dokumente synchronisieren,
     // sodass sichtbare Kacheln sofort reagieren.
     if (doc.documentKind === 'master') {
       for (const [id, other] of Object.entries(nextDocs)) {
         if (id !== doc.id) {
+          const otherCfg = { ...other.cardConfig, ...partial };
           nextDocs[id] = {
             ...other,
-            cardConfig: { ...other.cardConfig, ...partial },
+            cardConfig: otherCfg,
           };
+          if (id && !id.startsWith('draft_') && doc.placementSettings?.scaleHarmonization?.harmonizeCardProfile !== false) {
+            syncTargets.push({ id, cfg: otherCfg });
+          }
         }
       }
     }
     documentsById.value = nextDocs;
     saveDraftToLocal();
+
+    if (syncTargets.length > 0) {
+      if (cardConfigSyncTimer) clearTimeout(cardConfigSyncTimer);
+      cardConfigSyncTimer = setTimeout(async () => {
+        localDbWriteInFlight++;
+        try {
+          for (const item of syncTargets) {
+            try {
+              const ts = await invoke<string>('update_design_card_display_config', {
+                documentId: item.id,
+                config: item.cfg,
+              });
+              if (documentsById.value[item.id]) {
+                documentsById.value[item.id].updatedAt = ts;
+              }
+              baseUpdatedAtById.value[item.id] = ts;
+              lastSeenDbDesignTimestamps[item.id] = ts;
+            } catch {}
+          }
+          saveDraftToLocal();
+        } finally {
+          localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
+        }
+      }, 250);
+    }
+  }
+
+  async function persistPlacementSettingsToDb(doc: DesignDocumentModel) {
+    if (!doc.id || doc.id.startsWith('draft_')) return;
+    localDbWriteInFlight++;
+    try {
+      const ts = await invoke<string>('update_design_placement_settings', {
+        documentId: doc.id,
+        settings: placementSettingsToDto(doc.placementSettings),
+      });
+      doc.updatedAt = ts;
+      baseUpdatedAtById.value[doc.id] = ts;
+      lastSeenDbDesignTimestamps[doc.id] = ts;
+      saveDraftToLocal();
+    } catch {} finally {
+      localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
+    }
+  }
+
+  function updatePlacementSettings(partial: Partial<PlacementSettings>) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    doc.placementSettings = {
+      ...(doc.placementSettings || createDefaultPlacementSettings()),
+      ...partial,
+    };
+    saveDraftToLocal();
+    void persistPlacementSettingsToDb(doc);
+  }
+
+  function updateScaleHarmonization(partial: Partial<CardScaleHarmonization>) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    const prev = doc.placementSettings || createDefaultPlacementSettings();
+    doc.placementSettings = {
+      ...prev,
+      scaleHarmonization: {
+        ...prev.scaleHarmonization,
+        ...partial,
+      },
+    };
+    saveDraftToLocal();
+    void persistPlacementSettingsToDb(doc);
   }
 
   // ============================================================================
@@ -1166,7 +1811,13 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         levelOffset: 0,
         implexActiveParentId: null,
         splitChildrenByMarriage: false,
+        layoutOverride: createDefaultLayoutOverride(),
+        needsReview: false,
+        reviewReason: null,
+        autoPlacedAt: null,
       };
+    } else if (!doc.personRules[personId].layoutOverride) {
+      doc.personRules[personId].layoutOverride = createDefaultLayoutOverride();
     }
     return doc.personRules[personId];
   }
@@ -1185,7 +1836,13 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         dockTargetGroupKey: null,
         customMemberIds: null,
         levelOverride: null,
+        detachFromLevelBand: false,
+        targetZoneId: null,
+        autoTransform: null,
+        layoutOverride: createDefaultLayoutOverride(),
       };
+    } else if (!doc.groupRules[groupKey].layoutOverride) {
+      doc.groupRules[groupKey].layoutOverride = createDefaultLayoutOverride();
     }
     return doc.groupRules[groupKey];
   }
@@ -1196,20 +1853,70 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     pushUndoSnapshot();
     const rule = ensureGroupRule(doc, groupKey, anchorParentId);
     rule.maxColumnsPerRow = maxCols && maxCols > 0 ? maxCols : null;
+    if (rule.detachFromLevelBand || rule.autoTransform) {
+      rule.layoutOverride.isPinned = true;
+    }
     saveDraftToLocal();
   }
 
   function shiftGroupLevel(groupKey: string, memberIds: string[], deltaLevel: number) {
     const doc = activeDocument.value;
-    if (!doc || memberIds.length === 0) return;
+    if (!doc || deltaLevel === 0) return;
+
+    // Gesamten zusammengefassten/angedockten Gruppenverband (dockClusterKey) im selben Dokument ermitteln
+    const allGroups = sceneGraph.value?.groups || [];
+    const targetGrp = allGroups.find(
+      g => g.ownerDocumentId === doc.id && g.groupKey === groupKey
+    );
+    const clusterKey = targetGrp?.dockClusterKey || groupKey;
+    const clusterGroups = allGroups.filter(
+      g => g.ownerDocumentId === doc.id && (g.dockClusterKey || g.groupKey) === clusterKey
+    );
+
+    const affectedGroupKeys = new Set<string>([groupKey]);
+    const affectedMemberIds = new Set<string>();
+
+    if (clusterGroups.length > 0) {
+      for (const cg of clusterGroups) {
+        affectedGroupKeys.add(cg.groupKey);
+        for (const mid of cg.memberIds) {
+          affectedMemberIds.add(mid);
+        }
+      }
+    } else {
+      for (const mid of memberIds) {
+        affectedMemberIds.add(mid);
+      }
+    }
+
+    if (affectedMemberIds.size === 0) return;
+
+    // Bei deltaLevel < 0 muss das minimale levelOffset über alle Gruppen/Mitglieder des Verbunds > 0 sein,
+    // damit kein Teilverbund bei 0 hängen bleibt und der angedockte Verbund nicht zerreißt
+    if (deltaLevel < 0) {
+      let minOffset = Infinity;
+      for (const mid of affectedMemberIds) {
+        const curOff = doc.personRules[mid]?.levelOffset || 0;
+        if (curOff < minOffset) minOffset = curOff;
+      }
+      if (!Number.isFinite(minOffset) || minOffset <= 0) {
+        return;
+      }
+    }
+
     pushUndoSnapshot();
-    for (const mid of memberIds) {
+    for (const mid of affectedMemberIds) {
       const pr = ensurePersonRule(doc, mid);
       pr.levelOffset = Math.max(0, (pr.levelOffset || 0) + deltaLevel);
     }
-    const existingRule = doc.groupRules[groupKey];
-    if (existingRule) {
-      existingRule.levelOverride = null;
+    for (const gk of affectedGroupKeys) {
+      const existingRule = doc.groupRules[gk];
+      if (existingRule) {
+        existingRule.levelOverride = null;
+        if (existingRule.detachFromLevelBand || existingRule.autoTransform) {
+          existingRule.layoutOverride.isPinned = true;
+        }
+      }
     }
     saveDraftToLocal();
   }
@@ -1228,16 +1935,6 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     };
   }
 
-  function moveGroupRelativeX(groupKey: string, deltaX: number, anchorParentId?: string | null) {
-    const doc = activeDocument.value;
-    if (!doc || Math.abs(deltaX) < 0.5) return;
-    pushUndoSnapshot();
-    const target = resolveEditableGroupTarget(groupKey, anchorParentId);
-    const rule = ensureGroupRule(doc, target.headKey, target.anchorParentId);
-    rule.relativeDeltaX = Math.round(((rule.relativeDeltaX || 0) + deltaX) * 10) / 10;
-    saveDraftToLocal();
-  }
-
   function beginInteractiveDrag() {
     pushUndoSnapshot();
   }
@@ -1246,9 +1943,27 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     saveDraftToLocal();
   }
 
-  function getCardManualOffset(personId: string): { x: number; y: number } {
+  function resolveOwnerDocForPerson(personId: string): DesignDocumentModel | null {
     const doc = activeDocument.value;
+    if (!doc || !personId) return null;
+    if (doc.personRules[personId]) return doc;
+    const card = sceneGraph.value?.cards.find(c => c.personId === personId && !c.isCapsule);
+    if (card?.ownerDocumentId && documentsById.value[card.ownerDocumentId]) {
+      return documentsById.value[card.ownerDocumentId];
+    }
+    return doc;
+  }
+
+  function getCardManualOffset(personId: string): { x: number; y: number } {
+    const doc = resolveOwnerDocForPerson(personId);
     if (!doc || !personId) return { x: 0, y: 0 };
+    const pr = doc.personRules[personId];
+    if (pr?.layoutOverride) {
+      return {
+        x: pr.layoutOverride.offsetX || 0,
+        y: pr.layoutOverride.offsetY || 0,
+      };
+    }
     const rule = doc.groupRules[`__card_offset__::${personId}`];
     return {
       x: rule?.relativeDeltaX || 0,
@@ -1261,41 +1976,78 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     if (!doc || !groupKey) return 0;
     const sceneGrp = sceneGraph.value?.groups.find(g => g.groupKey === groupKey);
     const headKey = sceneGrp?.dockClusterKey || groupKey;
-    return doc.groupRules[headKey]?.relativeDeltaX || 0;
+    const rule = doc.groupRules[headKey];
+    return rule?.layoutOverride?.offsetX ?? rule?.relativeDeltaX ?? 0;
   }
 
-  function setCardManualOffset(personId: string, offsetX: number, _offsetY: number) {
+  function getGroupOffsetY(groupKey: string): number {
     const doc = activeDocument.value;
+    if (!doc || !groupKey) return 0;
+    const sceneGrp = sceneGraph.value?.groups.find(g => g.groupKey === groupKey);
+    const headKey = sceneGrp?.dockClusterKey || groupKey;
+    return doc.groupRules[headKey]?.layoutOverride?.offsetY ?? 0;
+  }
+
+  function setCardManualOffset(personId: string, offsetX: number, offsetY: number) {
+    const doc = resolveOwnerDocForPerson(personId);
     if (!doc || !personId) return;
-    const ruleKey = `__card_offset__::${personId}`;
-    const rule = ensureGroupRule(doc, ruleKey, null);
-    rule.relativeDeltaX = Math.round(offsetX);
-    rule.levelOverride = null;
+    const pr = ensurePersonRule(doc, personId);
+    pr.layoutOverride.offsetX = Math.round(offsetX);
+    pr.layoutOverride.offsetY = Math.round(offsetY);
+    pr.layoutOverride.isPinned = true;
+    // WICHTIG (Leitplanke 3): needsReview bleibt zwingend erhalten!
+    delete doc.groupRules[`__card_offset__::${personId}`];
     isDirty.value = true;
     layoutRevision.value++;
   }
 
-  function moveCardManualOffset(personId: string, stepDx: number, _stepDy: number) {
-    const cur = getCardManualOffset(personId);
-    setCardManualOffset(personId, cur.x + stepDx, 0);
+  function togglePersonPinned(personId: string) {
+    const doc = resolveOwnerDocForPerson(personId);
+    if (!doc || !personId) return;
+    pushUndoSnapshot();
+    const pr = ensurePersonRule(doc, personId);
+    pr.layoutOverride.isPinned = !pr.layoutOverride.isPinned;
+    saveDraftToLocal();
   }
 
-  function setGroupRelativeXLive(groupKey: string, targetDeltaX: number, anchorParentId?: string | null) {
+  function setGroupRelativeXLive(groupKey: string, targetDeltaX: number, anchorParentId?: string | null, draggedPersonId?: string) {
     const doc = activeDocument.value;
     if (!doc || !groupKey) return;
     const target = resolveEditableGroupTarget(groupKey, anchorParentId);
     const rule = ensureGroupRule(doc, target.headKey, target.anchorParentId);
-    rule.relativeDeltaX = Math.round(targetDeltaX * 10) / 10;
+    const rounded = Math.round(targetDeltaX * 10) / 10;
+    rule.relativeDeltaX = rounded;
+    rule.layoutOverride.offsetX = rounded;
+    rule.layoutOverride.isPinned = true;
+    if (draggedPersonId) {
+      const pr = ensurePersonRule(doc, draggedPersonId);
+      pr.layoutOverride.isPinned = true;
+    }
     isDirty.value = true;
     layoutRevision.value++;
   }
 
-  function moveGroupRelativeXLive(groupKey: string, stepDx: number, anchorParentId?: string | null) {
+  function setGroup2DOffsetLive(
+    groupKey: string,
+    targetOffsetX: number,
+    targetOffsetY: number,
+    anchorParentId?: string | null,
+    draggedPersonId?: string
+  ) {
     const doc = activeDocument.value;
     if (!doc || !groupKey) return;
     const target = resolveEditableGroupTarget(groupKey, anchorParentId);
     const rule = ensureGroupRule(doc, target.headKey, target.anchorParentId);
-    rule.relativeDeltaX = Math.round(((rule.relativeDeltaX || 0) + stepDx) * 10) / 10;
+    const rx = Math.round(targetOffsetX * 10) / 10;
+    const ry = Math.round(targetOffsetY * 10) / 10;
+    rule.relativeDeltaX = rx;
+    rule.layoutOverride.offsetX = rx;
+    rule.layoutOverride.offsetY = ry;
+    rule.layoutOverride.isPinned = true;
+    if (draggedPersonId) {
+      const pr = ensurePersonRule(doc, draggedPersonId);
+      pr.layoutOverride.isPinned = true;
+    }
     isDirty.value = true;
     layoutRevision.value++;
   }
@@ -1660,7 +2412,18 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     const doc = activeDocument.value;
     if (!doc) return false;
     if (personId) {
-      const c = doc.groupRules[`__card_offset__::${personId}`];
+      const pDoc = resolveOwnerDocForPerson(personId) || doc;
+      const pr = pDoc.personRules[personId];
+      if (
+        pr?.layoutOverride &&
+        (Math.abs(pr.layoutOverride.offsetX || 0) >= 0.5 ||
+          Math.abs(pr.layoutOverride.offsetY || 0) >= 0.5 ||
+          Math.abs(pr.layoutOverride.rotationDeg || 0) >= 0.5 ||
+          Math.abs((pr.layoutOverride.scale || 1) - 1) >= 0.01)
+      ) {
+        return true;
+      }
+      const c = pDoc.groupRules[`__card_offset__::${personId}`];
       if (c && Math.abs(c.relativeDeltaX || 0) >= 0.5) {
         return true;
       }
@@ -1669,7 +2432,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       const sceneGrp = sceneGraph.value?.groups.find(g => g.groupKey === groupKey);
       const headKey = sceneGrp?.dockClusterKey || groupKey;
       const g = doc.groupRules[headKey];
-      if (g && Math.abs(g.relativeDeltaX || 0) >= 0.5) {
+      if (g && (Math.abs(g.layoutOverride?.offsetX ?? g.relativeDeltaX ?? 0) >= 0.5 || Math.abs(g.layoutOverride?.offsetY || 0) >= 0.5)) {
         return true;
       }
     }
@@ -1682,9 +2445,15 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     if (!hasManualOffset(personId, groupKey)) return;
     pushUndoSnapshot();
     if (personId) {
-      const c = doc.groupRules[`__card_offset__::${personId}`];
+      const pDoc = resolveOwnerDocForPerson(personId) || doc;
+      const pr = pDoc.personRules[personId];
+      if (pr) {
+        pr.layoutOverride = createDefaultLayoutOverride();
+      }
+      const c = pDoc.groupRules[`__card_offset__::${personId}`];
       if (c) {
         c.relativeDeltaX = 0;
+        c.layoutOverride.offsetX = 0;
         c.levelOverride = null;
       }
     }
@@ -1694,6 +2463,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       const g = doc.groupRules[headKey];
       if (g) {
         g.relativeDeltaX = 0;
+        g.layoutOverride = createDefaultLayoutOverride();
       }
     }
     saveDraftToLocal();
@@ -1741,35 +2511,178 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     showStatus('Implex-Kinderzweig zum gewählten Elternteil umgehängt.');
   }
 
-  function updateEdgeWaypoint(
-    edgeKey: string,
-    parentPersonId: string,
-    deltaLaneY: number,
-    deltaChannelX: number = 0
-  ) {
+  function resolveOwnerDocForEdge(edgeKey: string): DesignDocumentModel | null {
     const doc = activeDocument.value;
-    if (!doc) return;
-    pushUndoSnapshot();
+    if (!doc || !edgeKey) return null;
+    const edge = sceneGraph.value?.edges.find(e => e.edgeKey === edgeKey);
+    if (edge?.ownerDocumentId && documentsById.value[edge.ownerDocumentId]) {
+      return documentsById.value[edge.ownerDocumentId];
+    }
+    return doc;
+  }
+
+  function ensureEdgeWaypointRule(
+    doc: DesignDocumentModel,
+    edgeKey: string,
+    parentPersonId: string
+  ): EdgeWaypointRule {
     if (!doc.edgeWaypoints[edgeKey]) {
       doc.edgeWaypoints[edgeKey] = {
         edgeKey,
         parentPersonId,
         laneOffsetDelta: 0,
         verticalChannelDeltaX: 0,
+        busOffsetDelta: 0,
+        customWaypoints: [],
+        isPinned: false,
       };
+    } else if (!Array.isArray(doc.edgeWaypoints[edgeKey].customWaypoints)) {
+      doc.edgeWaypoints[edgeKey].customWaypoints = [];
     }
-    const wp = doc.edgeWaypoints[edgeKey];
-    wp.laneOffsetDelta = Math.round((wp.laneOffsetDelta + deltaLaneY) * 10) / 10;
-    wp.verticalChannelDeltaX = Math.round((wp.verticalChannelDeltaX + deltaChannelX) * 10) / 10;
-    saveDraftToLocal();
+    return doc.edgeWaypoints[edgeKey];
   }
 
-  function resetEdgeWaypoint(edgeKey: string) {
-    const doc = activeDocument.value;
+  async function persistEdgeWaypointToDb(doc: DesignDocumentModel, wp: EdgeWaypointRule) {
+    if (!doc.id || doc.id.startsWith('draft_')) return;
+    try {
+      await withLocalDbWrite([doc.id], () =>
+        invoke('upsert_edge_waypoint', {
+          documentId: doc.id,
+          waypoint: {
+            edge_key: wp.edgeKey,
+            parent_person_id: wp.parentPersonId,
+            lane_offset_delta: wp.laneOffsetDelta || 0,
+            vertical_channel_delta_x: wp.verticalChannelDeltaX || 0,
+            bus_offset_delta: wp.busOffsetDelta || 0,
+            custom_waypoints: wp.customWaypoints || [],
+            is_pinned: Boolean(wp.isPinned),
+          },
+        })
+      );
+    } catch {}
+  }
+
+  function updateEdgeWaypoint(
+    edgeKey: string,
+    parentPersonId: string,
+    deltaLaneY: number,
+    deltaChannelX: number = 0
+  ) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    const wp = ensureEdgeWaypointRule(doc, edgeKey, parentPersonId);
+    wp.laneOffsetDelta = Math.round((wp.laneOffsetDelta + deltaLaneY) * 10) / 10;
+    wp.verticalChannelDeltaX = Math.round((wp.verticalChannelDeltaX + deltaChannelX) * 10) / 10;
+    wp.isPinned = true;
+    saveDraftToLocal();
+    void persistEdgeWaypointToDb(doc, wp);
+    scheduleGlobalRoutingRefresh(true);
+  }
+
+  function updateEdgeBusOffset(
+    edgeKey: string,
+    parentPersonId: string,
+    deltaBusY: number
+  ) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    const wp = ensureEdgeWaypointRule(doc, edgeKey, parentPersonId);
+    wp.busOffsetDelta = Math.round(((wp.busOffsetDelta || 0) + deltaBusY) * 10) / 10;
+    wp.isPinned = true;
+    saveDraftToLocal();
+    void persistEdgeWaypointToDb(doc, wp);
+    scheduleGlobalRoutingRefresh(true);
+  }
+
+  function applyEdgeSegmentShift(
+    edgeKey: string,
+    parentPersonId: string,
+    nextCustomWaypoints: [number, number][],
+    nextLaneOffsetDelta?: number
+  ) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    const wp = ensureEdgeWaypointRule(doc, edgeKey, parentPersonId);
+    wp.customWaypoints = nextCustomWaypoints.map(([x, y]) => [
+      Math.round(x * 10) / 10,
+      Math.round(y * 10) / 10,
+    ]);
+    if (nextLaneOffsetDelta !== undefined) {
+      wp.laneOffsetDelta = Math.round(nextLaneOffsetDelta * 10) / 10;
+    }
+    wp.isPinned = true;
+    saveDraftToLocal();
+    void persistEdgeWaypointToDb(doc, wp);
+    scheduleGlobalRoutingRefresh(true);
+  }
+
+  function setEdgeCustomWaypointsLive(
+    edgeKey: string,
+    parentPersonId: string,
+    waypoints: [number, number][]
+  ) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
+    if (!doc) return;
+    const wp = ensureEdgeWaypointRule(doc, edgeKey, parentPersonId);
+    wp.customWaypoints = waypoints.map(([x, y]) => [
+      Math.round(x * 10) / 10,
+      Math.round(y * 10) / 10,
+    ]);
+    wp.isPinned = true;
+    isDirty.value = true;
+    layoutRevision.value++;
+  }
+
+  async function commitEdgeWaypoint(edgeKey: string) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
+    const wp = doc?.edgeWaypoints[edgeKey];
+    if (!doc || !wp) return;
+    saveDraftToLocal();
+    await persistEdgeWaypointToDb(doc, wp);
+    scheduleGlobalRoutingRefresh(true);
+  }
+
+  async function removeEdgeCustomWaypoint(edgeKey: string, index: number) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
+    const wp = doc?.edgeWaypoints[edgeKey];
+    if (!doc || !wp || index < 0 || index >= wp.customWaypoints.length) return;
+    pushUndoSnapshot();
+    wp.customWaypoints.splice(index, 1);
+    saveDraftToLocal();
+    await persistEdgeWaypointToDb(doc, wp);
+    scheduleGlobalRoutingRefresh(true);
+  }
+
+  async function toggleEdgePinned(edgeKey: string, parentPersonId: string) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    const wp = ensureEdgeWaypointRule(doc, edgeKey, parentPersonId);
+    wp.isPinned = !wp.isPinned;
+    saveDraftToLocal();
+    await persistEdgeWaypointToDb(doc, wp);
+  }
+
+  async function resetEdgeWaypoint(edgeKey: string) {
+    const doc = resolveOwnerDocForEdge(edgeKey) || activeDocument.value;
     if (!doc || !doc.edgeWaypoints[edgeKey]) return;
     pushUndoSnapshot();
     delete doc.edgeWaypoints[edgeKey];
     saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('delete_edge_waypoint', {
+            documentId: doc.id,
+            edgeKey,
+          })
+        );
+      } catch {}
+    }
+    scheduleGlobalRoutingRefresh(true);
   }
 
   // ============================================================================
@@ -1835,6 +2748,10 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         subDocumentId: freshSub.id,
         displayMode: 'inline',
         relativeDeltaX: 0,
+        targetZoneId: null,
+        detachFromLevelBands: false,
+        autoTransform: createDefaultTransform2D(),
+        layoutOverride: createDefaultLayoutOverride(),
       };
       // Übergeordnetes Design mitspeichern oder zumindest Draft sichern
       saveDraftToLocal();
@@ -1896,6 +2813,10 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         subDocumentId: subRoot.id,
         displayMode: 'inline',
         relativeDeltaX: 0,
+        targetZoneId: null,
+        detachFromLevelBands: false,
+        autoTransform: createDefaultTransform2D(),
+        layoutOverride: createDefaultLayoutOverride(),
       };
       saveDraftToLocal();
       showStatus(`Sub-Baum "${subRoot.name}" eingebunden.`);
@@ -2276,8 +3197,948 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     } catch (err) {
       showError(String(err));
       return null;
+    } finally {
+      localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
     }
   }
+
+  const filterNeedsReviewOnly = ref<boolean>(false);
+
+  const openReviewCards = computed<ScenePersonCard[]>(() => {
+    const sg = sceneGraph.value;
+    if (!sg) return [];
+    return sg.cards
+      .filter(c => c.needsReview && !c.isCapsule)
+      .slice()
+      .sort((a, b) => compareHenryCodes(a.henryCode, b.henryCode));
+  });
+
+  const openReviewCount = computed<number>(() => openReviewCards.value.length);
+
+  function syncKnownPersonsAndFlagNew() {
+    if (persons.value.length === 0) return;
+    const allDocs = Object.values(documentsById.value);
+    if (allDocs.length === 0) return;
+    const loc = resolveLocale(locale.value) ?? FALLBACK_LOCALE;
+    const masterRootId = effectiveRootId.value;
+    let changedAny = false;
+
+    for (const doc of allDocs) {
+      if (!doc || !doc.rootPersonId) continue;
+      const resolved = resolveGenealogyTree(
+        doc,
+        persons.value,
+        loc,
+        masterRootId || doc.rootPersonId,
+        activeDocument.value || doc
+      );
+      const visibleIds = Array.from(resolved.visiblePersonIds);
+      if (visibleIds.length === 0) continue;
+
+      if (!Array.isArray(doc.knownPersonIds)) {
+        doc.knownPersonIds = [];
+      }
+      const hasExistingReviewFlags = Object.values(doc.personRules).some(r => r.needsReview);
+      if (doc.knownPersonIds.length === 0 && !hasExistingReviewFlags) {
+        // Erste Baseline dieses Dokuments festhalten, ohne Bestandspersonen zu markieren
+        doc.knownPersonIds = visibleIds;
+        continue;
+      }
+
+      const knownSet = new Set(doc.knownPersonIds);
+      const nowIso = new Date().toISOString();
+      let docChanged = false;
+
+      for (const pid of visibleIds) {
+        if (knownSet.has(pid)) continue;
+        knownSet.add(pid);
+        doc.knownPersonIds.push(pid);
+        if (pid !== doc.rootPersonId) {
+          const pr = ensurePersonRule(doc, pid);
+          if (!pr.needsReview) {
+            pr.needsReview = true;
+            pr.reviewReason = 'incremental_insert';
+            pr.autoPlacedAt = nowIso;
+            docChanged = true;
+          }
+        }
+      }
+
+      if (docChanged) {
+        changedAny = true;
+      }
+    }
+
+    if (changedAny) {
+      isDirty.value = true;
+      layoutRevision.value++;
+      saveDraftToLocal();
+    }
+  }
+
+  async function resolvePersonReview(personId: string) {
+    const doc = activeDocument.value;
+    if (!doc || !personId) return;
+    const targetDoc =
+      Object.values(documentsById.value).find(d => d.personRules[personId]?.needsReview) || doc;
+    pushUndoSnapshot();
+    const pr = ensurePersonRule(targetDoc, personId);
+    pr.needsReview = false;
+    pr.reviewReason = null;
+    if (!targetDoc.knownPersonIds.includes(personId)) {
+      targetDoc.knownPersonIds.push(personId);
+    }
+    if (filterNeedsReviewOnly.value && openReviewCount.value <= 1) {
+      filterNeedsReviewOnly.value = false;
+    }
+    saveDraftToLocal();
+
+    if (targetDoc.id && !targetDoc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([targetDoc.id], () =>
+          invoke('resolve_review_flag', {
+            documentId: targetDoc.id,
+            personIds: [personId],
+            markResolved: true,
+            reason: null,
+          })
+        );
+      } catch {}
+    }
+    showStatus('Eintrag als geprüft bestätigt.');
+  }
+
+  async function resolveAllReviews() {
+    const cards = openReviewCards.value;
+    if (cards.length === 0) return;
+    pushUndoSnapshot();
+    const byDocId = new Map<string, string[]>();
+    for (const c of cards) {
+      const targetDoc = documentsById.value[c.ownerDocumentId] || activeDocument.value;
+      if (!targetDoc) continue;
+      const pr = ensurePersonRule(targetDoc, c.personId);
+      pr.needsReview = false;
+      pr.reviewReason = null;
+      if (!targetDoc.knownPersonIds.includes(c.personId)) {
+        targetDoc.knownPersonIds.push(c.personId);
+      }
+      if (!byDocId.has(targetDoc.id)) byDocId.set(targetDoc.id, []);
+      byDocId.get(targetDoc.id)!.push(c.personId);
+    }
+    filterNeedsReviewOnly.value = false;
+    saveDraftToLocal();
+
+    const docIds = Array.from(byDocId.keys()).filter(id => id && !id.startsWith('draft_'));
+    if (docIds.length > 0) {
+      await withLocalDbWrite(docIds, async () => {
+        for (const docId of docIds) {
+          try {
+            await invoke('resolve_review_flag', {
+              documentId: docId,
+              personIds: byDocId.get(docId)!,
+              markResolved: true,
+              reason: null,
+            });
+          } catch {}
+        }
+      });
+    }
+    showStatus(`${cards.length} neue(r) Eintrag/Einträge als geprüft bestätigt.`);
+  }
+
+  async function flagPersonForReview(personId: string) {
+    const doc = activeDocument.value;
+    if (!doc || !personId) return;
+    pushUndoSnapshot();
+    const pr = ensurePersonRule(doc, personId);
+    pr.needsReview = true;
+    pr.reviewReason = 'manual';
+    pr.autoPlacedAt = pr.autoPlacedAt || new Date().toISOString();
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('resolve_review_flag', {
+            documentId: doc.id,
+            personIds: [personId],
+            markResolved: false,
+            reason: 'manual',
+          })
+        );
+      } catch {}
+    }
+  }
+
+  function ensureVirtualZoneRefAnchored(doc: DesignDocumentModel) {
+    if (doc.bgAssetId) return;
+    if (doc.bgConfig?.naturalWidth && doc.bgConfig.naturalWidth > 0 && doc.bgConfig?.naturalHeight && doc.bgConfig.naturalHeight > 0) {
+      return;
+    }
+    const ref = sceneGraph.value?.zoneReferenceRect;
+    if (!ref) return;
+    doc.bgConfig = {
+      ...doc.bgConfig,
+      x: Math.round(ref.x),
+      y: Math.round(ref.y),
+      naturalWidth: Math.max(200, Math.round(ref.naturalWidth)),
+      naturalHeight: Math.max(200, Math.round(ref.naturalHeight)),
+    };
+    isDirty.value = true;
+  }
+
+  async function upsertTargetZone(zone: DesignTargetZone) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    ensureVirtualZoneRefAnchored(doc);
+    const nextZone: DesignTargetZone = {
+      ...zone,
+      id: zone.id || `zone_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    };
+    const idx = doc.targetZones.findIndex(z => z.id === nextZone.id);
+    if (idx >= 0) {
+      doc.targetZones[idx] = nextZone;
+    } else {
+      doc.targetZones.push(nextZone);
+    }
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('upsert_design_target_zone', {
+            documentId: doc.id,
+            zone: targetZoneToDto(nextZone),
+          })
+        );
+      } catch {}
+    }
+  }
+
+  async function deleteTargetZone(zoneId: string) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    doc.targetZones = doc.targetZones.filter(z => z.id !== zoneId);
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('delete_design_target_zone', {
+            documentId: doc.id,
+            zoneId,
+          })
+        );
+      } catch {}
+    }
+  }
+
+  function setSubtreeTransformLive(anchorPersonId: string, partialOvr: Partial<LayoutOverride>) {
+    const doc = activeDocument.value;
+    const mount = doc?.subtreeMounts[anchorPersonId];
+    if (!doc || !mount) return;
+    const prev = mount.layoutOverride || createDefaultLayoutOverride();
+    const nextScale =
+      partialOvr.scale !== undefined
+        ? Math.max(0.2, Math.min(4, partialOvr.scale))
+        : prev.scale;
+    const nextRot =
+      partialOvr.rotationDeg !== undefined
+        ? normalizeAngleDeg(partialOvr.rotationDeg)
+        : prev.rotationDeg;
+    const nextX =
+      partialOvr.offsetX !== undefined
+        ? Math.round(partialOvr.offsetX * 10) / 10
+        : prev.offsetX;
+    const nextY =
+      partialOvr.offsetY !== undefined
+        ? Math.round(partialOvr.offsetY * 10) / 10
+        : prev.offsetY;
+
+    mount.layoutOverride = {
+      offsetX: nextX,
+      offsetY: nextY,
+      rotationDeg: nextRot,
+      scale: Math.round(nextScale * 1000) / 1000,
+      isPinned: partialOvr.isPinned !== undefined ? partialOvr.isPinned : true,
+    };
+    mount.relativeDeltaX = nextX;
+    isDirty.value = true;
+    layoutRevision.value++;
+  }
+
+  async function commitSubtreeTransform(anchorPersonId: string) {
+    const doc = activeDocument.value;
+    const mount = doc?.subtreeMounts[anchorPersonId];
+    if (!doc || !mount) return;
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('upsert_subtree_mount_override', {
+            parentDocumentId: doc.id,
+            anchorPersonId,
+            layoutOverride: overrideToDto(mount.layoutOverride),
+            targetZoneId: mount.targetZoneId ?? null,
+            detachFromLevelBands: mount.detachFromLevelBands,
+            autoPinOnChange: Boolean(mount.layoutOverride.isPinned),
+          })
+        );
+      } catch {}
+    }
+  }
+
+  async function toggleSubtreePinned(anchorPersonId: string) {
+    const doc = activeDocument.value;
+    const mount = doc?.subtreeMounts[anchorPersonId];
+    if (!doc || !mount) return;
+    pushUndoSnapshot();
+    mount.layoutOverride.isPinned = !mount.layoutOverride.isPinned;
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('upsert_subtree_mount_override', {
+            parentDocumentId: doc.id,
+            anchorPersonId,
+            layoutOverride: overrideToDto(mount.layoutOverride),
+            targetZoneId: mount.targetZoneId ?? null,
+            detachFromLevelBands: mount.detachFromLevelBands,
+            autoPinOnChange: false,
+          })
+        );
+      } catch {}
+    }
+  }
+
+  async function resetSubtreeTransform(anchorPersonId: string) {
+    const doc = activeDocument.value;
+    const mount = doc?.subtreeMounts[anchorPersonId];
+    if (!doc || !mount) return;
+    pushUndoSnapshot();
+    mount.layoutOverride = createDefaultLayoutOverride();
+    mount.relativeDeltaX = 0;
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('upsert_subtree_mount_override', {
+            parentDocumentId: doc.id,
+            anchorPersonId,
+            layoutOverride: overrideToDto(mount.layoutOverride),
+            targetZoneId: mount.targetZoneId ?? null,
+            detachFromLevelBands: mount.detachFromLevelBands,
+            autoPinOnChange: false,
+          })
+        );
+      } catch {}
+    }
+  }
+
+  async function setSubtreeTargetZone(anchorPersonId: string, zoneId: string | null) {
+    const doc = activeDocument.value;
+    const mount = doc?.subtreeMounts[anchorPersonId];
+    if (!doc || !mount) return;
+    pushUndoSnapshot();
+    mount.targetZoneId = zoneId || null;
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('upsert_subtree_mount_override', {
+            parentDocumentId: doc.id,
+            anchorPersonId,
+            layoutOverride: overrideToDto(mount.layoutOverride),
+            targetZoneId: mount.targetZoneId ?? null,
+            detachFromLevelBands: mount.detachFromLevelBands,
+            autoPinOnChange: false,
+          })
+        );
+      } catch {}
+    }
+  }
+
+  function updateTargetZoneLive(zoneId: string, mutator: (z: DesignTargetZone) => void) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    const z = doc.targetZones.find(item => item.id === zoneId);
+    if (!z) return;
+    mutator(z);
+    isDirty.value = true;
+    layoutRevision.value++;
+  }
+
+  async function commitTargetZone(zoneId: string) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    const z = doc.targetZones.find(item => item.id === zoneId);
+    if (!z) return;
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      try {
+        await withLocalDbWrite([doc.id], () =>
+          invoke('upsert_design_target_zone', {
+            documentId: doc.id,
+            zone: targetZoneToDto(z),
+          })
+        );
+      } catch {}
+    }
+  }
+
+  async function moveTargetZoneOrder(zoneId: string, delta: -1 | 1) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    const sorted = [...doc.targetZones].sort((a, b) => a.sortOrder - b.sortOrder);
+    const idx = sorted.findIndex(z => z.id === zoneId);
+    const swapIdx = idx + delta;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
+    pushUndoSnapshot();
+    const tmp = sorted[idx];
+    sorted[idx] = sorted[swapIdx];
+    sorted[swapIdx] = tmp;
+    sorted.forEach((z, i) => {
+      z.sortOrder = i;
+    });
+    doc.targetZones = sorted;
+    saveDraftToLocal();
+    if (doc.id && !doc.id.startsWith('draft_')) {
+      await withLocalDbWrite([doc.id], async () => {
+        for (const z of [sorted[idx], sorted[swapIdx]]) {
+          try {
+            await invoke('upsert_design_target_zone', {
+              documentId: doc.id,
+              zone: targetZoneToDto(z),
+            });
+          } catch {}
+        }
+      });
+    }
+  }
+
+  function exportZonesAsSvgDocument(): {
+    svgContent: string;
+    zones: { id: string; name: string; d: string; viewBox: [number, number, number, number] }[];
+  } {
+    const doc = activeDocument.value;
+    const sg = sceneGraph.value;
+    const natW = sg?.zoneReferenceRect.naturalWidth || doc?.bgConfig?.naturalWidth || 1200;
+    const natH = sg?.zoneReferenceRect.naturalHeight || doc?.bgConfig?.naturalHeight || 900;
+    const zones = (doc?.targetZones || [])
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map(z => targetZoneToExportSvgPath(z, natW, natH));
+    const paths = zones
+      .map(
+        z =>
+          `  <path id="${z.id}" data-name="${z.name.replace(/"/g, '&quot;')}" d="${z.d}" fill="rgba(59,130,246,0.25)" stroke="#2563eb" stroke-width="2" />`
+      )
+      .join('\n');
+    const svgContent = `<svg xmlns="http://www.w3.org/2000/svg" width="${natW}" height="${natH}" viewBox="0 0 ${natW} ${natH}">\n${paths}\n</svg>`;
+    return { svgContent, zones };
+  }
+
+  async function saveZonesAsSvgFile() {
+    const doc = activeDocument.value;
+    if (!doc || doc.targetZones.length === 0) return;
+    try {
+      const cleanName = (doc.name || 'zielzonen').replace(/[^a-zA-Z0-9äöüÄÖÜß_-]+/g, '_');
+      const filePath = await save({
+        title: 'Zielzonen als SVG-Maske speichern (ComfyUI)',
+        defaultPath: `${cleanName}_zones.svg`,
+        filters: [{ name: 'SVG-Masken (*.svg)', extensions: ['svg'] }],
+      });
+      if (!filePath || typeof filePath !== 'string') return;
+      const { svgContent } = exportZonesAsSvgDocument();
+      await invoke('save_design_file', { filePath, content: svgContent });
+      showStatus(`Zielzonen als SVG nach ${filePath} exportiert.`);
+    } catch (err) {
+      showError(`SVG-Zonenexport fehlgeschlagen: ${String(err)}`);
+    }
+  }
+
+  async function importZonesFromSvgInput(rawText: string, fallbackName?: string): Promise<number> {
+    const doc = activeDocument.value;
+    if (!doc) return 0;
+    const sg = sceneGraph.value;
+    const natW = sg?.zoneReferenceRect.naturalWidth || doc.bgConfig?.naturalWidth || 1200;
+    const natH = sg?.zoneReferenceRect.naturalHeight || doc.bgConfig?.naturalHeight || 900;
+    const parsed = parseSvgSnippetForZoneImport(rawText, { width: natW, height: natH });
+    if (parsed.length === 0) {
+      showError('Kein gültiger SVG-Pfad (`d="..."` oder `<svg>...<path d="..."/>`) gefunden.');
+      return 0;
+    }
+    pushUndoSnapshot();
+    ensureVirtualZoneRefAnchored(doc);
+    let count = 0;
+    for (const item of parsed) {
+      const zName =
+        item.name ||
+        (parsed.length > 1
+          ? `${fallbackName || 'SVG-Maske'} ${count + 1}`
+          : fallbackName || 'SVG-Maske');
+      const nextZone: DesignTargetZone = {
+        id: `zone_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name: zName,
+        sortOrder: doc.targetZones.length,
+        shape: { kind: 'svg_path', d: item.d, viewBox: item.viewBox },
+        guideAxis: null,
+        allowAutoRotation: false,
+        targetFillRatio: 0.65,
+      };
+      doc.targetZones.push(nextZone);
+      selectedZoneId.value = nextZone.id;
+      count++;
+      if (doc.id && !doc.id.startsWith('draft_')) {
+        try {
+          await withLocalDbWrite([doc.id], () =>
+            invoke('upsert_design_target_zone', {
+              documentId: doc.id,
+              zone: targetZoneToDto(nextZone),
+            })
+          );
+        } catch {}
+      }
+    }
+    saveDraftToLocal();
+    showStatus(`${count} SVG-Maske(n) als Zielzone importiert.`);
+    return count;
+  }
+
+  interface PinnedItemEntry {
+    kind: 'person' | 'group' | 'subtree' | 'edge';
+    key: string;
+    label: string;
+    henryCode: string;
+    summary: string;
+    personId?: string;
+  }
+
+  const pinnedItems = computed<PinnedItemEntry[]>(() => {
+    void layoutRevision.value;
+    const doc = activeDocument.value;
+    if (!doc) return [];
+    const items: PinnedItemEntry[] = [];
+    const fmtSummary = (ovr: LayoutOverride) => {
+      const parts: string[] = [];
+      if (Math.abs(ovr.offsetX) >= 0.5 || Math.abs(ovr.offsetY) >= 0.5) {
+        parts.push(`Δ(${Math.round(ovr.offsetX)}, ${Math.round(ovr.offsetY)})`);
+      }
+      if (Math.abs(ovr.rotationDeg) >= 0.5) {
+        parts.push(`${Math.round(ovr.rotationDeg)}°`);
+      }
+      if (Math.abs((ovr.scale || 1) - 1) >= 0.01) {
+        parts.push(`${(ovr.scale || 1).toFixed(2)}×`);
+      }
+      return parts.join(' · ') || 'fixiert';
+    };
+
+    for (const sm of Object.values(doc.subtreeMounts)) {
+      if (!sm.layoutOverride?.isPinned) continue;
+      const subDoc = documentsById.value[sm.subDocumentId];
+      const p = persons.value.find(x => x.id === sm.anchorPersonId);
+      const pName = p ? `${p.given_name || ''} ${p.surname || ''}`.trim() : sm.anchorPersonId;
+      items.push({
+        kind: 'subtree',
+        key: sm.anchorPersonId,
+        label: subDoc ? `🌿 ${subDoc.name}` : `🌿 ${pName}`,
+        henryCode: getPersonHenryCode(sm.anchorPersonId),
+        summary: fmtSummary(sm.layoutOverride),
+        personId: sm.anchorPersonId,
+      });
+    }
+
+    for (const pr of Object.values(doc.personRules)) {
+      if (!pr.layoutOverride?.isPinned) continue;
+      const p = persons.value.find(x => x.id === pr.personId);
+      const pName = p ? `${p.given_name || ''} ${p.surname || ''}`.trim() : pr.personId;
+      items.push({
+        kind: 'person',
+        key: pr.personId,
+        label: pName || pr.personId,
+        henryCode: getPersonHenryCode(pr.personId),
+        summary: fmtSummary(pr.layoutOverride),
+        personId: pr.personId,
+      });
+    }
+
+    for (const gr of Object.values(doc.groupRules)) {
+      if (!gr.layoutOverride?.isPinned || gr.groupKey.startsWith('__')) continue;
+      const parentName = gr.anchorParentId
+        ? (() => {
+            const p = persons.value.find(x => x.id === gr.anchorParentId);
+            return p ? `${p.given_name || ''} ${p.surname || ''}`.trim() : gr.anchorParentId;
+          })()
+        : 'Wurzelgruppe';
+      items.push({
+        kind: 'group',
+        key: gr.groupKey,
+        label: `Gruppe (${parentName})`,
+        henryCode: gr.anchorParentId ? getPersonHenryCode(gr.anchorParentId) : '',
+        summary: fmtSummary(gr.layoutOverride),
+        personId: gr.anchorParentId || doc.rootPersonId,
+      });
+    }
+
+    for (const ew of Object.values(doc.edgeWaypoints)) {
+      if (!ew.isPinned) continue;
+      const p = persons.value.find(x => x.id === ew.parentPersonId);
+      const parentName = p ? `${p.given_name || ''} ${p.surname || ''}`.trim() : ew.parentPersonId;
+      const wpCount = ew.customWaypoints?.length || 0;
+      const summary =
+        wpCount > 0
+          ? `${wpCount} Wegpunkt(e)`
+          : `Δ(${Math.round(ew.verticalChannelDeltaX)}, ${Math.round(ew.laneOffsetDelta)})`;
+      items.push({
+        kind: 'edge',
+        key: ew.edgeKey,
+        label: `Linie (${parentName})`,
+        henryCode: getPersonHenryCode(ew.parentPersonId),
+        summary,
+        personId: ew.parentPersonId,
+      });
+    }
+
+    return items;
+  });
+
+  async function unpinItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: string) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    if (kind === 'person') {
+      const pr = doc.personRules[key];
+      if (!pr) return;
+      pr.layoutOverride.isPinned = false;
+      saveDraftToLocal();
+      if (doc.id && !doc.id.startsWith('draft_')) {
+        try {
+          await withLocalDbWrite([doc.id], () =>
+            invoke('upsert_person_layout_override', {
+              documentId: doc.id,
+              personId: key,
+              layoutOverride: overrideToDto(pr.layoutOverride),
+              autoPinOnChange: false,
+            })
+          );
+        } catch {}
+      }
+    } else if (kind === 'subtree') {
+      const sm = doc.subtreeMounts[key];
+      if (!sm) return;
+      sm.layoutOverride.isPinned = false;
+      saveDraftToLocal();
+      if (doc.id && !doc.id.startsWith('draft_')) {
+        try {
+          await withLocalDbWrite([doc.id], () =>
+            invoke('upsert_subtree_mount_override', {
+              parentDocumentId: doc.id,
+              anchorPersonId: key,
+              layoutOverride: overrideToDto(sm.layoutOverride),
+              targetZoneId: sm.targetZoneId ?? null,
+              detachFromLevelBands: sm.detachFromLevelBands,
+              autoPinOnChange: false,
+            })
+          );
+        } catch {}
+      }
+    } else if (kind === 'group') {
+      const gr = doc.groupRules[key];
+      if (!gr) return;
+      gr.layoutOverride.isPinned = false;
+      saveDraftToLocal();
+      if (doc.id && !doc.id.startsWith('draft_')) {
+        try {
+          await withLocalDbWrite([doc.id], () =>
+            invoke('upsert_group_layout_override', {
+              documentId: doc.id,
+              groupKey: key,
+              layoutOverride: overrideToDto(gr.layoutOverride),
+              autoPinOnChange: false,
+            })
+          );
+        } catch {}
+      }
+    } else if (kind === 'edge') {
+      const ew = doc.edgeWaypoints[key];
+      if (!ew) return;
+      ew.isPinned = false;
+      saveDraftToLocal();
+      await persistEdgeWaypointToDb(doc, ew);
+    }
+  }
+
+  async function resetPinnedItemOverride(
+    kind: 'person' | 'group' | 'subtree' | 'edge',
+    key: string
+  ) {
+    if (kind === 'subtree') {
+      await resetSubtreeTransform(key);
+    } else if (kind === 'person') {
+      resetManualOffset(key, null);
+    } else if (kind === 'edge') {
+      await resetEdgeWaypoint(key);
+    } else {
+      resetManualOffset(null, key);
+    }
+  }
+
+  async function unpinAllItems() {
+    const list = [...pinnedItems.value];
+    for (const item of list) {
+      await unpinItem(item.kind, item.key);
+    }
+  }
+
+  function openInspectorTab(tab: 'cards' | 'zones' | 'reviews') {
+    activeInspectorTab.value = tab;
+    isInspectorCollapsed.value = false;
+  }
+
+  async function solveDesignLayout(
+    mode: 'full' | 'incremental' = 'full',
+    explicitNewPersonIds?: string[]
+  ): Promise<DesignSolveResultDto | null> {
+    const current = activeDocument.value;
+    if (!current || isSolvingLayout.value) return null;
+
+    const rootDocId = breadcrumbStack.value[0]?.documentId || current.id;
+    const solveDoc =
+      mode === 'incremental'
+        ? documentsById.value[rootDocId] || current
+        : current;
+
+    // Einheitlicher aufrechter 0°-Kontur-Solver ohne Kraft-Relaxation
+    if (mode === 'full') {
+      const ps = solveDoc.placementSettings;
+      if (
+        ps.layoutMode !== 'shape_packed' ||
+        !ps.breakGenerationLevels ||
+        ps.enableForceRelaxation
+      ) {
+        solveDoc.placementSettings = {
+          ...ps,
+          layoutMode: 'shape_packed',
+          breakGenerationLevels: true,
+          enableForceRelaxation: false,
+        };
+        isDirty.value = true;
+      }
+    }
+
+    if (solveDoc.id.startsWith('draft_') || isDirty.value) {
+      const saved = await saveActiveDocument();
+      if (!saved) return null;
+    }
+
+    const updatedTargetDoc =
+      mode === 'incremental'
+        ? documentsById.value[breadcrumbStack.value[0]?.documentId || activeDocumentId.value] ||
+          activeDocument.value
+        : activeDocument.value;
+    if (!updatedTargetDoc || updatedTargetDoc.id.startsWith('draft_')) {
+      return null;
+    }
+
+    const sg = sceneGraph.value;
+    const subtreeHints =
+      sg?.subtreeFrames
+        .filter(f => f.parentDocumentId === updatedTargetDoc.id && f.displayMode === 'inline')
+        .map(f => {
+          const subDoc = documentsById.value[f.subDocumentId];
+          const prof = (subDoc?.cardDensityProfile || 'standard') as CardDensityProfile;
+          const spec = DENSITY_PROFILE_SPECS[prof] || DENSITY_PROFILE_SPECS.standard;
+          const grp = sg.groups.find(g => g.subDocumentId === f.subDocumentId);
+          return {
+            anchor_person_id: f.anchorPersonId,
+            sub_document_id: f.subDocumentId,
+            parent_document_id: f.parentDocumentId,
+            local_x: f.x,
+            local_y: f.y,
+            width: f.width,
+            height: f.height,
+            pivot_x: f.pivotX,
+            pivot_y: f.pivotY,
+            person_count: f.personCount,
+            parent_in_master_id: grp?.anchorParentId ?? null,
+            card_density_profile: prof,
+            name_font_size_px: spec.nameFontSize,
+          };
+        }) || [];
+
+    const cardHints =
+      sg?.cards
+        .filter(c => !c.isCapsule)
+        .map(c => {
+          const ownerDoc = documentsById.value[c.ownerDocumentId] || updatedTargetDoc;
+          const ovr = ownerDoc.personRules[c.personId]?.layoutOverride;
+          return {
+            person_id: c.personId,
+            owner_document_id: c.ownerDocumentId,
+            base_x: c.x - (ovr?.offsetX || 0),
+            base_y: c.y - (ovr?.offsetY || 0),
+            width: c.width,
+            height: c.height,
+            parent_person_id: null,
+            children_ids: [],
+          };
+        }) || [];
+
+    const capsuleGroupKeys = new Set(
+      (sg?.cards || [])
+        .filter(c => c.ownerDocumentId === updatedTargetDoc.id && c.isCapsule)
+        .map(c => c.groupKey)
+    );
+
+    const groupHints =
+      sg?.groups
+        .filter(g => g.ownerDocumentId === updatedTargetDoc.id && (!g.isSubtree || capsuleGroupKeys.has(g.groupKey)))
+        .map((g, idx) => {
+          const rule = updatedTargetDoc.groupRules[g.groupKey];
+          return {
+            group_key: g.groupKey,
+            anchor_parent_id: g.anchorParentId ?? null,
+            level: g.level,
+            topo_order: idx,
+            member_ids: [...g.memberIds],
+            block_w: g.width,
+            block_h: g.height,
+            is_pinned: Boolean(rule?.layoutOverride?.isPinned),
+            current_x: g.x,
+            current_y: g.y,
+            has_capsule: capsuleGroupKeys.has(g.groupKey),
+          };
+        }) || [];
+
+    const zoneRefRect = sg?.zoneReferenceRect
+      ? [
+          sg.zoneReferenceRect.x,
+          sg.zoneReferenceRect.y,
+          sg.zoneReferenceRect.width,
+          sg.zoneReferenceRect.height,
+        ]
+      : null;
+
+    const masterBgMeta = updatedTargetDoc.bgAssetId
+      ? mediaMetas.value[updatedTargetDoc.bgAssetId]
+      : null;
+
+    isSolvingLayout.value = true;
+    solverProgress.value = {
+      document_id: updatedTargetDoc.id,
+      phase: 'loading',
+      percent: 0,
+      processed: 0,
+      total: sg?.cards.length || 0,
+      message: 'Starte Rust Layout-Solver…',
+    };
+
+    const unlisten = await listen<DesignSolveProgressPayload>('design-solver-progress', ev => {
+      if (ev.payload?.document_id === updatedTargetDoc.id) {
+        solverProgress.value = ev.payload;
+      }
+    });
+
+    localDbWriteInFlight++;
+    try {
+      pushUndoSnapshot();
+      const result = await invoke<DesignSolveResultDto>('solve_design_layout', {
+        request: {
+          document_id: updatedTargetDoc.id,
+          mode,
+          bg_natural_width:
+            updatedTargetDoc.bgConfig?.naturalWidth || masterBgMeta?.width || 1200,
+          bg_natural_height:
+            updatedTargetDoc.bgConfig?.naturalHeight || masterBgMeta?.height || 900,
+          bg_user_scale: (updatedTargetDoc.bgConfig?.scale ?? 100) / 100,
+          bg_origin: [updatedTargetDoc.bgConfig?.x || 0, updatedTargetDoc.bgConfig?.y || 0],
+          subtree_hints: subtreeHints,
+          card_hints: cardHints,
+          group_hints: groupHints,
+          zone_reference_rect: zoneRefRect,
+          new_person_ids: explicitNewPersonIds ?? null,
+        },
+      });
+
+      const solvedRoot = dtoToModel(result.bundle.root_document);
+      const nextDocs: Record<string, DesignDocumentModel> = {
+        ...documentsById.value,
+        [solvedRoot.id]: solvedRoot,
+      };
+      if (solvedRoot.updatedAt) {
+        baseUpdatedAtById.value[solvedRoot.id] = solvedRoot.updatedAt;
+        lastSeenDbDesignTimestamps[solvedRoot.id] = solvedRoot.updatedAt;
+      }
+      for (const [sid, sdto] of Object.entries(result.bundle.sub_documents || {})) {
+        const subModel = dtoToModel(sdto);
+        nextDocs[sid] = subModel;
+        if (subModel.updatedAt) {
+          baseUpdatedAtById.value[sid] = subModel.updatedAt;
+          lastSeenDbDesignTimestamps[sid] = subModel.updatedAt;
+        }
+      }
+      documentsById.value = nextDocs;
+
+      const nextResolvedMap: Record<
+        string,
+        { zoneId: string | null; reason: string; appliedCardScale: number }
+      > = {};
+      for (const rep of result.subtree_reports || []) {
+        nextResolvedMap[rep.anchor_person_id] = {
+          zoneId: rep.resolved_zone_id,
+          reason: rep.assignment_reason,
+          appliedCardScale: rep.applied_card_scale,
+        };
+      }
+      resolvedZoneBySubtree.value = nextResolvedMap;
+      lastSolveSummary.value = {
+        computedWorldScale: result.computed_world_scale,
+        masterCardScale: result.master_card_scale,
+        overlaps: result.overlap_count_after_relaxation,
+        crossingsBefore: result.edge_crossing_estimate_before,
+        crossingsAfter: result.edge_crossing_estimate_after,
+        elapsedMs: result.elapsed_ms,
+        incrementalCount: result.incremental_placements?.length || 0,
+      };
+
+      isDirty.value = false;
+      layoutRevision.value++;
+      saveDraftToLocal();
+      await runGlobalRoutingNow();
+
+      if (mode === 'incremental') {
+        showStatus(
+          `${result.incremental_placements.length} neue/ungeprüfte Person(en) kollisionsfrei nachplatziert (${result.elapsed_ms} ms).`
+        );
+      } else {
+        const contourGroups = Object.values(solvedRoot.groupRules || {}).filter(
+          gr => gr.detachFromLevelBand && gr.autoTransform
+        ).length;
+        const unitText =
+          result.subtree_reports.length > 0
+            ? `${result.subtree_reports.length} Subbaum-Container`
+            : `${contourGroups} Gruppen in Kontur`;
+        showStatus(
+          `Auto-Placement gelöst: Weltfaktor ${result.computed_world_scale.toFixed(2)}× · ${unitText} · ${result.elapsed_ms} ms`
+        );
+      }
+      return result;
+    } catch (err) {
+      showError(`Layout-Solver fehlgeschlagen: ${String(err)}`);
+      return null;
+    } finally {
+      localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
+      unlisten();
+      isSolvingLayout.value = false;
+    }
+  }
+
+  watch(
+    persons,
+    () => {
+      syncKnownPersonsAndFlagNew();
+    },
+    { deep: false }
+  );
 
   watch(effectiveRootId, (nextRoot, prevRoot) => {
     if (nextRoot && nextRoot !== prevRoot) {
@@ -2310,18 +4171,33 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     selectedPersonId,
     selectedGroupKey,
     selectedEdgeKey,
+    selectedZoneId,
+    selectedSubtreeAnchorId,
     showLevelGrid,
+    showTargetZones,
     isSplitToolActive,
+    isInspectorCollapsed,
+    activeInspectorTab,
+    activeZoneTool,
     dragPreview,
     statusToast,
     errorToast,
     isDirty,
     isLoading,
+    isSolvingLayout,
+    isRoutingGlobalEdges,
+    routedGlobalEdges,
+    solverProgress,
+    resolvedZoneBySubtree,
+    lastSolveSummary,
     canUndo,
     canRedo,
     isInSubtreeMode,
     effectiveRootId,
     hasExternalDesignConflict,
+    filterNeedsReviewOnly,
+    openReviewCards,
+    openReviewCount,
 
     // Lifecycle & Persistence
     initStudioForActiveRoot,
@@ -2341,23 +4217,23 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     // Policies & Card Config
     setGrowthDirection,
     setLineagePolicy,
-    setRoutingStyle,
     setEnableLineBridges,
     setCardDensityProfile,
     updateCardConfig,
+    updatePlacementSettings,
+    updateScaleHarmonization,
+    solveDesignLayout,
 
     // Layout & Graph Editing
     setGroupMaxColumns,
     shiftGroupLevel,
-    moveGroupRelativeX,
     beginInteractiveDrag,
     finishInteractiveDrag,
     getCardManualOffset,
     getGroupRelativeX,
     setCardManualOffset,
-    moveCardManualOffset,
+    togglePersonPinned,
     setGroupRelativeXLive,
-    moveGroupRelativeXLive,
     getLevelGapDelta,
     setLevelGapLive,
     adjustLevelGap,
@@ -2377,7 +4253,15 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     toggleSplitChildrenByMarriage,
     switchImplexBranchParent,
     updateEdgeWaypoint,
+    updateEdgeBusOffset,
+    applyEdgeSegmentShift,
+    setEdgeCustomWaypointsLive,
+    commitEdgeWaypoint,
+    removeEdgeCustomWaypoint,
+    toggleEdgePinned,
     resetEdgeWaypoint,
+    ensureGlobalRoutingSettled,
+    scheduleGlobalRoutingRefresh,
 
     // Subtrees & Henry Lookup
     getPersonHenryCode,
@@ -2386,6 +4270,11 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     openSubtreeFromCatalog,
     unmountSubtree,
     setSubtreeDisplayMode,
+    setSubtreeTransformLive,
+    commitSubtreeTransform,
+    toggleSubtreePinned,
+    resetSubtreeTransform,
+    setSubtreeTargetZone,
     enterSubtree,
     navigateBreadcrumb,
 
@@ -2397,9 +4286,28 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     importDesignFromJsonFile,
     exportEncryptedProjectPackage,
     importEncryptedProjectPackage,
+    // Lebende Dokumente & Zielzonen (v3)
+    resolvePersonReview,
+    resolveAllReviews,
+    flagPersonForReview,
+    upsertTargetZone,
+    updateTargetZoneLive,
+    commitTargetZone,
+    moveTargetZoneOrder,
+    deleteTargetZone,
+    exportZonesAsSvgDocument,
+    saveZonesAsSvgFile,
+    importZonesFromSvgInput,
+    pinnedItems,
+    unpinItem,
+    unpinAllItems,
+    resetPinnedItemOverride,
+    getGroupOffsetY,
+    setGroup2DOffsetLive,
+    openInspectorTab,
     // UI visibility state
-    setShowLevelGrid: (val: boolean) => {
-      showLevelGrid.value = val;
+    setShowTargetZones: (val: boolean) => {
+      showTargetZones.value = val;
     },
     setSplitToolActive: (val: boolean) => {
       isSplitToolActive.value = val;

@@ -1,4 +1,13 @@
 import type { Person } from '../../composables/usePersons';
+import {
+  IDENTITY_AFFINE,
+  buildPivotTransformMatrix,
+  multiplyAffine,
+  rectToWorldObbAndAabb,
+  toCssMatrix,
+  toSvgMatrix,
+  type AffineMatrix2D,
+} from './affineTransform';
 import { DENSITY_PROFILE_SPECS, computeCapsuleCardMetrics, computeCardMetricsForPerson } from './cardMetrics';
 import {
   FEED_THROUGH_CHANNEL_WIDTH,
@@ -11,20 +20,24 @@ import {
   type ResolvedLineageResult,
   type ResolvedPersonMeta,
 } from './lineageResolver';
-import type {
-  DesignDocumentModel,
-  DesignTreeBundle,
-  ResolvedGroupNode,
-  SceneBackgroundLayer,
-  SceneLevelBand,
-  ScenePersonCard,
-  SceneSiblingGroup,
-  SceneSubtreeFrame,
-  SubtreeMountRule,
+import {
+  composeTransform2D,
+  createDefaultTransform2D,
+  type DesignDocumentModel,
+  type DesignTreeBundle,
+  type ResolvedGroupNode,
+  type SceneBackgroundLayer,
+  type SceneLevelBand,
+  type ScenePersonCard,
+  type SceneSiblingGroup,
+  type SceneSubtreeFrame,
+  type SubtreeMountRule,
+  type Transform2D,
 } from './sceneTypes';
 
 export const BRANCH_GAP_X = 28;
-export const DOCKED_GROUP_GAP_X = 8;
+/** Exakte Rahmen-Deckungsgleichheit bei PAD_X = 5 px und 1 px Rahmen (border-box): 2 * 5 - 1 = 9 px */
+export const DOCKED_GROUP_GAP_X = 9;
 export const SUBTREE_FRAME_PAD_X = 22;
 export const SUBTREE_FRAME_PAD_Y = 18;
 export const SUBTREE_MARGIN_X = 24;
@@ -156,6 +169,11 @@ export interface ContourLayoutOutput {
   groupByKey: Map<string, SceneSiblingGroup>;
   resolvedLineagesByDocId: Map<string, ResolvedLineageResult>;
   parentEdgeCountByLevelGap: Map<number, number>;
+  worldMatrixByDocId: Map<string, AffineMatrix2D>;
+  localSubtreeMatrixByDocId: Map<
+    string,
+    { parentDocId: string; localMatrix: AffineMatrix2D; localTransform: Transform2D }
+  >;
   groupParentConnections: {
     ownerDoc: DesignDocumentModel;
     group: ResolvedGroupNode;
@@ -362,7 +380,12 @@ export function computeSynchronizedContourLayout(
       const heads = levelGroups.filter(g => !validTargetOf.has(g.pg.node.groupKey));
       for (const head of heads) {
         const headKey = head.pg.node.groupKey;
-        const headDeltaX = doc.groupRules[headKey]?.relativeDeltaX ?? head.pg.node.relativeDeltaX ?? 0;
+        const headRule = doc.groupRules[headKey];
+        const headDeltaX =
+          headRule?.layoutOverride?.offsetX ||
+          headRule?.relativeDeltaX ||
+          head.pg.node.relativeDeltaX ||
+          0;
         if (headDeltaX) {
           shiftGroupAndDescendants(head, headDeltaX);
         }
@@ -486,7 +509,7 @@ export function computeSynchronizedContourLayout(
           levelMax: globalLevel,
           frameLocalMinX: 0,
           frameLocalMaxX: 0,
-          relX: mount.relativeDeltaX || 0,
+          relX: 0,
         });
       }
     }
@@ -1072,6 +1095,8 @@ export function computeSynchronizedContourLayout(
       groupByKey: new Map(),
       resolvedLineagesByDocId,
       parentEdgeCountByLevelGap: new Map(),
+      worldMatrixByDocId: new Map([[masterDoc.id, IDENTITY_AFFINE]]),
+      localSubtreeMatrixByDocId: new Map(),
       groupParentConnections: [],
     };
   }
@@ -1181,14 +1206,43 @@ export function computeSynchronizedContourLayout(
   const personCardById = new Map<string, ScenePersonCard>();
   const groupByKey = new Map<string, SceneSiblingGroup>();
 
+  // Anker-Versatz für eingebettete Subbäume, die eigene Kontur-Gruppenpositionen (autoTransform) besitzen:
+  // Behält die innere Kontur-Geometrie 1:1 bei und verankert den Subbaum im Master an seinem Eltern-Einbaupunkt.
+  const embeddedContourShiftByDocId = new Map<string, { dx: number; dy: number }>();
+  for (const item of rootUnit.groups) {
+    const pg = item.pg;
+    if (pg.doc.id === masterDoc.id || embeddedContourShiftByDocId.has(pg.doc.id)) continue;
+    if (!pg.node.memberIds.includes(pg.doc.rootPersonId)) continue;
+    const rootRule = pg.doc.groupRules[pg.node.groupKey];
+    const rootBand = levelByNum.get(pg.globalLevel);
+    if (rootRule?.detachFromLevelBand && rootRule.autoTransform && rootBand) {
+      embeddedContourShiftByDocId.set(pg.doc.id, {
+        dx: item.offsetX - rootRule.autoTransform.x,
+        dy: rootBand.contentTopY - rootRule.autoTransform.y,
+      });
+    }
+  }
+
   for (const item of rootUnit.groups) {
     const pg = item.pg;
     const band = levelByNum.get(pg.globalLevel);
     if (!band) continue;
 
-    // Alle Gruppen & obersten Kachelreihen einer Ebene liegen TOP-ALIGNED an band.contentTopY!
-    const groupX = item.offsetX;
-    const groupY = band.contentTopY;
+    // Alle Gruppen & obersten Kachelreihen einer Ebene liegen TOP-ALIGNED an band.contentTopY,
+    // es sei denn der Subbaum-Kontur-Solver hat sie über detachFromLevelBand + autoTransform frei in Sub-Zeilen platziert!
+    const grpRule = pg.doc.groupRules[pg.node.groupKey];
+    const groupDy = grpRule?.layoutOverride?.offsetY || 0;
+    let groupX: number;
+    let groupY: number;
+    if (grpRule?.detachFromLevelBand && grpRule.autoTransform) {
+      const embShift = embeddedContourShiftByDocId.get(pg.doc.id);
+      const manualDx = grpRule.layoutOverride?.offsetX || grpRule.relativeDeltaX || 0;
+      groupX = grpRule.autoTransform.x + manualDx + (embShift?.dx || 0);
+      groupY = grpRule.autoTransform.y + groupDy + (embShift?.dy || 0);
+    } else {
+      groupX = item.offsetX;
+      groupY = band.contentTopY + groupDy;
+    }
 
     const dockMeta = dockMetaByGroupKey.get(pg.node.groupKey);
     const sceneGroup: SceneSiblingGroup = {
@@ -1243,12 +1297,17 @@ export function computeSynchronizedContourLayout(
         ? null
         : getPersonMetrics(effectiveDoc, effectiveMeta);
 
-      const cardOffsetRule = pg.doc.groupRules[`__card_offset__::${slot.personId}`];
-      const cardDx = cardOffsetRule?.relativeDeltaX || 0;
+      const personRule =
+        effectiveDoc.personRules[slot.personId] ||
+        pg.doc.personRules[slot.personId] ||
+        masterDoc.personRules[slot.personId];
+      const legacyOffsetRule = pg.doc.groupRules[`__card_offset__::${slot.personId}`];
+      const personOvr = personRule?.layoutOverride;
+      const cardDx = personOvr?.offsetX || legacyOffsetRule?.relativeDeltaX || 0;
+      const cardDy = personOvr?.offsetY || 0;
 
-      // Strikte Oben-bündige Ausrichtung innerhalb jeder Ebene (keine vertikale manuelle Verschiebung)
       const cardX = groupX + slot.localX + cardDx;
-      const cardY = groupY + slot.localY;
+      const cardY = groupY + slot.localY + cardDy;
 
       const p = effectiveMeta.person;
       const fullName = `${p.given_name || ''} ${p.surname || ''}`.trim() || 'N.N.';
@@ -1280,6 +1339,17 @@ export function computeSynchronizedContourLayout(
         isSubtreeMember: Boolean(inl) || pg.doc.id !== masterDoc.id,
         subDocumentId: inl ? inl.subDoc.id : pg.doc.id !== masterDoc.id ? pg.doc.id : undefined,
         isCapsule: Boolean(cap),
+        rotationDeg: personOvr?.rotationDeg || 0,
+        scale: personOvr?.scale && personOvr.scale > 0 ? personOvr.scale : 1,
+        isPinned: Boolean(personOvr?.isPinned),
+        needsReview: Boolean(personRule?.needsReview),
+        reviewReason: personRule?.reviewReason ?? null,
+        worldAabb: {
+          minX: cardX,
+          minY: cardY,
+          maxX: cardX + slot.width,
+          maxY: cardY + slot.height,
+        },
         capsuleMeta: cap
           ? {
               subDocumentId: cap.subDoc.id,
@@ -1307,11 +1377,25 @@ export function computeSynchronizedContourLayout(
     }
   }
 
-  // Subtree Frames & Aspect-Ratio-Locked Subtree Backgrounds
+  // Subtree Frames, hierarchische 2D-Transform-Matrizen & Aspect-Ratio-Locked Backgrounds
   const subtreeFrames: SceneSubtreeFrame[] = [];
   const backgrounds: SceneBackgroundLayer[] = [];
 
-  for (const entry of rootUnit.subtrees) {
+  const docById = new Map<string, DesignDocumentModel>();
+  docById.set(masterDoc.id, masterDoc);
+  for (const sub of Object.values(bundle.subDocuments || {})) {
+    docById.set(sub.id, sub);
+  }
+
+  const worldMatrixByDocId = new Map<string, AffineMatrix2D>([[masterDoc.id, IDENTITY_AFFINE]]);
+  const localSubtreeMatrixByDocId = new Map<
+    string,
+    { parentDocId: string; localMatrix: AffineMatrix2D; localTransform: Transform2D }
+  >();
+
+  const sortedSubtrees = [...rootUnit.subtrees].sort((a, b) => a.st.depth - b.st.depth);
+
+  for (const entry of sortedSubtrees) {
     const st = entry.st;
     const minBand = levelByNum.get(st.levelMin);
     const maxBand = levelByNum.get(st.levelMax);
@@ -1331,12 +1415,78 @@ export function computeSynchronizedContourLayout(
       rawMaxBottom = Math.max(minBand.bottomY, maxBand.bottomY);
     }
 
-    const topEdge = rawMinTop - SUBTREE_FRAME_PAD_Y;
-    const bottomEdge = rawMaxBottom + SUBTREE_FRAME_PAD_Y;
-    const frameX = entry.minX;
+    let topEdge = rawMinTop - SUBTREE_FRAME_PAD_Y;
+    let bottomEdge = rawMaxBottom + SUBTREE_FRAME_PAD_Y;
+    let frameMinX = entry.minX;
+    let frameMaxX = entry.maxX;
+
+    // Falls der Subbaum eigene Kontur-Gruppen (Sub-Zeilen) enthält, die realen Kachel-Grenzen für den OBB-Frame nutzen
+    let subCardMinX = Infinity;
+    let subCardMaxX = -Infinity;
+    let subCardMinY = Infinity;
+    let subCardMaxY = -Infinity;
+    for (const sc of sceneCards) {
+      if (sc.ownerDocumentId !== st.subDoc.id) continue;
+      if (sc.x < subCardMinX) subCardMinX = sc.x;
+      if (sc.x + sc.width > subCardMaxX) subCardMaxX = sc.x + sc.width;
+      if (sc.y < subCardMinY) subCardMinY = sc.y;
+      if (sc.y + sc.height > subCardMaxY) subCardMaxY = sc.y + sc.height;
+    }
+    if (Number.isFinite(subCardMinX)) {
+      const hasDetachedInSub = Object.values(st.subDoc.groupRules || {}).some(
+        r => Boolean(r.detachFromLevelBand && r.autoTransform)
+      );
+      if (hasDetachedInSub) {
+        frameMinX = subCardMinX - 18;
+        frameMaxX = subCardMaxX + 18;
+        topEdge = subCardMinY - SUBTREE_FRAME_PAD_Y;
+        bottomEdge = subCardMaxY + SUBTREE_FRAME_PAD_Y;
+      } else {
+        frameMinX = Math.min(frameMinX, subCardMinX - 18);
+        frameMaxX = Math.max(frameMaxX, subCardMaxX + 18);
+        topEdge = Math.min(topEdge, subCardMinY - SUBTREE_FRAME_PAD_Y);
+        bottomEdge = Math.max(bottomEdge, subCardMaxY + SUBTREE_FRAME_PAD_Y);
+      }
+    }
+
+    const frameX = frameMinX;
     const frameY = topEdge;
-    const frameW = Math.max(120, entry.maxX - entry.minX);
+    const frameW = Math.max(120, frameMaxX - frameMinX);
     const frameH = Math.max(80, bottomEdge - topEdge);
+
+    const parentDoc = docById.get(st.parentDocId) || masterDoc;
+    const mountRule = parentDoc.subtreeMounts?.[st.anchorPersonId];
+    const autoTf = mountRule?.autoTransform || createDefaultTransform2D();
+    const localTransform = composeTransform2D(autoTf, mountRule?.layoutOverride);
+
+    const anchorCard = personCardById.get(st.anchorPersonId);
+    const pivotX = anchorCard ? anchorCard.x + anchorCard.width / 2 : frameX + frameW / 2;
+    const pivotY = anchorCard ? anchorCard.y + anchorCard.height / 2 : frameY + frameH / 2;
+
+    const localMatrix = buildPivotTransformMatrix(
+      pivotX,
+      pivotY,
+      localTransform.x,
+      localTransform.y,
+      localTransform.rotationDeg,
+      localTransform.scale
+    );
+    const parentWorldMatrix = worldMatrixByDocId.get(st.parentDocId) || IDENTITY_AFFINE;
+    const worldMatrix = multiplyAffine(parentWorldMatrix, localMatrix);
+    worldMatrixByDocId.set(st.subDoc.id, worldMatrix);
+    localSubtreeMatrixByDocId.set(st.subDoc.id, {
+      parentDocId: st.parentDocId,
+      localMatrix,
+      localTransform,
+    });
+
+    const { corners: obbCornersWorld, aabb: worldAabb } = rectToWorldObbAndAabb(
+      worldMatrix,
+      frameX - 10,
+      frameY - 26,
+      frameW + 20,
+      frameH + 36
+    );
 
     const subLin = getLineageForDoc(st.subDoc);
     const stats = countDescendantStats(subLin);
@@ -1356,6 +1506,18 @@ export function computeSynchronizedContourLayout(
       personCount: stats.personCount,
       generationSpan: stats.genSpan,
       depth: st.depth,
+      pivotX,
+      pivotY,
+      localTransform,
+      localMatrix,
+      parentWorldMatrix,
+      worldMatrix,
+      cssMatrix: toCssMatrix(localMatrix),
+      svgMatrix: toSvgMatrix(localMatrix),
+      isPinned: Boolean(mountRule?.layoutOverride?.isPinned),
+      targetZoneId: mountRule?.targetZoneId ?? null,
+      obbCornersWorld,
+      worldAabb,
     });
 
     // Subtree-Hintergrundbild strikt mit Aspect-Ratio Lock einpassen!
@@ -1366,12 +1528,12 @@ export function computeSynchronizedContourLayout(
         const natW = st.subDoc.bgConfig?.naturalWidth || meta?.width || 400;
         const natH = st.subDoc.bgConfig?.naturalHeight || meta?.height || 400;
         const userScale = (st.subDoc.bgConfig?.scale ?? 100) / 100;
-        // Uniforme Aspect-Ratio-sichere Skalierung:
         const fitScale = Math.min(frameW / Math.max(1, natW), frameH / Math.max(1, natH));
         const finalW = natW * fitScale * userScale;
         const finalH = natH * fitScale * userScale;
         const bgX = frameX + (frameW - finalW) / 2 + (st.subDoc.bgConfig?.x || 0);
         const bgY = frameY + (frameH - finalH) / 2 + (st.subDoc.bgConfig?.y || 0);
+        const bgWorldAabb = rectToWorldObbAndAabb(worldMatrix, bgX, bgY, finalW, finalH).aabb;
         backgrounds.push({
           id: `bg_sub_${st.subDoc.id}_${st.anchorPersonId}`,
           scope: 'subtree',
@@ -1382,48 +1544,102 @@ export function computeSynchronizedContourLayout(
           y: bgY,
           width: finalW,
           height: finalH,
+          naturalWidth: natW,
+          naturalHeight: natH,
           opacity: (st.subDoc.bgConfig?.opacity ?? 45) / 100,
+          worldAabb: bgWorldAabb,
         });
       }
     }
   }
 
-  // Master-Hintergrundbild ebenfalls unverzerrt (Aspect-Ratio Lock) im globalen Baum-Bereich platzieren
+  // Welt-AABBs aller Personenkacheln unter Berücksichtigung von Subbaum- & Einzelkarten-Transformationen
+  for (const card of sceneCards) {
+    const ownerM = worldMatrixByDocId.get(card.ownerDocumentId) || IDENTITY_AFFINE;
+    const cardLocalM =
+      Math.abs(card.rotationDeg) >= 0.01 || Math.abs(card.scale - 1) >= 0.001
+        ? buildPivotTransformMatrix(
+            card.x + card.width / 2,
+            card.y + card.height / 2,
+            0,
+            0,
+            card.rotationDeg,
+            card.scale
+          )
+        : IDENTITY_AFFINE;
+    const finalCardM = multiplyAffine(ownerM, cardLocalM);
+    card.worldAabb = rectToWorldObbAndAabb(
+      finalCardM,
+      card.x,
+      card.y,
+      card.width,
+      card.height
+    ).aabb;
+  }
+
+  // Master-Hintergrundbild unverzerrt (Aspect-Ratio Lock) platzieren
   if (masterDoc.bgAssetId && masterDoc.bgConfig?.visible !== false) {
     const dataUrl = bundle.mediaAssets[masterDoc.bgAssetId];
     const meta = bundle.mediaMetas[masterDoc.bgAssetId];
     if (dataUrl) {
-      let cMinX = Infinity,
-        cMaxX = -Infinity,
-        cMinY = Infinity,
-        cMaxY = -Infinity;
-      for (const c of sceneCards) {
-        if (c.x < cMinX) cMinX = c.x;
-        if (c.x + c.width > cMaxX) cMaxX = c.x + c.width;
-        if (c.y < cMinY) cMinY = c.y;
-        if (c.y + c.height > cMaxY) cMaxY = c.y + c.height;
-      }
-      const treeW = Number.isFinite(cMaxX - cMinX) ? Math.max(300, cMaxX - cMinX) : 600;
-      const treeH = Number.isFinite(cMaxY - cMinY) ? Math.max(300, cMaxY - cMinY) : 600;
       const natW = masterDoc.bgConfig?.naturalWidth || meta?.width || 600;
       const natH = masterDoc.bgConfig?.naturalHeight || meta?.height || 600;
       const userScale = (masterDoc.bgConfig?.scale ?? 100) / 100;
-      const fitScale = Math.min(treeW / Math.max(1, natW), treeH / Math.max(1, natH));
-      const finalW = natW * fitScale * userScale;
-      const finalH = natH * fitScale * userScale;
-      const centerTreeX = Number.isFinite(cMinX) ? (cMinX + cMaxX) / 2 : 400;
-      const centerTreeY = Number.isFinite(cMinY) ? (cMinY + cMaxY) / 2 : 300;
+      const worldScale = masterDoc.placementSettings?.computedWorldScale || 1;
+      const isSolverManaged =
+        masterDoc.placementSettings?.layoutMode !== 'hierarchical_bands' ||
+        Math.abs(worldScale - 1) > 1e-4;
+
+      let finalW: number;
+      let finalH: number;
+      let bgX: number;
+      let bgY: number;
+
+      if (isSolverManaged) {
+        finalW = natW * worldScale * userScale;
+        finalH = natH * worldScale * userScale;
+        bgX = masterDoc.bgConfig?.x || 0;
+        bgY = masterDoc.bgConfig?.y || 0;
+      } else {
+        let cMinX = Infinity,
+          cMaxX = -Infinity,
+          cMinY = Infinity,
+          cMaxY = -Infinity;
+        for (const c of sceneCards) {
+          if (c.x < cMinX) cMinX = c.x;
+          if (c.x + c.width > cMaxX) cMaxX = c.x + c.width;
+          if (c.y < cMinY) cMinY = c.y;
+          if (c.y + c.height > cMaxY) cMaxY = c.y + c.height;
+        }
+        const treeW = Number.isFinite(cMaxX - cMinX) ? Math.max(300, cMaxX - cMinX) : 600;
+        const treeH = Number.isFinite(cMaxY - cMinY) ? Math.max(300, cMaxY - cMinY) : 600;
+        const fitScale = Math.min(treeW / Math.max(1, natW), treeH / Math.max(1, natH));
+        finalW = natW * fitScale * userScale;
+        finalH = natH * fitScale * userScale;
+        const centerTreeX = Number.isFinite(cMinX) ? (cMinX + cMaxX) / 2 : 400;
+        const centerTreeY = Number.isFinite(cMinY) ? (cMinY + cMaxY) / 2 : 300;
+        bgX = centerTreeX - finalW / 2 + (masterDoc.bgConfig?.x || 0);
+        bgY = centerTreeY - finalH / 2 + (masterDoc.bgConfig?.y || 0);
+      }
       backgrounds.unshift({
         id: `bg_master_${masterDoc.id}`,
         scope: 'master',
         ownerDocumentId: masterDoc.id,
         title: masterDoc.name,
         dataUrl,
-        x: centerTreeX - finalW / 2 + (masterDoc.bgConfig?.x || 0),
-        y: centerTreeY - finalH / 2 + (masterDoc.bgConfig?.y || 0),
+        x: bgX,
+        y: bgY,
         width: finalW,
         height: finalH,
+        naturalWidth: natW,
+        naturalHeight: natH,
         opacity: (masterDoc.bgConfig?.opacity ?? 45) / 100,
+        worldAabb: {
+          minX: bgX,
+          minY: bgY,
+          maxX: bgX + finalW,
+          maxY: bgY + finalH,
+        },
       });
     }
   }
@@ -1438,6 +1654,8 @@ export function computeSynchronizedContourLayout(
     groupByKey,
     resolvedLineagesByDocId,
     parentEdgeCountByLevelGap,
+    worldMatrixByDocId,
+    localSubtreeMatrixByDocId,
     groupParentConnections,
   };
 }

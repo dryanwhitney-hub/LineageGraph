@@ -1,19 +1,35 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type {
   DesignStudioStore,
   DesignDocumentSummaryDto,
 } from '../../composables/useDesignStudioStore';
 import type {
+  DesignTargetZone,
   SceneBackgroundLayer,
   SceneConnectorEdge,
   SceneImplexBadge,
   ScenePersonCard,
   SceneSiblingGroup,
+  SceneSubtreeFrame,
 } from '../../domain/design/sceneTypes';
-import DesignPersonCard from './DesignPersonCard.vue';
-import DesignConnectorLayer from './DesignConnectorLayer.vue';
+import { createDefaultLayoutOverride } from '../../domain/design/sceneTypes';
+import {
+  applyAffineToPoint,
+  circleSectorToSvgPath,
+  invertAffineDelta,
+  normToWorld,
+  worldToNorm,
+} from '../../domain/design/affineTransform';
+import DesignSubtreeLayer from './DesignSubtreeLayer.vue';
 import { DOCKED_GROUP_GAP_X } from '../../domain/design/contourLayoutEngine';
+import {
+  EDGE_ALIGN_SNAP_PX,
+  computeSegmentAlignSnap,
+  simplifyOrthogonalPolylineWithSnap,
+  type DraggableEdgeSegment,
+} from '../../domain/design/edgeRouter';
 
 const props = defineProps<{
   store: DesignStudioStore;
@@ -39,6 +55,9 @@ const emit = defineEmits<{
   (e: 'open-details', personId: string): void;
 }>();
 
+const { t } = useI18n();
+const ZONE_PALETTE = ['#c2410c', '#2563eb', '#0d9488', '#7c3aed', '#db2777', '#65a30d'];
+
 const localViewportEl = ref<HTMLElement | null>(null);
 const vpSize = ref({ w: 1200, h: 800 });
 let resizeObserver: ResizeObserver | null = null;
@@ -49,9 +68,60 @@ function attachViewportRef(el: unknown) {
   props.setViewportRef(htmlEl);
 }
 
+const selectedWaypoint = ref<{ edgeKey: string; index: number } | null>(null);
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function clampWaypointToEdgeCorridor(
+  edge: SceneConnectorEdge | undefined,
+  pt: [number, number]
+): [number, number] {
+  if (!edge) return pt;
+  const ys: number[] = [edge.parentPortY];
+  if (edge.childArrows && edge.childArrows.length > 0) {
+    for (const arr of edge.childArrows) ys.push(arr.y);
+  } else {
+    ys.push(edge.busY);
+  }
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  if (maxY - minY >= 12) {
+    const clampedY = Math.max(minY + 6, Math.min(maxY - 6, pt[1]));
+    return [pt[0], clampedY];
+  }
+  return pt;
+}
+
 function onCanvasKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.store.isSplitToolActive.value) {
-    props.store.setSplitToolActive(false);
+  if (e.key === 'Escape') {
+    if (selectedWaypoint.value) {
+      selectedWaypoint.value = null;
+    }
+    if (props.store.activeZoneTool.value !== 'none') {
+      cancelZoneDrawing();
+      return;
+    }
+    if (props.store.isSplitToolActive.value) {
+      props.store.setSplitToolActive(false);
+    }
+  } else if (e.key === 'Enter' && props.store.activeZoneTool.value === 'draw_polygon') {
+    if (polyDraftPointsWorld.value.length >= 3) {
+      e.preventDefault();
+      finishPolygonDrawing();
+    }
+  } else if (
+    (e.key === 'Delete' || e.key === 'Backspace') &&
+    selectedWaypoint.value &&
+    !isEditableKeyboardTarget(e.target)
+  ) {
+    e.preventDefault();
+    const { edgeKey, index } = selectedWaypoint.value;
+    selectedWaypoint.value = null;
+    void props.store.removeEdgeCustomWaypoint(edgeKey, index);
   }
 }
 
@@ -87,7 +157,11 @@ const activeDoc = computed(() => props.store.activeDocument.value);
 const selectedPersonId = computed(() => props.store.selectedPersonId.value);
 const selectedGroupKey = computed(() => props.store.selectedGroupKey.value);
 const selectedEdgeKey = computed(() => props.store.selectedEdgeKey.value);
+const selectedZoneId = computed(() => props.store.selectedZoneId.value);
+const selectedSubtreeAnchorId = computed(() => props.store.selectedSubtreeAnchorId.value);
 const showLevelGrid = computed(() => props.store.showLevelGrid.value);
+const showTargetZones = computed(() => props.store.showTargetZones.value);
+const activeZoneTool = computed(() => props.store.activeZoneTool.value);
 const isSplitToolActive = computed(() => props.store.isSplitToolActive.value);
 const dragPreview = computed(() => props.store.dragPreview.value);
 const isLoading = computed(() => props.store.isLoading.value);
@@ -118,13 +192,15 @@ const visibleCards = computed<ScenePersonCard[]>(() => {
   if (sg.cards.length <= 160) return sg.cards;
   const vr = visibleWorldRect.value;
   const selId = selectedPersonId.value;
+  const selSubDocId = selectedSubtreeFrame.value?.subDocumentId;
   return sg.cards.filter(
     c =>
       c.personId === selId ||
-      (c.x + c.width >= vr.minX &&
-        c.x <= vr.maxX &&
-        c.y + c.height >= vr.minY &&
-        c.y <= vr.maxY)
+      (selSubDocId && c.ownerDocumentId === selSubDocId) ||
+      (c.worldAabb.maxX >= vr.minX &&
+        c.worldAabb.minX <= vr.maxX &&
+        c.worldAabb.maxY >= vr.minY &&
+        c.worldAabb.minY <= vr.maxY)
   );
 });
 
@@ -155,6 +231,36 @@ const selectedGroup = computed<SceneSiblingGroup | null>(() => {
   return null;
 });
 
+const selectedSubtreeFrame = computed<SceneSubtreeFrame | null>(() => {
+  const sg = scene.value;
+  const aid = selectedSubtreeAnchorId.value;
+  if (!sg || !aid) return null;
+  return sg.subtreeFrames.find(f => f.anchorPersonId === aid) || null;
+});
+
+const selectedTargetZone = computed<DesignTargetZone | null>(() => {
+  const doc = activeDoc.value;
+  const zid = selectedZoneId.value;
+  if (!doc || !zid) return null;
+  return doc.targetZones.find(z => z.id === zid) || null;
+});
+
+const selectedEdgeBar = computed(() => {
+  const ek = selectedEdgeKey.value;
+  if (!ek || !scene.value) return null;
+  const edge = scene.value.edges.find(e => e.edgeKey === ek);
+  if (!edge) return null;
+  const pts = edge.polylinePoints;
+  let anchorX = (edge.trunkX1 + edge.trunkX2) * 0.5;
+  let anchorY = edge.trunkY - 18;
+  if (pts && pts.length >= 2) {
+    const mid = pts[Math.floor(pts.length / 2)];
+    anchorX = mid[0];
+    anchorY = mid[1] - 18;
+  }
+  return { edge, left: anchorX, top: anchorY };
+});
+
 const selectedMountRule = computed(() => {
   const doc = activeDoc.value;
   const card = selectedCard.value;
@@ -182,6 +288,28 @@ const availableExistingSubtrees = computed(() => {
   return props.savedSubtreeList.filter(
     s => s.id !== doc?.id && (!card || s.root_person_id === card.personId)
   );
+});
+
+const canShiftClusterLevelDown = computed<boolean>(() => {
+  const sg = scene.value;
+  const doc = activeDoc.value;
+  const grp = selectedGroup.value;
+  if (!sg || !doc || !grp || grp.ownerDocumentId !== doc.id) return false;
+  const clusterKey = grp.dockClusterKey || grp.groupKey;
+  const clusterGroups = sg.groups.filter(
+    g => g.ownerDocumentId === doc.id && (g.dockClusterKey || g.groupKey) === clusterKey
+  );
+  const groupsToCheck = clusterGroups.length > 0 ? clusterGroups : [grp];
+  let hasAnyMember = false;
+  for (const cg of groupsToCheck) {
+    for (const mid of cg.memberIds) {
+      hasAnyMember = true;
+      if ((doc.personRules[mid]?.levelOffset || 0) <= 0) {
+        return false;
+      }
+    }
+  }
+  return hasAnyMember;
 });
 
 const canDockLeftNeighbor = computed<boolean>(() => {
@@ -351,9 +479,150 @@ function onSplitSeamClick(seam: CanvasSplitSeam) {
 const floatingControlsPos = computed(() => {
   const card = selectedCard.value;
   if (!card) return null;
+  const cx = (card.worldAabb.minX + card.worldAabb.maxX) / 2;
+  const topY = card.ownerDocumentId === activeDoc.value?.id
+    ? Math.min(card.worldAabb.minY - 10, (selectedGroup.value?.y ?? card.worldAabb.minY) - 10)
+    : card.worldAabb.minY - 10;
   return {
-    left: card.x + card.width / 2,
-    top: Math.min(card.y - 10, (selectedGroup.value?.y ?? card.y) - 10),
+    left: cx,
+    top: topY,
+  };
+});
+
+// ============================================================================
+// Zielzonen SVG-Overlay, Handles & Interaktives Zeichnen
+// ============================================================================
+
+const ZONE_SVG_MARGIN = 2400;
+const zoneSvgLeft = computed(() => Math.floor((scene.value?.bounds.minX ?? 0) - ZONE_SVG_MARGIN));
+const zoneSvgTop = computed(() => Math.floor((scene.value?.bounds.minY ?? 0) - ZONE_SVG_MARGIN));
+const zoneSvgWidth = computed(() =>
+  Math.max(6000, Math.ceil((scene.value?.bounds.width ?? 0) + ZONE_SVG_MARGIN * 2))
+);
+const zoneSvgHeight = computed(() =>
+  Math.max(6000, Math.ceil((scene.value?.bounds.height ?? 0) + ZONE_SVG_MARGIN * 2))
+);
+
+const polyDraftPointsWorld = ref<[number, number][]>([]);
+const polyCursorWorld = ref<[number, number] | null>(null);
+const shapeDraftPreview = ref<{
+  tool: 'draw_circle' | 'draw_fan';
+  svgPath?: string;
+} | null>(null);
+
+function clientToWorld(clientX: number, clientY: number): [number, number] {
+  const rect = localViewportEl.value?.getBoundingClientRect();
+  const vx = clientX - (rect?.left ?? 0);
+  const vy = clientY - (rect?.top ?? 0);
+  const z = props.zoom || 1;
+  return [(vx - props.pan.x) / z, (vy - props.pan.y) / z];
+}
+
+function zonePaletteColor(idx: number): string {
+  return ZONE_PALETTE[idx % ZONE_PALETTE.length];
+}
+
+const polyDraftSvgPath = computed(() => {
+  const pts = polyDraftPointsWorld.value;
+  if (pts.length === 0) return '';
+  const all = polyCursorWorld.value ? [...pts, polyCursorWorld.value] : pts;
+  return `M ${all.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ')}`;
+});
+
+const selectedZoneHandles = computed(() => {
+  const zone = selectedTargetZone.value;
+  const refRect = scene.value?.zoneReferenceRect;
+  if (!zone || !refRect || activeZoneTool.value !== 'none') return null;
+
+  const baseDim = Math.min(refRect.width, refRect.height);
+  if (zone.shape.kind === 'polygon') {
+    const vertices = zone.shape.points.map(([u, v], idx) => ({
+      idx,
+      pos: normToWorld(refRect, u, v),
+    }));
+    const midpoints =
+      vertices.length >= 2
+        ? vertices.map((v, i) => {
+            const next = vertices[(i + 1) % vertices.length];
+            return {
+              insertAfterIdx: i,
+              pos: [(v.pos[0] + next.pos[0]) / 2, (v.pos[1] + next.pos[1]) / 2] as [number, number],
+            };
+          })
+        : [];
+    return {
+      kind: 'polygon' as const,
+      zoneId: zone.id,
+      vertices,
+      midpoints,
+    };
+  }
+
+  if (zone.shape.kind === 'circle_sector') {
+    const s = zone.shape;
+    const center = normToWorld(refRect, s.cx, s.cy);
+    const isFullCircle = Math.abs(s.endAngleDeg - s.startAngleDeg) >= 359.5;
+    const midDeg = isFullCircle ? 0 : (s.startAngleDeg + s.endAngleDeg) / 2;
+    const midRad = (midDeg * Math.PI) / 180;
+    const rOutPx = s.outerRadius * baseDim;
+    const rInPx = s.innerRadius * baseDim;
+    const outerPt: [number, number] = [
+      center[0] + rOutPx * Math.cos(midRad),
+      center[1] + rOutPx * Math.sin(midRad),
+    ];
+    const innerPt: [number, number] | null =
+      !isFullCircle || s.innerRadius > 0.005
+        ? [center[0] + rInPx * Math.cos(midRad), center[1] + rInPx * Math.sin(midRad)]
+        : null;
+    const startRad = (s.startAngleDeg * Math.PI) / 180;
+    const endRad = (s.endAngleDeg * Math.PI) / 180;
+    const startPt: [number, number] | null = !isFullCircle
+      ? [center[0] + rOutPx * Math.cos(startRad), center[1] + rOutPx * Math.sin(startRad)]
+      : null;
+    const endPt: [number, number] | null = !isFullCircle
+      ? [center[0] + rOutPx * Math.cos(endRad), center[1] + rOutPx * Math.sin(endRad)]
+      : null;
+
+    return {
+      kind: 'circle_sector' as const,
+      zoneId: zone.id,
+      center,
+      outerPt,
+      innerPt,
+      startPt,
+      endPt,
+    };
+  }
+
+  return {
+    kind: 'svg_path' as const,
+    zoneId: zone.id,
+  };
+});
+
+// ============================================================================
+// Subbaum-Container OBB Transform Gizmo
+// ============================================================================
+
+const selectedSubtreeGizmo = computed(() => {
+  const frame = selectedSubtreeFrame.value;
+  if (!frame) return null;
+  const corners = frame.obbCornersWorld;
+  const polygonPoints = corners.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const pivotWorld = applyAffineToPoint(frame.worldMatrix, frame.pivotX, frame.pivotY);
+  const ovr = activeDoc.value?.subtreeMounts[frame.anchorPersonId]?.layoutOverride;
+
+  return {
+    frame,
+    corners,
+    polygonPoints,
+    pivotWorld,
+    barLeft: (frame.worldAabb.minX + frame.worldAabb.maxX) / 2,
+    barTop: frame.worldAabb.minY - 12,
+    offsetX: Math.round(ovr?.offsetX ?? 0),
+    offsetY: Math.round(ovr?.offsetY ?? 0),
+    scale: Number((ovr?.scale ?? 1).toFixed(2)),
+    targetZoneId: frame.targetZoneId ?? '',
   };
 });
 
@@ -372,7 +641,22 @@ type ActiveDragState =
       startClientX: number;
       startClientY: number;
       latestClientX: number;
+      latestClientY: number;
       startRelX: number;
+      startOffsetY: number;
+      isDetached2D: boolean;
+      undoPushed: boolean;
+      moved: boolean;
+    }
+  | {
+      kind: 'card';
+      personId: string;
+      startClientX: number;
+      startClientY: number;
+      latestClientX: number;
+      latestClientY: number;
+      startOffsetX: number;
+      startOffsetY: number;
       undoPushed: boolean;
       moved: boolean;
     }
@@ -390,9 +674,22 @@ type ActiveDragState =
   | {
       kind: 'edge';
       edge: SceneConnectorEdge;
-      axis: 'x' | 'y';
+      segment: DraggableEdgeSegment;
       startClientX: number;
       startClientY: number;
+      altPressed: boolean;
+    }
+  | {
+      kind: 'edge_custom_wp';
+      edgeKey: string;
+      parentPersonId: string;
+      waypointIndex: number;
+      startClientX: number;
+      startClientY: number;
+      latestClientX: number;
+      latestClientY: number;
+      undoPushed: boolean;
+      moved: boolean;
     }
   | {
       kind: 'level_gap';
@@ -402,6 +699,52 @@ type ActiveDragState =
       startDeltaY: number;
       undoPushed: boolean;
       moved: boolean;
+    }
+  | {
+      kind: 'subtree_move';
+      anchorPersonId: string;
+      frame: SceneSubtreeFrame;
+      startClientX: number;
+      startClientY: number;
+      latestClientX: number;
+      latestClientY: number;
+      startOffsetX: number;
+      startOffsetY: number;
+      undoPushed: boolean;
+      moved: boolean;
+    }
+  | {
+      kind: 'subtree_scale';
+      anchorPersonId: string;
+      pivotWorld: [number, number];
+      startDist: number;
+      startScale: number;
+      latestClientX: number;
+      latestClientY: number;
+      undoPushed: boolean;
+      moved: boolean;
+    }
+  | {
+      kind: 'zone_handle';
+      zoneId: string;
+      handleType:
+        | 'poly_vertex'
+        | 'circle_center'
+        | 'circle_outer'
+        | 'circle_inner'
+        | 'circle_start_angle'
+        | 'circle_end_angle';
+      index: number;
+      latestClientX: number;
+      latestClientY: number;
+      undoPushed: boolean;
+      moved: boolean;
+    }
+  | {
+      kind: 'zone_create';
+      tool: 'draw_circle' | 'draw_fan';
+      startWorld: [number, number];
+      currentWorld: [number, number];
     }
   | null;
 
@@ -494,24 +837,74 @@ function updateSnapTarget(draggedGroupKey: string) {
 }
 
 function onCardMouseDown(card: ScenePersonCard, e: MouseEvent) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || activeZoneTool.value !== 'none') return;
   const doc = activeDoc.value;
-  const grp = scene.value?.groups.find(g => g.groupKey === card.groupKey);
-  if (!doc || card.ownerDocumentId !== doc.id || (grp && grp.ownerDocumentId !== doc.id)) {
+  if (!doc) return;
+  const isEmbeddedSubtreeCard = card.ownerDocumentId !== doc.id;
+  if (isEmbeddedSubtreeCard) {
+    if (e.altKey) {
+      // Alt+Ziehen ermöglicht direktes Feintuning dieser einzelnen Subbaum-Kachel
+      const curOff = props.store.getCardManualOffset(card.personId);
+      activeDrag = {
+        kind: 'card',
+        personId: card.personId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        latestClientX: e.clientX,
+        latestClientY: e.clientY,
+        startOffsetX: curOff.x,
+        startOffsetY: curOff.y,
+        undoPushed: false,
+        moved: false,
+      };
+      window.addEventListener('mousemove', onGlobalMouseMove);
+      window.addEventListener('mouseup', onGlobalMouseUp);
+      return;
+    }
+    const frame = scene.value?.subtreeFrames.find(f => f.subDocumentId === card.ownerDocumentId);
+    if (frame) {
+      onSubtreeMouseDown(frame, e);
+    }
     return;
   }
-  activeDrag = {
-    kind: 'group',
-    groupKey: card.groupKey,
-    personId: card.personId,
-    anchorParentId: grp?.anchorParentId ?? null,
-    startClientX: e.clientX,
-    startClientY: e.clientY,
-    latestClientX: e.clientX,
-    startRelX: props.store.getGroupRelativeX(card.groupKey),
-    undoPushed: false,
-    moved: false,
-  };
+
+  const grp = scene.value?.groups.find(g => g.groupKey === card.groupKey);
+  if (grp && grp.ownerDocumentId !== doc.id) {
+    return;
+  }
+  if (e.altKey) {
+    const curOff = props.store.getCardManualOffset(card.personId);
+    activeDrag = {
+      kind: 'card',
+      personId: card.personId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      latestClientX: e.clientX,
+      latestClientY: e.clientY,
+      startOffsetX: curOff.x,
+      startOffsetY: curOff.y,
+      undoPushed: false,
+      moved: false,
+    };
+  } else {
+    const grpRule = doc.groupRules[card.groupKey];
+    const isDetached2D = Boolean(grpRule?.detachFromLevelBand && grpRule?.autoTransform);
+    activeDrag = {
+      kind: 'group',
+      groupKey: card.groupKey,
+      personId: card.personId,
+      anchorParentId: grp?.anchorParentId ?? null,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      latestClientX: e.clientX,
+      latestClientY: e.clientY,
+      startRelX: props.store.getGroupRelativeX(card.groupKey),
+      startOffsetY: props.store.getGroupOffsetY(card.groupKey),
+      isDetached2D,
+      undoPushed: false,
+      moved: false,
+    };
+  }
   window.addEventListener('mousemove', onGlobalMouseMove);
   window.addEventListener('mouseup', onGlobalMouseUp);
 }
@@ -523,6 +916,8 @@ function onGroupMouseDown(groupKey: string, anchorParentId: string | null, e: Mo
   if (!doc || !grp || grp.ownerDocumentId !== doc.id) {
     return;
   }
+  const grpRule = doc.groupRules[groupKey];
+  const isDetached2D = Boolean(grpRule?.detachFromLevelBand && grpRule?.autoTransform);
   activeDrag = {
     kind: 'group',
     groupKey,
@@ -530,7 +925,10 @@ function onGroupMouseDown(groupKey: string, anchorParentId: string | null, e: Mo
     startClientX: e.clientX,
     startClientY: e.clientY,
     latestClientX: e.clientX,
+    latestClientY: e.clientY,
     startRelX: props.store.getGroupRelativeX(groupKey),
+    startOffsetY: props.store.getGroupOffsetY(groupKey),
+    isDetached2D,
     undoPushed: false,
     moved: false,
   };
@@ -561,18 +959,296 @@ function onBackgroundMouseDown(bg: SceneBackgroundLayer, e: MouseEvent) {
   window.addEventListener('mouseup', onGlobalMouseUp);
 }
 
-function onWaypointDragStart(edge: SceneConnectorEdge, axis: 'x' | 'y', e: MouseEvent) {
+function onSegmentDragStart(
+  edge: SceneConnectorEdge,
+  segment: DraggableEdgeSegment,
+  e: MouseEvent
+) {
   if (e.button !== 0) return;
   props.store.selectedEdgeKey.value = edge.edgeKey;
   activeDrag = {
     kind: 'edge',
     edge,
-    axis,
+    segment,
     startClientX: e.clientX,
     startClientY: e.clientY,
+    altPressed: e.altKey,
   };
   window.addEventListener('mousemove', onGlobalMouseMove);
   window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function onCustomWaypointDragStart(edge: SceneConnectorEdge, wpIndex: number, e: MouseEvent) {
+  if (e.button !== 0) return;
+  props.store.selectedEdgeKey.value = edge.edgeKey;
+  selectedWaypoint.value = { edgeKey: edge.edgeKey, index: wpIndex };
+  activeDrag = {
+    kind: 'edge_custom_wp',
+    edgeKey: edge.edgeKey,
+    parentPersonId: edge.parentPersonId,
+    waypointIndex: wpIndex,
+    startClientX: e.clientX,
+    startClientY: e.clientY,
+    latestClientX: e.clientX,
+    latestClientY: e.clientY,
+    undoPushed: false,
+    moved: false,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function onCustomWaypointInsertStart(
+  edge: SceneConnectorEdge,
+  insertIndex: number,
+  worldPt: [number, number],
+  e: MouseEvent
+) {
+  if (e.button !== 0) return;
+  props.store.selectedEdgeKey.value = edge.edgeKey;
+  props.store.beginInteractiveDrag();
+  const next = [...(edge.customWaypoints || [])];
+  const safeIdx = Math.max(0, Math.min(next.length, insertIndex));
+  next.splice(safeIdx, 0, clampWaypointToEdgeCorridor(edge, worldPt));
+  props.store.setEdgeCustomWaypointsLive(edge.edgeKey, edge.parentPersonId, next);
+  selectedWaypoint.value = { edgeKey: edge.edgeKey, index: safeIdx };
+  activeDrag = {
+    kind: 'edge_custom_wp',
+    edgeKey: edge.edgeKey,
+    parentPersonId: edge.parentPersonId,
+    waypointIndex: safeIdx,
+    startClientX: e.clientX,
+    startClientY: e.clientY,
+    latestClientX: e.clientX,
+    latestClientY: e.clientY,
+    undoPushed: true,
+    moved: true,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function onCustomWaypointSelect(edge: SceneConnectorEdge, wpIndex: number) {
+  props.store.selectedEdgeKey.value = edge.edgeKey;
+  selectedWaypoint.value = { edgeKey: edge.edgeKey, index: wpIndex };
+}
+
+function onCustomWaypointRemove(edge: SceneConnectorEdge, wpIndex: number) {
+  if (selectedWaypoint.value?.edgeKey === edge.edgeKey) {
+    selectedWaypoint.value = null;
+  }
+  void props.store.removeEdgeCustomWaypoint(edge.edgeKey, wpIndex);
+}
+
+function isBgMovable(bg: SceneBackgroundLayer): boolean {
+  return Boolean(
+    activeDoc.value &&
+      bg.ownerDocumentId === activeDoc.value.id &&
+      activeDoc.value.bgConfig?.locked === false
+  );
+}
+
+function selectZone(zoneId: string) {
+  props.store.selectedZoneId.value = zoneId;
+  props.store.selectedSubtreeAnchorId.value = '';
+  props.store.selectedGroupKey.value = '';
+  props.store.selectedEdgeKey.value = '';
+}
+
+function selectSubtree(frame: SceneSubtreeFrame) {
+  props.store.selectedSubtreeAnchorId.value = frame.anchorPersonId;
+  props.store.selectedZoneId.value = '';
+  props.store.selectedEdgeKey.value = '';
+}
+
+function selectSubtreeContainerForCard(card: ScenePersonCard) {
+  const frame = scene.value?.subtreeFrames.find(f => f.subDocumentId === card.ownerDocumentId);
+  if (frame) {
+    selectSubtree(frame);
+  }
+}
+
+function onSubtreeMouseDown(frame: SceneSubtreeFrame, e: MouseEvent) {
+  if (e.button !== 0 || activeZoneTool.value !== 'none') return;
+  selectSubtree(frame);
+  const ovr =
+    activeDoc.value?.subtreeMounts[frame.anchorPersonId]?.layoutOverride ||
+    createDefaultLayoutOverride();
+  activeDrag = {
+    kind: 'subtree_move',
+    anchorPersonId: frame.anchorPersonId,
+    frame,
+    startClientX: e.clientX,
+    startClientY: e.clientY,
+    latestClientX: e.clientX,
+    latestClientY: e.clientY,
+    startOffsetX: ovr.offsetX || 0,
+    startOffsetY: ovr.offsetY || 0,
+    undoPushed: false,
+    moved: false,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function startSubtreeScale(frame: SceneSubtreeFrame, e: MouseEvent) {
+  if (e.button !== 0) return;
+  const pivotWorld = applyAffineToPoint(frame.worldMatrix, frame.pivotX, frame.pivotY);
+  const [mx, my] = clientToWorld(e.clientX, e.clientY);
+  const ovr =
+    activeDoc.value?.subtreeMounts[frame.anchorPersonId]?.layoutOverride ||
+    createDefaultLayoutOverride();
+  activeDrag = {
+    kind: 'subtree_scale',
+    anchorPersonId: frame.anchorPersonId,
+    pivotWorld,
+    startDist: Math.max(12, Math.hypot(mx - pivotWorld[0], my - pivotWorld[1])),
+    startScale: ovr.scale || 1,
+    latestClientX: e.clientX,
+    latestClientY: e.clientY,
+    undoPushed: false,
+    moved: false,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function startZoneHandleDrag(
+  zoneId: string,
+  handleType:
+    | 'poly_vertex'
+    | 'circle_center'
+    | 'circle_outer'
+    | 'circle_inner'
+    | 'circle_start_angle'
+    | 'circle_end_angle',
+  index: number,
+  e: MouseEvent
+) {
+  if (e.button !== 0) return;
+  if (handleType === 'poly_vertex' && e.altKey) {
+    const zone = activeDoc.value?.targetZones.find(z => z.id === zoneId);
+    if (zone && zone.shape.kind === 'polygon' && zone.shape.points.length > 3) {
+      props.store.upsertTargetZone({
+        ...zone,
+        shape: {
+          kind: 'polygon',
+          points: zone.shape.points.filter((_, idx) => idx !== index),
+        },
+      });
+    }
+    return;
+  }
+  activeDrag = {
+    kind: 'zone_handle',
+    zoneId,
+    handleType,
+    index,
+    latestClientX: e.clientX,
+    latestClientY: e.clientY,
+    undoPushed: false,
+    moved: false,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function onPolygonMidpointDown(zoneId: string, insertAfterIdx: number, e: MouseEvent) {
+  if (e.button !== 0) return;
+  const refRect = scene.value?.zoneReferenceRect;
+  const zone = activeDoc.value?.targetZones.find(z => z.id === zoneId);
+  if (!refRect || !zone || zone.shape.kind !== 'polygon') return;
+  const [wx, wy] = clientToWorld(e.clientX, e.clientY);
+  const normPt = worldToNorm(refRect, wx, wy);
+  const newIdx = insertAfterIdx + 1;
+  props.store.beginInteractiveDrag();
+  props.store.updateTargetZoneLive(zoneId, z => {
+    if (z.shape.kind !== 'polygon') return;
+    z.shape.points.splice(newIdx, 0, normPt);
+  });
+  activeDrag = {
+    kind: 'zone_handle',
+    zoneId,
+    handleType: 'poly_vertex',
+    index: newIdx,
+    latestClientX: e.clientX,
+    latestClientY: e.clientY,
+    undoPushed: true,
+    moved: true,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function cancelZoneDrawing() {
+  polyDraftPointsWorld.value = [];
+  polyCursorWorld.value = null;
+  shapeDraftPreview.value = null;
+  props.store.activeZoneTool.value = 'none';
+}
+
+async function finishPolygonDrawing() {
+  const pts = polyDraftPointsWorld.value;
+  const doc = activeDoc.value;
+  const refRect = scene.value?.zoneReferenceRect;
+  if (!doc || !refRect || pts.length < 3) {
+    cancelZoneDrawing();
+    return;
+  }
+  const normPts = pts.map(([wx, wy]) => worldToNorm(refRect, wx, wy));
+  const zoneId = `zone_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const idx = doc.targetZones.length + 1;
+  cancelZoneDrawing();
+  await props.store.upsertTargetZone({
+    id: zoneId,
+    name: `Polygon ${idx}`,
+    sortOrder: doc.targetZones.length,
+    shape: { kind: 'polygon', points: normPts },
+    guideAxis: null,
+    allowAutoRotation: true,
+    targetFillRatio: 0.72,
+  });
+  props.store.selectedZoneId.value = zoneId;
+}
+
+function onZoneOverlayMouseDown(e: MouseEvent) {
+  if (e.button !== 0 || activeZoneTool.value === 'none') return;
+  const worldPt = clientToWorld(e.clientX, e.clientY);
+  if (activeZoneTool.value === 'draw_polygon') {
+    const existing = polyDraftPointsWorld.value;
+    if (existing.length >= 3) {
+      const first = existing[0];
+      const distScreen = Math.hypot(worldPt[0] - first[0], worldPt[1] - first[1]) * (props.zoom || 1);
+      if (distScreen <= 12) {
+        finishPolygonDrawing();
+        return;
+      }
+    }
+    polyDraftPointsWorld.value = [...existing, worldPt];
+    polyCursorWorld.value = worldPt;
+    return;
+  }
+
+  activeDrag = {
+    kind: 'zone_create',
+    tool: activeZoneTool.value,
+    startWorld: worldPt,
+    currentWorld: worldPt,
+  };
+  window.addEventListener('mousemove', onGlobalMouseMove);
+  window.addEventListener('mouseup', onGlobalMouseUp);
+}
+
+function onZoneOverlayMouseMove(e: MouseEvent) {
+  if (activeZoneTool.value === 'draw_polygon' && polyDraftPointsWorld.value.length > 0) {
+    polyCursorWorld.value = clientToWorld(e.clientX, e.clientY);
+  }
+}
+
+function onZoneOverlayDblClick() {
+  if (activeZoneTool.value === 'draw_polygon' && polyDraftPointsWorld.value.length >= 3) {
+    finishPolygonDrawing();
+  }
 }
 
 function startLevelGapDrag(lowerLevel: number, e: MouseEvent) {
@@ -604,12 +1280,37 @@ function flushDragFrame() {
       props.store.selectedGroupKey.value = activeDrag.groupKey;
     }
     const worldDx = (activeDrag.latestClientX - activeDrag.startClientX) / z;
-    props.store.setGroupRelativeXLive(
-      activeDrag.groupKey,
-      activeDrag.startRelX + worldDx,
-      activeDrag.anchorParentId
+    if (activeDrag.isDetached2D) {
+      const worldDy = (activeDrag.latestClientY - activeDrag.startClientY) / z;
+      props.store.setGroup2DOffsetLive(
+        activeDrag.groupKey,
+        activeDrag.startRelX + worldDx,
+        activeDrag.startOffsetY + worldDy,
+        activeDrag.anchorParentId,
+        activeDrag.personId
+      );
+    } else {
+      props.store.setGroupRelativeXLive(
+        activeDrag.groupKey,
+        activeDrag.startRelX + worldDx,
+        activeDrag.anchorParentId,
+        activeDrag.personId
+      );
+      updateSnapTarget(activeDrag.groupKey);
+    }
+  } else if (activeDrag.kind === 'card') {
+    if (!activeDrag.undoPushed) {
+      props.store.beginInteractiveDrag();
+      activeDrag.undoPushed = true;
+      props.store.selectedPersonId.value = activeDrag.personId;
+    }
+    const worldDx = (activeDrag.latestClientX - activeDrag.startClientX) / z;
+    const worldDy = (activeDrag.latestClientY - activeDrag.startClientY) / z;
+    props.store.setCardManualOffset(
+      activeDrag.personId,
+      activeDrag.startOffsetX + worldDx,
+      activeDrag.startOffsetY + worldDy
     );
-    updateSnapTarget(activeDrag.groupKey);
   } else if (activeDrag.kind === 'bg') {
     if (!activeDrag.undoPushed) {
       props.store.beginInteractiveDrag();
@@ -631,6 +1332,86 @@ function flushDragFrame() {
     }
     const worldDy = (activeDrag.latestClientY - activeDrag.startClientY) / z;
     props.store.setLevelGapLive(activeDrag.lowerLevel, activeDrag.startDeltaY + worldDy);
+  } else if (activeDrag.kind === 'subtree_move') {
+    if (!activeDrag.undoPushed) {
+      props.store.beginInteractiveDrag();
+      activeDrag.undoPushed = true;
+    }
+    const worldDx = (activeDrag.latestClientX - activeDrag.startClientX) / z;
+    const worldDy = (activeDrag.latestClientY - activeDrag.startClientY) / z;
+    const [localDx, localDy] = invertAffineDelta(
+      activeDrag.frame.parentWorldMatrix,
+      worldDx,
+      worldDy
+    );
+    props.store.setSubtreeTransformLive(activeDrag.anchorPersonId, {
+      offsetX: activeDrag.startOffsetX + localDx,
+      offsetY: activeDrag.startOffsetY + localDy,
+      isPinned: true,
+    });
+  } else if (activeDrag.kind === 'subtree_scale') {
+    if (!activeDrag.undoPushed) {
+      props.store.beginInteractiveDrag();
+      activeDrag.undoPushed = true;
+    }
+    const [mx, my] = clientToWorld(activeDrag.latestClientX, activeDrag.latestClientY);
+    const distNow = Math.hypot(mx - activeDrag.pivotWorld[0], my - activeDrag.pivotWorld[1]);
+    const nextScale = Math.max(0.2, Math.min(4, activeDrag.startScale * (distNow / activeDrag.startDist)));
+    props.store.setSubtreeTransformLive(activeDrag.anchorPersonId, {
+      scale: nextScale,
+      isPinned: true,
+    });
+  } else if (activeDrag.kind === 'zone_handle') {
+    const refRect = scene.value?.zoneReferenceRect;
+    if (!refRect) return;
+    if (!activeDrag.undoPushed) {
+      props.store.beginInteractiveDrag();
+      activeDrag.undoPushed = true;
+    }
+    const dragState = activeDrag;
+    const [wx, wy] = clientToWorld(dragState.latestClientX, dragState.latestClientY);
+    const [u, v] = worldToNorm(refRect, wx, wy);
+    const baseDim = Math.max(1, Math.min(refRect.width, refRect.height));
+
+    props.store.updateTargetZoneLive(dragState.zoneId, zone => {
+      if (dragState.handleType === 'poly_vertex' && zone.shape.kind === 'polygon') {
+        if (dragState.index < zone.shape.points.length) {
+          zone.shape.points[dragState.index] = [u, v];
+        }
+        return;
+      }
+      if (zone.shape.kind === 'circle_sector') {
+        const s = zone.shape;
+        const [cx, cy] = normToWorld(refRect, s.cx, s.cy);
+        if (dragState.handleType === 'circle_center') {
+          s.cx = u;
+          s.cy = v;
+        } else if (dragState.handleType === 'circle_outer') {
+          const rNorm = Math.max(s.innerRadius + 0.02, Math.hypot(wx - cx, wy - cy) / baseDim);
+          s.outerRadius = Math.min(2, rNorm);
+        } else if (dragState.handleType === 'circle_inner') {
+          const rNorm = Math.max(0, Math.min(s.outerRadius - 0.02, Math.hypot(wx - cx, wy - cy) / baseDim));
+          s.innerRadius = rNorm;
+        } else if (dragState.handleType === 'circle_start_angle') {
+          s.startAngleDeg = Math.round((Math.atan2(wy - cy, wx - cx) * 180) / Math.PI);
+        } else if (dragState.handleType === 'circle_end_angle') {
+          s.endAngleDeg = Math.round((Math.atan2(wy - cy, wx - cx) * 180) / Math.PI);
+        }
+      }
+    });
+  } else if (activeDrag.kind === 'edge_custom_wp') {
+    if (!activeDrag.undoPushed) {
+      props.store.beginInteractiveDrag();
+      activeDrag.undoPushed = true;
+    }
+    const edgeKey = activeDrag.edgeKey;
+    const curEdge = scene.value?.edges.find(ed => ed.edgeKey === edgeKey);
+    const prevWps = [...(curEdge?.customWaypoints || [])];
+    if (activeDrag.waypointIndex >= 0 && activeDrag.waypointIndex < prevWps.length) {
+      const worldPt = clientToWorld(activeDrag.latestClientX, activeDrag.latestClientY);
+      prevWps[activeDrag.waypointIndex] = clampWaypointToEdgeCorridor(curEdge, worldPt);
+      props.store.setEdgeCustomWaypointsLive(edgeKey, activeDrag.parentPersonId, prevWps);
+    }
   }
 }
 
@@ -639,12 +1420,23 @@ function onGlobalMouseMove(e: MouseEvent) {
   const z = props.zoom || 1;
   if (activeDrag.kind === 'group') {
     const rawDx = e.clientX - activeDrag.startClientX;
-    if (!activeDrag.moved && Math.abs(rawDx) < 4) return;
+    const rawDy = e.clientY - activeDrag.startClientY;
+    const dist = activeDrag.isDetached2D ? Math.hypot(rawDx, rawDy) : Math.abs(rawDx);
+    if (!activeDrag.moved && dist < 4) return;
     activeDrag.moved = true;
     activeDrag.latestClientX = e.clientX;
+    activeDrag.latestClientY = e.clientY;
     const dragGroupKey = activeDrag.groupKey;
     const grp = scene.value?.groups.find(g => g.groupKey === dragGroupKey);
     activeDragKey.value = grp?.dockClusterKey || dragGroupKey;
+    if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
+  } else if (activeDrag.kind === 'card') {
+    const rawDx = e.clientX - activeDrag.startClientX;
+    const rawDy = e.clientY - activeDrag.startClientY;
+    if (!activeDrag.moved && Math.hypot(rawDx, rawDy) < 3) return;
+    activeDrag.moved = true;
+    activeDrag.latestClientX = e.clientX;
+    activeDrag.latestClientY = e.clientY;
     if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
   } else if (activeDrag.kind === 'bg') {
     const rawDx = e.clientX - activeDrag.startClientX;
@@ -655,20 +1447,125 @@ function onGlobalMouseMove(e: MouseEvent) {
     activeDrag.latestClientY = e.clientY;
     if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
   } else if (activeDrag.kind === 'edge') {
-    const dx = activeDrag.axis === 'x' ? Math.round((e.clientX - activeDrag.startClientX) / z) : 0;
-    const dy = activeDrag.axis === 'y' ? Math.round((e.clientY - activeDrag.startClientY) / z) : 0;
-    props.store.dragPreview.value = {
-      kind: 'edge',
-      key: activeDrag.edge.edgeKey,
-      dx,
-      dy,
-    };
+    const seg = activeDrag.segment;
+    activeDrag.altPressed = e.altKey;
+    const allEdges = scene.value?.edges || [];
+    const lineSpacing = activeDoc.value?.placementSettings?.edgeLineSpacingPx ?? 8;
+
+    if (seg.axis === 'y') {
+      const rawDy = (e.clientY - activeDrag.startClientY) / z;
+      const clampedRawY = clampWaypointToEdgeCorridor(activeDrag.edge, [
+        seg.x1,
+        seg.y1 + rawDy,
+      ])[1];
+      const snap = computeSegmentAlignSnap(
+        activeDrag.edge,
+        seg,
+        clampedRawY,
+        allEdges,
+        lineSpacing,
+        e.altKey
+      );
+      const finalY = clampWaypointToEdgeCorridor(activeDrag.edge, [
+        seg.x1,
+        snap.snappedCoord,
+      ])[1];
+      const dy = Math.round((finalY - seg.y1) * 10) / 10;
+      const snappedVisible = snap.snapped && Math.abs(finalY - snap.snappedCoord) < 1.0;
+      props.store.dragPreview.value = {
+        kind: 'edge',
+        key: activeDrag.edge.edgeKey,
+        dx: 0,
+        dy,
+        segmentId: seg.id,
+        snapGuide: snappedVisible
+          ? {
+              axis: 'y',
+              coord: finalY,
+              spanMin: snap.guideSpanMin,
+              spanMax: snap.guideSpanMax,
+              kind: snap.snapKind,
+            }
+          : null,
+      };
+    } else {
+      const rawDx = (e.clientX - activeDrag.startClientX) / z;
+      const rawTargetX = seg.x1 + rawDx;
+      const snap = computeSegmentAlignSnap(
+        activeDrag.edge,
+        seg,
+        rawTargetX,
+        allEdges,
+        lineSpacing,
+        e.altKey
+      );
+      const dx = Math.round((snap.snappedCoord - seg.x1) * 10) / 10;
+      props.store.dragPreview.value = {
+        kind: 'edge',
+        key: activeDrag.edge.edgeKey,
+        dx,
+        dy: 0,
+        segmentId: seg.id,
+        snapGuide: snap.snapped
+          ? {
+              axis: 'x',
+              coord: snap.snappedCoord,
+              spanMin: snap.guideSpanMin,
+              spanMax: snap.guideSpanMax,
+              kind: snap.snapKind,
+            }
+          : null,
+      };
+    }
   } else if (activeDrag.kind === 'level_gap') {
     const rawDy = e.clientY - activeDrag.startClientY;
     if (!activeDrag.moved && Math.abs(rawDy) < 2) return;
     activeDrag.moved = true;
     activeDrag.latestClientY = e.clientY;
     if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
+  } else if (activeDrag.kind === 'subtree_move') {
+    const rawDx = e.clientX - activeDrag.startClientX;
+    const rawDy = e.clientY - activeDrag.startClientY;
+    if (!activeDrag.moved && Math.hypot(rawDx, rawDy) < 3) return;
+    activeDrag.moved = true;
+    activeDrag.latestClientX = e.clientX;
+    activeDrag.latestClientY = e.clientY;
+    if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
+  } else if (activeDrag.kind === 'edge_custom_wp') {
+    const rawDx = e.clientX - activeDrag.startClientX;
+    const rawDy = e.clientY - activeDrag.startClientY;
+    // Drag-Schwellwert >= 3 px verhindert versehentlichen Drag bei Klick / Doppelklick zum Löschen
+    if (!activeDrag.moved && Math.hypot(rawDx, rawDy) < 3) return;
+    activeDrag.moved = true;
+    activeDrag.latestClientX = e.clientX;
+    activeDrag.latestClientY = e.clientY;
+    if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
+  } else if (
+    activeDrag.kind === 'subtree_scale' ||
+    activeDrag.kind === 'zone_handle'
+  ) {
+    activeDrag.moved = true;
+    activeDrag.latestClientX = e.clientX;
+    activeDrag.latestClientY = e.clientY;
+    if (dragRafId === null) dragRafId = requestAnimationFrame(flushDragFrame);
+  } else if (activeDrag.kind === 'zone_create') {
+    const cur = clientToWorld(e.clientX, e.clientY);
+    activeDrag.currentWorld = cur;
+    const [sx, sy] = activeDrag.startWorld;
+    const r = Math.hypot(cur[0] - sx, cur[1] - sy);
+    if (activeDrag.tool === 'draw_circle') {
+      shapeDraftPreview.value = {
+        tool: 'draw_circle',
+        svgPath: circleSectorToSvgPath(sx, sy, 0, Math.max(4, r), 0, 360),
+      };
+    } else if (activeDrag.tool === 'draw_fan') {
+      const deg = (Math.atan2(cur[1] - sy, cur[0] - sx) * 180) / Math.PI;
+      const rOut = Math.max(8, r);
+      shapeDraftPreview.value = {
+        tool: 'draw_fan',
+        svgPath: circleSectorToSvgPath(sx, sy, rOut * 0.35, rOut, deg - 45, deg + 45),
+      };
+    }
   }
 }
 
@@ -693,18 +1590,125 @@ function onGlobalMouseUp() {
     } else {
       props.store.finishInteractiveDrag();
     }
+  } else if (activeDrag.kind === 'card' && activeDrag.moved) {
+    props.store.finishInteractiveDrag();
   } else if (activeDrag.kind === 'bg' && activeDrag.moved) {
     props.store.finishInteractiveDrag();
   } else if (activeDrag.kind === 'level_gap' && activeDrag.moved) {
     props.store.finishInteractiveDrag();
+  } else if (
+    (activeDrag.kind === 'subtree_move' || activeDrag.kind === 'subtree_scale') &&
+    activeDrag.moved
+  ) {
+    const anchorId = activeDrag.anchorPersonId;
+    props.store.finishInteractiveDrag();
+    void props.store.commitSubtreeTransform(anchorId);
+  } else if (activeDrag.kind === 'zone_handle' && activeDrag.moved) {
+    const zoneId = activeDrag.zoneId;
+    props.store.finishInteractiveDrag();
+    void props.store.commitTargetZone(zoneId);
+  } else if (activeDrag.kind === 'edge_custom_wp') {
+    const ek = activeDrag.edgeKey;
+    if (activeDrag.moved) {
+      props.store.finishInteractiveDrag();
+      void props.store.commitEdgeWaypoint(ek);
+    }
+  } else if (activeDrag.kind === 'zone_create') {
+    const dragCreate = activeDrag;
+    shapeDraftPreview.value = null;
+    const doc = activeDoc.value;
+    const refRect = scene.value?.zoneReferenceRect;
+    if (doc && refRect) {
+      const [sx, sy] = dragCreate.startWorld;
+      const [ex, ey] = dragCreate.currentWorld;
+      const dist = Math.hypot(ex - sx, ey - sy);
+      const baseDim = Math.max(1, Math.min(refRect.width, refRect.height));
+      if (dragCreate.tool === 'draw_circle' && dist >= 10) {
+        const [cx, cy] = worldToNorm(refRect, sx, sy);
+        const rNorm = Math.max(0.03, dist / baseDim);
+        const zoneId = `zone_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        props.store.activeZoneTool.value = 'none';
+        void props.store.upsertTargetZone({
+          id: zoneId,
+          name: `Kreis ${doc.targetZones.length + 1}`,
+          sortOrder: doc.targetZones.length,
+          shape: {
+            kind: 'circle_sector',
+            cx,
+            cy,
+            innerRadius: 0,
+            outerRadius: rNorm,
+            startAngleDeg: 0,
+            endAngleDeg: 360,
+          },
+          guideAxis: null,
+          allowAutoRotation: false,
+          targetFillRatio: 0.72,
+        });
+        props.store.selectedZoneId.value = zoneId;
+      } else if (dragCreate.tool === 'draw_fan' && dist >= 12) {
+        const [cx, cy] = worldToNorm(refRect, sx, sy);
+        const rNorm = Math.max(0.04, dist / baseDim);
+        const deg = Math.round((Math.atan2(ey - sy, ex - sx) * 180) / Math.PI);
+        const zoneId = `zone_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        props.store.activeZoneTool.value = 'none';
+        void props.store.upsertTargetZone({
+          id: zoneId,
+          name: `Fächer ${doc.targetZones.length + 1}`,
+          sortOrder: doc.targetZones.length,
+          shape: {
+            kind: 'circle_sector',
+            cx,
+            cy,
+            innerRadius: rNorm * 0.35,
+            outerRadius: rNorm,
+            startAngleDeg: deg - 45,
+            endAngleDeg: deg + 45,
+          },
+          guideAxis: null,
+          allowAutoRotation: false,
+          targetFillRatio: 0.72,
+        });
+        props.store.selectedZoneId.value = zoneId;
+      }
+    }
   } else if (activeDrag.kind === 'edge' && preview && preview.kind === 'edge') {
-    if (Math.abs(preview.dx) >= 1 || Math.abs(preview.dy) >= 1) {
-      props.store.updateEdgeWaypoint(
-        activeDrag.edge.edgeKey,
-        activeDrag.edge.parentPersonId,
-        preview.dy,
-        preview.dx
-      );
+    const seg = activeDrag.segment;
+    const edge = activeDrag.edge;
+    if (seg.kind === 'trunk' && Math.abs(preview.dy) >= 0.5) {
+      props.store.updateEdgeWaypoint(edge.edgeKey, edge.parentPersonId, preview.dy, 0);
+    } else if (seg.kind === 'bus' && Math.abs(preview.dy) >= 0.5) {
+      props.store.updateEdgeBusOffset(edge.edgeKey, edge.parentPersonId, preview.dy);
+    } else if (
+      seg.kind === 'poly_segment' &&
+      seg.segIndex !== undefined &&
+      (Math.abs(preview.dx) >= 0.5 || Math.abs(preview.dy) >= 0.5)
+    ) {
+      const pts: [number, number][] = (edge.polylinePoints || []).map(p => [p[0], p[1]]);
+      if (seg.segIndex >= 1 && seg.segIndex + 1 < pts.length - 1) {
+        if (seg.axis === 'y') {
+          const nextY = clampWaypointToEdgeCorridor(edge, [
+            pts[seg.segIndex][0],
+            pts[seg.segIndex][1] + preview.dy,
+          ])[1];
+          pts[seg.segIndex][1] = nextY;
+          pts[seg.segIndex + 1][1] = nextY;
+        } else {
+          pts[seg.segIndex][0] += preview.dx;
+          pts[seg.segIndex + 1][0] += preview.dx;
+        }
+        const cleaned = simplifyOrthogonalPolylineWithSnap(
+          pts,
+          activeDrag.altPressed ? 0.8 : EDGE_ALIGN_SNAP_PX
+        );
+        const nextCustomWps = cleaned.length > 2 ? cleaned.slice(1, cleaned.length - 1) : [];
+        props.store.applyEdgeSegmentShift(
+          edge.edgeKey,
+          edge.parentPersonId,
+          nextCustomWps,
+          nextCustomWps.length === 0 ? 0 : undefined
+        );
+      }
     }
   }
   props.store.dragPreview.value = null;
@@ -713,11 +1717,33 @@ function onGlobalMouseUp() {
   activeDrag = null;
 }
 
-function handleCardSelect(card: ScenePersonCard) {
+function selectIndividualCard(card: ScenePersonCard) {
+  props.store.selectedSubtreeAnchorId.value = '';
   props.store.selectedPersonId.value = card.personId;
   props.store.selectedGroupKey.value = card.groupKey;
   props.store.selectedEdgeKey.value = '';
+  props.store.selectedZoneId.value = '';
   emit('select-person', card.personId);
+}
+
+function handleCardSelect(card: ScenePersonCard, ev?: MouseEvent) {
+  const doc = activeDoc.value;
+  const isEmbeddedSubtreeCard = Boolean(doc && card.ownerDocumentId !== doc.id);
+  if (isEmbeddedSubtreeCard && !ev?.altKey) {
+    // Standard-Selektion im Master: Einfacher Klick selektiert den Subbaum-Container
+    const frame = scene.value?.subtreeFrames.find(f => f.subDocumentId === card.ownerDocumentId);
+    if (frame) {
+      props.store.selectedPersonId.value = '';
+      selectSubtree(frame);
+      return;
+    }
+  }
+  selectIndividualCard(card);
+}
+
+function handleCardDblClick(card: ScenePersonCard) {
+  // Doppelklick selektiert gezielt die einzelne Personenkarte im Subbaum
+  selectIndividualCard(card);
 }
 
 function handleGroupSelect(group: SceneSiblingGroup) {
@@ -726,6 +1752,7 @@ function handleGroupSelect(group: SceneSiblingGroup) {
     props.store.selectedPersonId.value = group.memberIds[0] || '';
   }
   props.store.selectedEdgeKey.value = '';
+  props.store.selectedZoneId.value = '';
 }
 
 function handleSwitchImplex(badge: SceneImplexBadge) {
@@ -837,143 +1864,338 @@ function onMountExistingChange(ev: Event) {
         </div>
       </div>
 
-      <!-- 2. Hintergrundbilder & Wappen (Aspect-Ratio geschützt) -->
-      <div class="design-backgrounds-layer">
-        <img
-          v-for="bg in scene.backgrounds"
-          :key="bg.id"
-          :src="bg.dataUrl"
-          :alt="bg.title || 'Hintergrund'"
-          class="design-bg-image"
-          :class="{ 'is-movable': bg.ownerDocumentId === activeDoc?.id && activeDoc?.bgConfig?.locked === false }"
-          :style="{
-            left: bg.x + 'px',
-            top: bg.y + 'px',
-            width: bg.width + 'px',
-            height: bg.height + 'px',
-            opacity: bg.opacity,
-          }"
-          @mousedown="e => onBackgroundMouseDown(bg, e)"
-        />
-      </div>
-
-      <!-- 3. Eingebettete Inline-Sub-Baum Rahmen -->
-      <div class="design-subtree-frames-layer">
-        <div
-          v-for="frame in scene.subtreeFrames.filter(f => f.displayMode === 'inline')"
-          :key="'sf-' + frame.subDocumentId + '-' + frame.anchorPersonId"
-          class="design-subtree-frame"
-          :style="{
-            left: frame.x - 10 + 'px',
-            top: frame.y - 26 + 'px',
-            width: frame.width + 20 + 'px',
-            height: frame.height + 36 + 'px',
-          }"
-          @dblclick.stop="store.enterSubtree(frame.subDocumentId)"
-        >
-          <div class="subtree-frame-header" @mousedown.stop>
-            <span class="subtree-frame-badge">
-              🌿 {{ frame.subDocumentName }} · {{ frame.personCount }} Pers.
-            </span>
-            <div class="subtree-frame-actions">
-              <button
-                type="button"
-                class="sf-btn"
-                title="In dieses Sub-Baum-Studio wechseln"
-                @click.stop="store.enterSubtree(frame.subDocumentId)"
-              >
-                ✏️ Öffnen
-              </button>
-              <button
-                type="button"
-                class="sf-btn"
-                title="Als platzsparende Verweis-Kapsel einklappen"
-                @click.stop="store.setSubtreeDisplayMode(frame.anchorPersonId, 'capsule')"
-              >
-                📁 Kapsel
-              </button>
-              <button
-                type="button"
-                class="sf-btn is-danger"
-                title="Sub-Baum an dieser Stelle wieder aushängen"
-                @click.stop="store.unmountSubtree(frame.anchorPersonId)"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 4. Geschwister- / Ehegruppen-Container -->
-      <div class="design-groups-layer">
-        <div
-          v-for="grp in scene.groups"
-          :key="grp.groupKey"
-          class="sibling-group-container"
-          :class="{
-            'is-multi': grp.memberIds.length > 1,
-            'is-wrapped': grp.rowCount > 1,
-            'is-selected': grp.groupKey === selectedGroupKey,
-            'is-dragging': activeDragKey === (grp.dockClusterKey || grp.groupKey),
-            'is-docked': grp.isDocked,
-            'is-snap-target': snapTarget?.clusterKey === (grp.dockClusterKey || grp.groupKey),
-            'is-locked': Boolean(activeDoc && grp.ownerDocumentId !== activeDoc.id),
-          }"
-          :style="{
-            left: grp.x - 5 + 'px',
-            top: grp.y - 4 + 'px',
-            width: grp.width + 10 + 'px',
-            height: grp.height + 8 + 'px',
-          }"
-          @mousedown.stop="e => onGroupMouseDown(grp.groupKey, grp.anchorParentId, e)"
-          @click.stop="handleGroupSelect(grp)"
-        >
-          <span
-            v-if="grp.marriageLabel"
-            class="group-marriage-tag"
-            title="Getrennte Kindergruppe nach Ehe"
-          >
-            {{ grp.marriageLabel }}
-          </span>
-          <span
-            v-if="grp.rowCount > 1"
-            class="group-wrap-tag"
-            title="Mehrreihiger Umbruch mit vertikalen Durchführungskanälen"
-          >
-            ⊞ {{ grp.columnCount }} Sp. × {{ grp.rowCount }} R.
-          </span>
-        </div>
-      </div>
-
-      <!-- 5. Geroutete SVG-Verbindungslinien & Wegpunkte -->
-      <DesignConnectorLayer
-        :edges="scene.edges"
-        :bounds="scene.bounds"
+      <!-- 2. Wurzel-Ebene + Rekursiv transformierbare Sub-Baum-Container -->
+      <DesignSubtreeLayer
+        :scene="scene"
+        :owner-document-id="scene.documentId"
+        :active-document-id="activeDoc?.id || scene.documentId"
+        :visible-cards="visibleCards"
+        :selected-person-id="selectedPersonId"
+        :selected-group-key="selectedGroupKey"
         :selected-edge-key="selectedEdgeKey"
-        :highlighted-person-ids="highlightedPathIds"
-        :drag-edge-key="dragPreview?.kind === 'edge' ? dragPreview.key : undefined"
-        :drag-delta-x="dragPreview?.kind === 'edge' ? dragPreview.dx : 0"
-        :drag-delta-y="dragPreview?.kind === 'edge' ? dragPreview.dy : 0"
-        @select-edge="key => { store.selectedEdgeKey.value = key; }"
-        @waypoint-drag-start="onWaypointDragStart"
-        @reset-waypoint="key => store.resetEdgeWaypoint(key)"
+        :selected-waypoint="selectedWaypoint"
+        :selected-subtree-anchor-id="selectedSubtreeAnchorId"
+        :highlighted-path-ids="highlightedPathIds"
+        :filter-needs-review-only="Boolean(store.filterNeedsReviewOnly.value)"
+        :active-drag-key="activeDragKey"
+        :snap-target-cluster-key="snapTarget?.clusterKey"
+        :drag-preview-edge-key="dragPreview?.kind === 'edge' ? dragPreview.key : undefined"
+        :drag-preview-segment-id="dragPreview?.kind === 'edge' ? dragPreview.segmentId : undefined"
+        :drag-preview-dx="dragPreview?.kind === 'edge' ? dragPreview.dx : 0"
+        :drag-preview-dy="dragPreview?.kind === 'edge' ? dragPreview.dy : 0"
+        :drag-preview-snap-guide="dragPreview?.kind === 'edge' ? dragPreview.snapGuide : null"
+        :is-bg-movable="isBgMovable"
+        :is-card-in-active-drag="isCardInActiveDrag"
+        @bg-mousedown="(bg, ev) => onBackgroundMouseDown(bg, ev)"
+        @subtree-select="selectSubtree"
+        @subtree-mousedown="(frame, ev) => onSubtreeMouseDown(frame, ev)"
+        @enter-subtree="subId => store.enterSubtree(subId)"
+        @set-subtree-display-mode="(aid, mode) => store.setSubtreeDisplayMode(aid, mode)"
+        @unmount-subtree="aid => store.unmountSubtree(aid)"
+        @group-mousedown="(grp, ev) => onGroupMouseDown(grp.groupKey, grp.anchorParentId, ev)"
+        @group-select="handleGroupSelect"
+        @select-edge="key => { store.selectedEdgeKey.value = key; if (selectedWaypoint?.edgeKey !== key) selectedWaypoint = null; }"
+        @segment-drag-start="onSegmentDragStart"
+        @custom-waypoint-drag-start="onCustomWaypointDragStart"
+        @custom-waypoint-insert-start="onCustomWaypointInsertStart"
+        @custom-waypoint-select="onCustomWaypointSelect"
+        @custom-waypoint-remove="onCustomWaypointRemove"
+        @reset-waypoint="key => { if (selectedWaypoint?.edgeKey === key) selectedWaypoint = null; store.resetEdgeWaypoint(key); }"
+        @card-select="handleCardSelect"
+        @card-dblclick="handleCardDblClick"
+        @card-mousedown="onCardMouseDown"
+        @resolve-review="pid => store.resolvePersonReview(pid)"
       />
 
-      <!-- 6. Personenkacheln & Verweis-Kapseln (Viewport-Culled) -->
-      <DesignPersonCard
-        v-for="card in visibleCards"
-        :key="card.personId + ':' + card.groupKey"
-        :card="card"
-        :is-selected="card.personId === selectedPersonId"
-        :is-highlighted="Boolean(highlightedPathIds && highlightedPathIds.has(card.personId))"
-        :is-dimmed="Boolean(highlightedPathIds && highlightedPathIds.size > 0 && !highlightedPathIds.has(card.personId))"
-        :is-group-dragging="isCardInActiveDrag(card)"
-        :is-locked-in-parent="Boolean(activeDoc && card.ownerDocumentId !== activeDoc.id)"
-        @select="() => handleCardSelect(card)"
-        @enter-subtree="subId => store.enterSubtree(subId)"
-        @card-mousedown="e => onCardMouseDown(card, e)"
-      />
+      <!-- 3. Zielzonen & Interaktive Masken-Handles SVG-Overlay -->
+      <svg
+        v-if="showTargetZones || activeZoneTool !== 'none'"
+        class="design-zones-overlay"
+        :class="{ 'is-drawing': activeZoneTool !== 'none' }"
+        :style="{
+          left: `${zoneSvgLeft}px`,
+          top: `${zoneSvgTop}px`,
+          width: `${zoneSvgWidth}px`,
+          height: `${zoneSvgHeight}px`,
+        }"
+        :width="zoneSvgWidth"
+        :height="zoneSvgHeight"
+        :viewBox="`${zoneSvgLeft} ${zoneSvgTop} ${zoneSvgWidth} ${zoneSvgHeight}`"
+        @mousedown="onZoneOverlayMouseDown"
+        @mousemove="onZoneOverlayMouseMove"
+        @dblclick="onZoneOverlayDblClick"
+      >
+        <rect
+          v-if="activeZoneTool !== 'none'"
+          :x="zoneSvgLeft"
+          :y="zoneSvgTop"
+          :width="zoneSvgWidth"
+          :height="zoneSvgHeight"
+          fill="rgba(255,255,255,0.01)"
+          class="zone-draw-capture"
+          @mousedown.stop="onZoneOverlayMouseDown"
+        />
+
+        <!-- Vorhandene Zielzonen -->
+        <g v-if="showTargetZones" class="design-target-zones-group">
+          <g
+            v-for="(zone, zIdx) in scene.targetZones"
+            :key="zone.id"
+            class="design-zone-item"
+            :class="{ 'is-selected': zone.id === selectedZoneId }"
+          >
+            <path
+              :d="zone.svgPath"
+              :transform="zone.pathTransform || undefined"
+              class="design-zone-path"
+              :style="{
+                '--zone-color': zonePaletteColor(zIdx),
+              }"
+              @mousedown.stop
+              @click.stop="selectZone(zone.id)"
+            >
+              <title>{{ zone.name }}</title>
+            </path>
+            <text
+              :x="zone.centerWorld[0]"
+              :y="zone.centerWorld[1]"
+              text-anchor="middle"
+              dominant-baseline="middle"
+              class="design-zone-label"
+            >
+              {{ zone.name }}
+            </text>
+          </g>
+        </g>
+
+        <!-- Edit-Handles für selektierte Zielzone -->
+        <g v-if="showTargetZones && selectedZoneHandles" class="design-zone-handles">
+          <template v-if="selectedZoneHandles.kind === 'polygon'">
+            <circle
+              v-for="mid in selectedZoneHandles.midpoints"
+              :key="'mid-' + mid.insertAfterIdx"
+              :cx="mid.pos[0]"
+              :cy="mid.pos[1]"
+              r="5"
+              class="zone-handle midpoint"
+              @mousedown.stop="onPolygonMidpointDown(selectedZoneHandles.zoneId, mid.insertAfterIdx, $event)"
+            >
+              <title>{{ t('design_tt_zone_midpoint') }}</title>
+            </circle>
+            <circle
+              v-for="v in selectedZoneHandles.vertices"
+              :key="'v-' + v.idx"
+              :cx="v.pos[0]"
+              :cy="v.pos[1]"
+              r="6.5"
+              class="zone-handle vertex"
+              @mousedown.stop="startZoneHandleDrag(selectedZoneHandles.zoneId, 'poly_vertex', v.idx, $event)"
+            >
+              <title>{{ t('design_tt_zone_vertex') }}</title>
+            </circle>
+          </template>
+
+          <template v-else-if="selectedZoneHandles.kind === 'circle_sector'">
+            <circle
+              :cx="selectedZoneHandles.center[0]"
+              :cy="selectedZoneHandles.center[1]"
+              r="7"
+              class="zone-handle center"
+              @mousedown.stop="startZoneHandleDrag(selectedZoneHandles.zoneId, 'circle_center', 0, $event)"
+            >
+              <title>{{ t('design_tt_zone_center') }}</title>
+            </circle>
+            <circle
+              :cx="selectedZoneHandles.outerPt[0]"
+              :cy="selectedZoneHandles.outerPt[1]"
+              r="6.5"
+              class="zone-handle radius"
+              @mousedown.stop="startZoneHandleDrag(selectedZoneHandles.zoneId, 'circle_outer', 0, $event)"
+            >
+              <title>{{ t('design_tt_zone_outer_radius') }}</title>
+            </circle>
+            <circle
+              v-if="selectedZoneHandles.innerPt"
+              :cx="selectedZoneHandles.innerPt[0]"
+              :cy="selectedZoneHandles.innerPt[1]"
+              r="5.5"
+              class="zone-handle inner-radius"
+              @mousedown.stop="startZoneHandleDrag(selectedZoneHandles.zoneId, 'circle_inner', 0, $event)"
+            >
+              <title>{{ t('design_tt_zone_inner_radius') }}</title>
+            </circle>
+            <circle
+              v-if="selectedZoneHandles.startPt"
+              :cx="selectedZoneHandles.startPt[0]"
+              :cy="selectedZoneHandles.startPt[1]"
+              r="6"
+              class="zone-handle angle"
+              @mousedown.stop="startZoneHandleDrag(selectedZoneHandles.zoneId, 'circle_start_angle', 0, $event)"
+            >
+              <title>{{ t('design_tt_zone_angle') }}</title>
+            </circle>
+            <circle
+              v-if="selectedZoneHandles.endPt"
+              :cx="selectedZoneHandles.endPt[0]"
+              :cy="selectedZoneHandles.endPt[1]"
+              r="6"
+              class="zone-handle angle"
+              @mousedown.stop="startZoneHandleDrag(selectedZoneHandles.zoneId, 'circle_end_angle', 0, $event)"
+            >
+              <title>{{ t('design_tt_zone_angle') }}</title>
+            </circle>
+          </template>
+        </g>
+
+        <!-- Zeichen-Vorschau beim aktiven Authoring -->
+        <g v-if="activeZoneTool === 'draw_polygon' && polyDraftPointsWorld.length > 0" class="zone-draft-preview">
+          <path :d="polyDraftSvgPath" class="zone-draft-path" />
+          <circle
+            v-for="(pt, idx) in polyDraftPointsWorld"
+            :key="'dp-' + idx"
+            :cx="pt[0]"
+            :cy="pt[1]"
+            :r="idx === 0 ? 7 : 5"
+            class="zone-draft-point"
+          />
+        </g>
+        <g v-if="shapeDraftPreview" class="zone-draft-preview">
+          <path v-if="shapeDraftPreview.svgPath" :d="shapeDraftPreview.svgPath" class="zone-draft-path" />
+        </g>
+      </svg>
+
+      <!-- 4. Sub-Baum OBB Transform-Gizmo SVG-Overlay -->
+      <svg
+        v-if="selectedSubtreeGizmo"
+        class="subtree-transform-controls"
+        :style="{
+          left: `${zoneSvgLeft}px`,
+          top: `${zoneSvgTop}px`,
+          width: `${zoneSvgWidth}px`,
+          height: `${zoneSvgHeight}px`,
+        }"
+        :width="zoneSvgWidth"
+        :height="zoneSvgHeight"
+        :viewBox="`${zoneSvgLeft} ${zoneSvgTop} ${zoneSvgWidth} ${zoneSvgHeight}`"
+      >
+        <polygon
+          :points="selectedSubtreeGizmo.polygonPoints"
+          class="subtree-obb-outline"
+        />
+        <circle
+          :cx="selectedSubtreeGizmo.pivotWorld[0]"
+          :cy="selectedSubtreeGizmo.pivotWorld[1]"
+          r="4.5"
+          class="subtree-pivot-dot"
+        >
+          <title>{{ t('design_tt_subtree_pivot') }}</title>
+        </circle>
+        <rect
+          v-for="(corner, cIdx) in selectedSubtreeGizmo.corners"
+          :key="'sc-corner-' + cIdx"
+          :x="corner[0] - 6"
+          :y="corner[1] - 6"
+          width="12"
+          height="12"
+          rx="2.5"
+          class="subtree-scale-handle"
+          @mousedown.stop="startSubtreeScale(selectedSubtreeGizmo.frame, $event)"
+        >
+          <title>{{ t('design_tt_subtree_scale_handle') }}</title>
+        </rect>
+      </svg>
+
+      <!-- Schwebende Transformations-Leiste für selektierten Sub-Baum -->
+      <div
+        v-if="selectedSubtreeGizmo"
+        class="subtree-transform-bar"
+        :style="{
+          left: `${selectedSubtreeGizmo.barLeft}px`,
+          top: `${selectedSubtreeGizmo.barTop}px`,
+        }"
+        @mousedown.stop
+        @click.stop
+      >
+        <span class="stb-title" :title="t('design_tt_subtree_frame_hint')">
+          🌿 {{ selectedSubtreeGizmo.frame.subDocumentName }}
+        </span>
+        <span class="stb-metrics" :title="t('design_tt_subtree_frame_hint')">
+          Δ({{ selectedSubtreeGizmo.offsetX }}, {{ selectedSubtreeGizmo.offsetY }}) · {{ selectedSubtreeGizmo.scale }}×
+        </span>
+        <button
+          type="button"
+          class="f-btn"
+          :class="{ active: selectedSubtreeGizmo.frame.isPinned }"
+          :title="t('design_tt_subtree_pin_toggle')"
+          @click="store.toggleSubtreePinned(selectedSubtreeGizmo.frame.anchorPersonId)"
+        >
+          {{ selectedSubtreeGizmo.frame.isPinned ? '📌 Pin' : '📍 Anpinnen' }}
+        </button>
+        <select
+          v-if="activeDoc && activeDoc.targetZones.length > 0"
+          class="f-select"
+          :title="t('design_tt_subtree_zone_select')"
+          :value="selectedSubtreeGizmo.targetZoneId"
+          @change="e => store.setSubtreeTargetZone(selectedSubtreeGizmo!.frame.anchorPersonId, (e.target as HTMLSelectElement).value || null)"
+        >
+          <option value="">{{ t('design_dock_zone_unassigned') }}</option>
+          <option v-for="z in activeDoc.targetZones" :key="z.id" :value="z.id">{{ z.name }}</option>
+        </select>
+        <button
+          type="button"
+          class="f-btn"
+          :title="t('design_subtree_reset')"
+          @click="store.resetSubtreeTransform(selectedSubtreeGizmo.frame.anchorPersonId)"
+        >
+          ↺ Reset
+        </button>
+        <button
+          type="button"
+          class="f-btn is-accent"
+          :title="t('design_tt_subtree_open_isolated')"
+          @click="store.enterSubtree(selectedSubtreeGizmo.frame.subDocumentId)"
+        >
+          ✏️ {{ t('design_subtree_open') }}
+        </button>
+      </div>
+
+      <!-- Schwebende Kanten-Aktionsleiste für selektierte Verbindungslinie -->
+      <div
+        v-if="selectedEdgeBar && !selectedSubtreeGizmo"
+        class="subtree-transform-bar edge-floating-bar"
+        :style="{
+          left: `${selectedEdgeBar.left}px`,
+          top: `${selectedEdgeBar.top}px`,
+        }"
+        @mousedown.stop
+        @click.stop
+      >
+        <span class="stb-title" :title="t('design_tt_edge_line')">🔗 {{ t('design_edge_selected_label') }}</span>
+        <span class="stb-metrics" :title="t('design_tt_edge_metrics')">
+          {{ selectedEdgeBar.edge.isGlobalRouted ? t('design_edge_global_badge') : t('design_edge_local_badge') }}
+          · {{ selectedEdgeBar.edge.customWaypoints?.length || 0 }} WP
+          <template v-if="selectedEdgeBar.edge.bridgeArcs.length > 0">
+            · {{ selectedEdgeBar.edge.bridgeArcs.length }} Brücke(n)
+          </template>
+        </span>
+        <button
+          type="button"
+          class="f-btn"
+          :class="{ active: selectedEdgeBar.edge.isPinned }"
+          :title="t('design_tt_edge_pin_toggle')"
+          @click="store.toggleEdgePinned(selectedEdgeBar.edge.edgeKey, selectedEdgeBar.edge.parentPersonId)"
+        >
+          {{ selectedEdgeBar.edge.isPinned ? '📌 Pin' : '📍 Pin' }}
+        </button>
+        <button
+          type="button"
+          class="f-btn"
+          :title="t('design_tt_edge_reset')"
+          @click="store.resetEdgeWaypoint(selectedEdgeBar.edge.edgeKey)"
+        >
+          ↺ {{ t('design_edge_waypoints_reset') }}
+        </button>
+      </div>
 
       <!-- 6b. Interaktive Gruppen- & Andock-Trennstellen -->
       <div v-if="visibleSplitSeams.length > 0" class="design-split-seams-layer">
@@ -1026,23 +2248,60 @@ function onMountExistingChange(ev: Event) {
           </button>
         </div>
 
-        <!-- Gesperrte Sub-Baum-Elemente im Haupt-Stammbaum -->
+        <!-- Einzelkarte innerhalb eines eingebetteten Sub-Baums (via Alt+Klick / Doppelklick) -->
         <div v-if="isLockedSubtreeSelection" class="floating-actions-row">
-          <span class="floating-locked-note">
-            🌿 Sub-Baum-Element (Anordnung nur im Sub-Baum)
+          <span class="floating-locked-note" :title="t('design_tt_card_locked_in_master')">
+            🌿 Einzelkarte im Sub-Baum (Alt+Ziehen: Offset)
           </span>
+          <button
+            type="button"
+            class="f-btn"
+            :title="t('design_tt_card_to_container')"
+            @click="selectSubtreeContainerForCard(selectedCard)"
+          >
+            ⤢ Container
+          </button>
           <button
             v-if="selectedCard.subDocumentId || selectedMountRule?.subDocumentId"
             type="button"
             class="f-btn is-accent"
+            :title="t('design_tt_subtree_open_isolated')"
             @click="store.enterSubtree(selectedCard.subDocumentId || selectedMountRule!.subDocumentId)"
           >
-            ✏️ Im Sub-Baum anordnen
+            ✏️ Isoliert im Sub-Baum öffnen
+          </button>
+          <button
+            v-if="selectedCard.needsReview"
+            type="button"
+            class="f-btn is-review-ok"
+            :title="t('design_tt_review_resolve_one')"
+            @click="store.resolvePersonReview(selectedCard.personId)"
+          >
+            ✓ Prüfung erledigt
+          </button>
+          <button
+            type="button"
+            class="f-btn"
+            :class="{ active: selectedCard.isPinned }"
+            :title="t('design_tt_card_pin_toggle')"
+            @click="store.togglePersonPinned(selectedCard.personId)"
+          >
+            {{ selectedCard.isPinned ? '📌 Gepinnt' : '📍 Anpinnen' }}
+          </button>
+          <button
+            v-if="store.hasManualOffset(selectedCard.personId, null)"
+            type="button"
+            class="f-btn"
+            :title="t('design_tt_card_reset_offset')"
+            @click="store.resetManualOffset(selectedCard.personId, null)"
+          >
+            ↺ Reset
           </button>
           <template v-if="selectedMountRule">
             <button
               type="button"
               class="f-btn"
+              :title="t('design_tt_subtree_display_mode')"
               @click="
                 store.setSubtreeDisplayMode(
                   selectedCard.personId,
@@ -1055,6 +2314,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn is-danger"
+              :title="t('design_tt_subtree_unmount')"
               @click="store.unmountSubtree(selectedCard.personId)"
             >
               Aushängen
@@ -1078,13 +2338,13 @@ function onMountExistingChange(ev: Event) {
             </button>
           </div>
 
-          <!-- Ebene anpassen -->
+          <!-- Ebene anpassen (immer für die gesamte Gruppe bzw. den gesamten angedockten Verbund) -->
           <div v-if="selectedGroup" class="floating-chip-group">
             <span class="chip-label">Ebene {{ selectedCard.level }}:</span>
             <button
               type="button"
               class="f-btn"
-              title="Eine Ebene tiefer / Sub-Ebene erstellen"
+              title="Gesamte Gruppe bzw. angedockten Verbund eine Ebene weiter verschieben (Sub-Ebene erstellen)"
               @click="store.shiftGroupLevel(selectedGroup.groupKey, selectedGroup.memberIds, 1)"
             >
               +1
@@ -1092,8 +2352,8 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Ebene zurücksetzen"
-              :disabled="!selectedPersonRule || selectedPersonRule.levelOffset === 0"
+              title="Gesamte Gruppe bzw. angedockten Verbund eine Ebene zurücksetzen"
+              :disabled="!canShiftClusterLevelDown"
               @click="store.shiftGroupLevel(selectedGroup.groupKey, selectedGroup.memberIds, -1)"
             >
               -1
@@ -1250,6 +2510,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn is-accent"
+              :title="t('design_tt_subtree_open_isolated')"
               @click="store.enterSubtree(selectedMountRule.subDocumentId)"
             >
               🌿 Sub-Baum öffnen
@@ -1257,6 +2518,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
+              :title="t('design_tt_subtree_display_mode')"
               @click="
                 store.setSubtreeDisplayMode(
                   selectedCard.personId,
@@ -1269,6 +2531,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn is-danger"
+              :title="t('design_tt_subtree_unmount')"
               @click="store.unmountSubtree(selectedCard.personId)"
             >
               Aushängen
@@ -1300,12 +2563,42 @@ function onMountExistingChange(ev: Event) {
             </select>
           </template>
 
+          <!-- Review-Bestätigung, Pinning & Drehung (Lebende Dokumente & Non-Destructive Overrides) -->
+          <button
+            v-if="selectedCard.needsReview"
+            type="button"
+            class="f-btn is-review-ok"
+            :title="t('design_tt_review_resolve_one')"
+            @click="store.resolvePersonReview(selectedCard.personId)"
+          >
+            ✓ Prüfung erledigt
+          </button>
+          <button
+            v-else
+            type="button"
+            class="f-btn"
+            title="Eintrag zur erneuten Prüfung markieren"
+            @click="store.flagPersonForReview(selectedCard.personId)"
+          >
+            🚩 Prüfen
+          </button>
+
+          <button
+            type="button"
+            class="f-btn"
+            :class="{ active: selectedCard.isPinned }"
+            :title="t('design_tt_card_pin_toggle')"
+            @click="store.togglePersonPinned(selectedCard.personId)"
+          >
+            {{ selectedCard.isPinned ? '📌 Gepinnt' : '📍 Anpinnen' }}
+          </button>
+
           <!-- Manuelle Position zurücksetzen -->
           <button
             v-if="store.hasManualOffset(selectedCard.personId, selectedGroup?.groupKey)"
             type="button"
             class="f-btn"
-            title="Manuelle Kachel-/Gruppen-Verschiebung zurücksetzen"
+            :title="t('design_tt_card_reset_offset')"
             @click="store.resetManualOffset(selectedCard.personId, selectedGroup?.groupKey)"
           >
             ↺ Position zurücksetzen
@@ -1338,6 +2631,22 @@ function onMountExistingChange(ev: Event) {
       <span>✂️ <strong>Trenn-Werkzeug aktiv</strong> – Klicken Sie auf eine Scheren-Trennstelle zwischen Kacheln oder angedockten Gruppen</span>
       <button type="button" class="split-banner-close" @click="store.setSplitToolActive(false)">
         Fertig (Esc)
+      </button>
+    </div>
+
+    <!-- Aktiv-Banner für Zielzonen-Zeichenwerkzeug -->
+    <div v-if="activeZoneTool !== 'none'" class="zone-tool-banner" @mousedown.stop @click.stop>
+      <span>🎯 {{ t('design_zone_drawing_hint') }}</span>
+      <button
+        v-if="activeZoneTool === 'draw_polygon' && polyDraftPointsWorld.length >= 3"
+        type="button"
+        class="split-banner-close is-confirm"
+        @click="finishPolygonDrawing"
+      >
+        ✓ {{ t('design_zone_finish_btn') }}
+      </button>
+      <button type="button" class="split-banner-close" @click="cancelZoneDrawing">
+        {{ t('design_zone_cancel_btn') }}
       </button>
     </div>
 
@@ -1497,13 +2806,6 @@ function onMountExistingChange(ev: Event) {
 }
 
 /* Inline Sub-Baum Rahmen */
-.design-subtree-frames-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 4;
-}
-
 .design-subtree-frame {
   position: absolute;
   border: 2px dashed #8b5cf6;
@@ -1560,89 +2862,11 @@ function onMountExistingChange(ev: Event) {
   color: #ffffff;
 }
 
-/* Gruppen-Container */
-.design-groups-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 5;
-}
-
-.sibling-group-container {
-  position: absolute;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  pointer-events: auto;
-  transition: border-color 0.12s ease, background-color 0.12s ease;
-}
-
-.sibling-group-container.is-multi {
-  border-color: rgba(148, 163, 184, 0.35);
-  background: rgba(255, 255, 255, 0.25);
-}
-
-.sibling-group-container.is-wrapped {
-  border-style: dashed;
-  border-color: rgba(59, 130, 246, 0.45);
-}
-
-.sibling-group-container.is-selected {
-  border-color: #f59e0b;
-  background: rgba(254, 243, 199, 0.18);
-}
-
-.sibling-group-container.is-dragging {
-  border-color: #ea580c;
-  background: rgba(255, 237, 213, 0.35);
-}
-
-.sibling-group-container.is-docked {
-  border-color: rgba(14, 165, 233, 0.55);
-  background: rgba(224, 242, 254, 0.25);
-}
-
-.sibling-group-container.is-snap-target {
-  border-color: #10b981;
-  border-style: solid;
-  border-width: 2px;
-  background: rgba(209, 250, 229, 0.35);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28);
-}
-
-.sibling-group-container.is-locked {
-  cursor: pointer;
-}
-
 .floating-locked-note {
   font-size: 10.5px;
   color: #ddd6fe;
   font-weight: 600;
   padding-right: 4px;
-}
-
-.group-marriage-tag,
-.group-wrap-tag {
-  position: absolute;
-  top: -11px;
-  font-size: 9px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 999px;
-  pointer-events: none;
-}
-
-.group-marriage-tag {
-  left: 8px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
-}
-
-.group-wrap-tag {
-  right: 8px;
-  background: #f1f5f9;
-  color: #475569;
-  border: 1px solid #cbd5e1;
 }
 
 /* Schwebende Selektions-Aktionsleiste */
@@ -1732,6 +2956,14 @@ function onMountExistingChange(ev: Event) {
 .f-btn.is-accent {
   background: #7c3aed;
   border-color: #a78bfa;
+}
+.f-btn.is-review-ok {
+  background: #16a34a;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+.f-btn.is-review-ok:hover {
+  background: #15803d;
 }
 .f-btn.is-danger:hover {
   background: #dc2626;
@@ -1914,5 +3146,176 @@ function onMountExistingChange(ev: Event) {
 }
 .split-banner-close:hover {
   background: #fef3c7;
+}
+
+.split-banner-close.is-confirm {
+  background: #059669;
+  border-color: #059669;
+  color: #fff;
+}
+
+.zone-tool-banner {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 56;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fb923c;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+}
+
+/* Zielzonen SVG Layer */
+.design-zones-overlay {
+  position: absolute;
+  pointer-events: none;
+  z-index: 12;
+  overflow: visible;
+}
+
+.design-zones-overlay.is-drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+  z-index: 44;
+}
+
+.zone-draw-capture {
+  pointer-events: all;
+  cursor: crosshair;
+}
+
+.design-zone-path {
+  fill: var(--zone-color, #c2410c);
+  fill-opacity: 0.12;
+  stroke: var(--zone-color, #c2410c);
+  stroke-width: 2;
+  stroke-dasharray: 7 4;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: fill-opacity 0.15s ease;
+}
+
+.design-zone-item.is-selected .design-zone-path,
+.design-zone-path:hover {
+  fill-opacity: 0.22;
+  stroke-width: 2.8;
+  stroke-dasharray: none;
+}
+
+.design-zone-label {
+  font-size: 12px;
+  font-weight: 700;
+  fill: #431407;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.zone-handle {
+  pointer-events: auto;
+  cursor: move;
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.zone-handle.vertex,
+.zone-handle.radius {
+  fill: #ea580c;
+}
+
+.zone-handle.midpoint {
+  fill: #fb923c;
+  fill-opacity: 0.78;
+  cursor: copy;
+}
+
+.zone-handle.center {
+  fill: #0f172a;
+}
+
+.zone-handle.inner-radius {
+  fill: #2563eb;
+}
+
+.zone-handle.angle {
+  fill: #7c3aed;
+}
+
+.zone-draft-path {
+  fill: rgba(234, 88, 12, 0.14);
+  stroke: #ea580c;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.zone-draft-point {
+  fill: #ea580c;
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+/* Sub-Baum OBB Transform Gizmo */
+.subtree-transform-controls {
+  position: absolute;
+  pointer-events: none;
+  z-index: 48;
+  overflow: visible;
+}
+
+.subtree-obb-outline {
+  fill: none;
+  stroke: #0d9488;
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+
+.subtree-pivot-dot {
+  fill: #0f766e;
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.subtree-scale-handle {
+  pointer-events: auto;
+  cursor: nwse-resize;
+  fill: #fff;
+  stroke: #0d9488;
+  stroke-width: 2.2;
+}
+
+.subtree-transform-bar {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  z-index: 62;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #f8fafc;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.35);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.stb-title {
+  font-weight: 700;
+  color: #5eead4;
+}
+
+.stb-metrics {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #cbd5e1;
+  font-size: 10.5px;
 }
 </style>

@@ -171,6 +171,9 @@ export function useDesignNavigation(options: UseDesignNavigationOptions) {
       target.closest('.design-person-card') ||
       target.closest('.sibling-group-container') ||
       target.closest('.design-subtree-frame') ||
+      target.closest('.subtree-transform-controls') ||
+      target.closest('.design-zones-overlay') ||
+      target.closest('.design-inspector-dock') ||
       target.closest('.design-edge-hit') ||
       target.closest('.design-breadcrumbs') ||
       target.closest('.design-toolbar') ||
@@ -239,8 +242,12 @@ export function useDesignNavigation(options: UseDesignNavigationOptions) {
       zoom.value = 0.85;
     }
 
-    const cardCenterX = card.x + card.width / 2;
-    const cardCenterY = card.y + card.height / 2;
+    const cardCenterX = card.worldAabb
+      ? (card.worldAabb.minX + card.worldAabb.maxX) / 2
+      : card.x + card.width / 2;
+    const cardCenterY = card.worldAabb
+      ? (card.worldAabb.minY + card.worldAabb.maxY) / 2
+      : card.y + card.height / 2;
     pan.value = {
       x: Math.round(visibleCenterX - cardCenterX * zoom.value),
       y: Math.round(vpH / 2 - cardCenterY * zoom.value),

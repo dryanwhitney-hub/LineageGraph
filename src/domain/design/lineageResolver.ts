@@ -461,9 +461,16 @@ export function resolveGenealogyTree(
         ? `${partner.given_name || ''} ${partner.surname || ''}`.trim() || 'N.N.'
         : 'N.N.';
 
-      const marrText = sp.date
-        ? `⚭ ${formatLocalizedDate(sp.date, locale, onlyYears)}`
-        : undefined;
+      const mDatePart =
+        doc.cardConfig.showMarriageDate && sp.date
+          ? formatLocalizedDate(sp.date, locale, onlyYears)
+          : '';
+      const mPlacePart =
+        doc.cardConfig.showMarriagePlace && sp.place ? sp.place.trim() : '';
+      const marrText =
+        mDatePart || mPlacePart
+          ? `⚭ ${mDatePart}${mDatePart && mPlacePart ? ` (${mPlacePart})` : mPlacePart}`
+          : undefined;
       let divText: string | undefined;
       if (sp.is_divorced || sp.divorce_date) {
         divText = sp.divorce_date

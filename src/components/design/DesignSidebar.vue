@@ -6,12 +6,9 @@ import { useI18n } from 'vue-i18n';
 import { FALLBACK_LOCALE, resolveLocale } from '../../locales/registry';
 import type { Person, RootAncestorConfig } from '../../composables/usePersons';
 import type { DesignStudioStore } from '../../composables/useDesignStudioStore';
-import type { DesignCardConfig } from '../../types/design';
 import type {
-  CardDensityProfile,
   GrowthDirection,
   LineagePolicy,
-  RoutingStyle,
 } from '../../domain/design/sceneTypes';
 import {
   generateSceneGraphPdfBytes,
@@ -23,17 +20,15 @@ const props = defineProps<{
   store: DesignStudioStore;
   rootAncestors: RootAncestorConfig[];
   persons: Person[];
-  isBgPopoverOpen: boolean;
   fitToScreen: () => void;
   centerOnOrigin: () => void;
+  focusPerson?: (personId: string) => boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'select-proband', personId: string): void;
   (e: 'open-settings'): void;
-  (e: 'update:is-bg-popover-open', val: boolean): void;
   (e: 'tree-imported', treeName: string): void;
-  (e: 'card-config-changed', cfg: DesignCardConfig): void;
 }>();
 
 const { locale, t } = useI18n();
@@ -51,6 +46,23 @@ const canUndo = computed(() => props.store.canUndo.value);
 const canRedo = computed(() => props.store.canRedo.value);
 const showLevelGrid = computed(() => props.store.showLevelGrid.value);
 const isSplitToolActive = computed(() => props.store.isSplitToolActive.value);
+const openReviewCards = computed(() => props.store.openReviewCards.value);
+const openReviewCount = computed(() => props.store.openReviewCount.value);
+const filterNeedsReviewOnly = computed(() => props.store.filterNeedsReviewOnly.value);
+const reviewCursorIdx = ref(0);
+
+function jumpToNextReviewCard() {
+  const list = openReviewCards.value;
+  if (list.length === 0) return;
+  const idx = reviewCursorIdx.value % list.length;
+  const target = list[idx];
+  reviewCursorIdx.value = (idx + 1) % list.length;
+  if (props.focusPerson) {
+    props.focusPerson(target.personId);
+  } else {
+    props.store.selectedPersonId.value = target.personId;
+  }
+}
 
 const hiddenPersonsCount = computed(() => {
   const doc = activeDoc.value;
@@ -68,12 +80,13 @@ const personLabelById = computed(() => {
 });
 
 // Popover & Modal States
-const isCardPopoverOpen = ref(false);
 const isExportPopoverOpen = ref(false);
 const showSaveAsModal = ref(false);
 const showLoadModal = ref(false);
 const showCryptoModal = ref(false);
-const bgFileInputRef = ref<HTMLInputElement | null>(null);
+const isInspectorCollapsed = computed(() => props.store.isInspectorCollapsed.value);
+const activeInspectorTab = computed(() => props.store.activeInspectorTab.value);
+const showTargetZones = computed(() => props.store.showTargetZones.value);
 
 const saveAsName = ref('');
 const exportFormat = ref<'svg' | 'pdf' | 'png' | 'jpg'>('pdf');
@@ -94,21 +107,12 @@ const isCryptoBusy = ref(false);
 const cryptoLocalError = ref('');
 
 function closeAllPopovers() {
-  isCardPopoverOpen.value = false;
   isExportPopoverOpen.value = false;
-  emit('update:is-bg-popover-open', false);
 }
 
-function toggleBgPopover() {
-  const next = !props.isBgPopoverOpen;
+function openDockTab(tab: 'cards' | 'zones' | 'reviews') {
   closeAllPopovers();
-  emit('update:is-bg-popover-open', next);
-}
-
-function toggleCardPopover() {
-  const next = !isCardPopoverOpen.value;
-  closeAllPopovers();
-  isCardPopoverOpen.value = next;
+  props.store.openInspectorTab(tab);
 }
 
 function toggleExportPopover() {
@@ -120,13 +124,6 @@ function toggleExportPopover() {
 function onProbandChange(ev: Event) {
   const val = (ev.target as HTMLSelectElement).value;
   if (val) emit('select-proband', val);
-}
-
-function updateCardField(partial: Partial<DesignCardConfig>) {
-  props.store.updateCardConfig(partial);
-  if (props.store.activeDocument.value) {
-    emit('card-config-changed', { ...props.store.activeDocument.value.cardConfig });
-  }
 }
 
 async function onQuickSave() {
@@ -152,24 +149,13 @@ async function openLoadModal() {
   showLoadModal.value = true;
 }
 
-function triggerBgFileSelect() {
-  bgFileInputRef.value?.click();
-}
-
-async function onBgFileInputChange(ev: Event) {
-  const input = ev.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (file) {
-    await props.store.uploadBackgroundAsset(file);
-  }
-  input.value = '';
-}
-
 async function runGraphicExport() {
-  const sg = sceneGraph.value;
-  if (!sg || isExportingGraphic.value) return;
+  if (!sceneGraph.value || isExportingGraphic.value) return;
   isExportingGraphic.value = true;
   try {
+    await props.store.ensureGlobalRoutingSettled();
+    const sg = sceneGraph.value;
+    if (!sg) return;
     const lang = resolveLocale(locale.value) ?? FALLBACK_LOCALE;
     const svgRes = generateSceneGraphSvg(sg, {
       includeGrid: exportIncludeGrid.value,
@@ -370,22 +356,11 @@ async function executeCryptoAction() {
           <option value="oldest_branch">Linie: Ältester Zweig</option>
         </select>
 
-        <select
-          class="tb-select"
-          :value="activeDoc.routingStyle"
-          title="Routing-Strategie der Verbindungslinien"
-          @change="e => store.setRoutingStyle((e.target as HTMLSelectElement).value as RoutingStyle)"
-        >
-          <option value="orthogonal_bus">Routing: Orthogonal</option>
-          <option value="organic_bezier">Routing: Organisch (Kurven)</option>
-        </select>
-
         <button
-          v-if="activeDoc.routingStyle === 'orthogonal_bus'"
           type="button"
           class="tb-btn"
           :class="{ active: activeDoc.enableLineBridges }"
-          title="Sprungbrücken an unvermeidbaren Kreuzungen zeichnen"
+          :title="t('design_tt_bridges_toggle')"
           @click="store.setEnableLineBridges(!activeDoc.enableLineBridges)"
         >
           ⌒ Brücken
@@ -414,141 +389,37 @@ async function executeCryptoAction() {
 
       <div class="tb-divider"></div>
 
-      <!-- Kacheldichte & Felder Popover -->
-      <div v-if="activeDoc" class="tb-group popover-anchor">
-        <select
-          class="tb-select"
-          :value="activeDoc.cardDensityProfile"
-          title="Kacheldichte & Platzbedarf"
-          @change="e => store.setCardDensityProfile((e.target as HTMLSelectElement).value as CardDensityProfile)"
+      <!-- Inspektor-Dock Schnellzugriff & Zielzonen-Toggle -->
+      <div v-if="activeDoc" class="tb-group">
+        <button
+          type="button"
+          class="tb-btn"
+          :class="{ active: !isInspectorCollapsed && activeInspectorTab === 'cards', 'has-dot': Boolean(activeDoc.bgAssetId) }"
+          :title="t('design_tt_tb_dock_cards')"
+          @click="openDockTab('cards')"
         >
-          <option value="detail">Kachel: Detail (184px)</option>
-          <option value="standard">Kachel: Standard (170px)</option>
-          <option value="compact_years">Kachel: Nur Jahre (136px)</option>
-          <option value="narrow">Kachel: Schmal (112px)</option>
-        </select>
+          🪪 {{ t('design_dock_tab_cards') }}
+        </button>
 
         <button
           type="button"
           class="tb-btn"
-          :class="{ active: isCardPopoverOpen }"
-          @click="toggleCardPopover"
+          :class="{ active: !isInspectorCollapsed && activeInspectorTab === 'zones' }"
+          :title="t('design_tt_tb_dock_zones')"
+          @click="openDockTab('zones')"
         >
-          🪪 Inhalte
+          🎯 {{ t('design_dock_tab_zones') }}
         </button>
 
-        <!-- Popover: Kachelfelder #1-#5 -->
-        <div v-if="isCardPopoverOpen" class="tb-popover card-popover" @click.stop>
-          <h4>Kachel-Inhalte & Typografie</h4>
-          <div class="pop-grid">
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showHenryId" @change="updateCardField({ showHenryId: !activeDoc.cardConfig.showHenryId })" /> #1 Henry-Code</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showGeneration" @change="updateCardField({ showGeneration: !activeDoc.cardConfig.showGeneration })" /> #1 Generation</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showBirthDate" @change="updateCardField({ showBirthDate: !activeDoc.cardConfig.showBirthDate })" /> * Geburtsdatum</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showBirthPlace" @change="updateCardField({ showBirthPlace: !activeDoc.cardConfig.showBirthPlace })" /> * Geburtsort</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showChrDate" @change="updateCardField({ showChrDate: !activeDoc.cardConfig.showChrDate })" /> ~ Taufdatum</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showChrPlace" @change="updateCardField({ showChrPlace: !activeDoc.cardConfig.showChrPlace })" /> ~ Taufort</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showDeathDate" @change="updateCardField({ showDeathDate: !activeDoc.cardConfig.showDeathDate })" /> † Sterbedatum</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showDeathPlace" @change="updateCardField({ showDeathPlace: !activeDoc.cardConfig.showDeathPlace })" /> † Sterbeort</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showOccupation" @change="updateCardField({ showOccupation: !activeDoc.cardConfig.showOccupation })" /> Beruf / Stand</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showOnlyYears" @change="updateCardField({ showOnlyYears: !activeDoc.cardConfig.showOnlyYears })" /> Nur Jahreszahlen</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.dynamicCompactHeight !== false" @change="updateCardField({ dynamicCompactHeight: activeDoc.cardConfig.dynamicCompactHeight === false })" /> Kompakthöhe (Leere Zeilen sparen)</label>
-          </div>
-          <div class="pop-row-radio">
-            <span>Lebensdaten:</span>
-            <label><input type="radio" :checked="activeDoc.cardConfig.lifeDatesLayout === 'single'" @change="updateCardField({ lifeDatesLayout: 'single' })" /> Kompakt (1 Zeile)</label>
-            <label><input type="radio" :checked="activeDoc.cardConfig.lifeDatesLayout === 'multi'" @change="updateCardField({ lifeDatesLayout: 'multi' })" /> Mehrzeilig</label>
-          </div>
-          <h5>Ehe & Partner (#4 & #5)</h5>
-          <div class="pop-grid">
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showSpouseName" @change="updateCardField({ showSpouseName: !activeDoc.cardConfig.showSpouseName })" /> Partner-Name</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showMarriageCounter" @change="updateCardField({ showMarriageCounter: !activeDoc.cardConfig.showMarriageCounter })" /> Ehenummer (1., 2.)</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showMarriageDate" @change="updateCardField({ showMarriageDate: !activeDoc.cardConfig.showMarriageDate })" /> Heiratsdatum</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showDivorce" @change="updateCardField({ showDivorce: !activeDoc.cardConfig.showDivorce })" /> Scheidung</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showSpouseBirthDate" @change="updateCardField({ showSpouseBirthDate: !activeDoc.cardConfig.showSpouseBirthDate })" /> Partner *</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showSpouseBirthPlace" @change="updateCardField({ showSpouseBirthPlace: !activeDoc.cardConfig.showSpouseBirthPlace })" /> Partner * Ort</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showSpouseDeathDate" @change="updateCardField({ showSpouseDeathDate: !activeDoc.cardConfig.showSpouseDeathDate })" /> Partner †</label>
-            <label><input type="checkbox" :checked="activeDoc.cardConfig.showSpouseDeathPlace" @change="updateCardField({ showSpouseDeathPlace: !activeDoc.cardConfig.showSpouseDeathPlace })" /> Partner † Ort</label>
-          </div>
-          <h5>Zeilen-Stil (Fett / Kursiv)</h5>
-          <div class="pop-typo-list">
-            <div class="typo-row"><span>#1 Code</span><button type="button" :class="{ active: activeDoc.cardConfig.line1Bold }" @click="updateCardField({ line1Bold: !activeDoc.cardConfig.line1Bold })">B</button><button type="button" :class="{ active: activeDoc.cardConfig.line1Italic }" @click="updateCardField({ line1Italic: !activeDoc.cardConfig.line1Italic })">I</button></div>
-            <div class="typo-row"><span>#2 Name</span><button type="button" :class="{ active: activeDoc.cardConfig.line2Bold }" @click="updateCardField({ line2Bold: !activeDoc.cardConfig.line2Bold })">B</button><button type="button" :class="{ active: activeDoc.cardConfig.line2Italic }" @click="updateCardField({ line2Italic: !activeDoc.cardConfig.line2Italic })">I</button></div>
-            <div class="typo-row"><span>#3 Daten</span><button type="button" :class="{ active: activeDoc.cardConfig.line3Bold }" @click="updateCardField({ line3Bold: !activeDoc.cardConfig.line3Bold })">B</button><button type="button" :class="{ active: activeDoc.cardConfig.line3Italic }" @click="updateCardField({ line3Italic: !activeDoc.cardConfig.line3Italic })">I</button></div>
-            <div class="typo-row"><span>#4 Partner</span><button type="button" :class="{ active: activeDoc.cardConfig.line4Bold }" @click="updateCardField({ line4Bold: !activeDoc.cardConfig.line4Bold })">B</button><button type="button" :class="{ active: activeDoc.cardConfig.line4Italic }" @click="updateCardField({ line4Italic: !activeDoc.cardConfig.line4Italic })">I</button></div>
-            <div class="typo-row"><span>#5 P-Daten</span><button type="button" :class="{ active: activeDoc.cardConfig.line5Bold }" @click="updateCardField({ line5Bold: !activeDoc.cardConfig.line5Bold })">B</button><button type="button" :class="{ active: activeDoc.cardConfig.line5Italic }" @click="updateCardField({ line5Italic: !activeDoc.cardConfig.line5Italic })">I</button></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Hintergrundbild / Wappen (Aspect Ratio Geschützt) -->
-      <div v-if="activeDoc" class="tb-group popover-anchor bg-tool-wrapper">
         <button
           type="button"
           class="tb-btn"
-          :class="{ active: isBgPopoverOpen, 'has-dot': Boolean(activeDoc.bgAssetId) }"
-          @click="toggleBgPopover"
+          :class="{ active: showTargetZones }"
+          :title="showTargetZones ? t('design_tt_zones_hide') : t('design_tt_zones_show')"
+          @click="store.setShowTargetZones(!showTargetZones)"
         >
-          🖼️ Wappen/Bild
+          {{ showTargetZones ? '👁️ Zonen' : '🙈 Zonen' }}
         </button>
-
-        <div v-if="isBgPopoverOpen" class="tb-popover bg-image-popover" @click.stop>
-          <h4>Hintergrundbild (Seitenverhältnis gesperrt)</h4>
-          <button type="button" class="file-upload-btn" @click.stop="triggerBgFileSelect">
-            📁 Bild / Wappen in Projekt-DB laden…
-          </button>
-          <input
-            ref="bgFileInputRef"
-            type="file"
-            accept="image/*"
-            class="sr-hidden-file"
-            @change="onBgFileInputChange"
-          />
-          <template v-if="activeDoc.bgAssetId">
-            <label class="pop-check">
-              <input
-                type="checkbox"
-                :checked="activeDoc.bgConfig.visible"
-                @change="store.updateBackgroundConfig({ visible: !activeDoc.bgConfig.visible }, true)"
-              />
-              Sichtbar im Baum & Sub-Baum
-            </label>
-            <label class="pop-check">
-              <input
-                type="checkbox"
-                :checked="activeDoc.bgConfig.locked === false"
-                @change="store.updateBackgroundConfig({ locked: activeDoc.bgConfig.locked === false })"
-              />
-              {{ activeDoc.bgConfig.locked === false ? '🔓 Auf Canvas verschiebbar' : '🔒 Bild fixieren (entsperren zum Ziehen)' }}
-            </label>
-            <label class="pop-slider">
-              <span>Größe: {{ activeDoc.bgConfig.scale }}%</span>
-              <input
-                type="range"
-                min="20"
-                max="300"
-                :value="activeDoc.bgConfig.scale"
-                @input="e => store.updateBackgroundConfig({ scale: Number((e.target as HTMLInputElement).value) })"
-              />
-            </label>
-            <label class="pop-slider">
-              <span>Deckkraft: {{ activeDoc.bgConfig.opacity }}%</span>
-              <input
-                type="range"
-                min="5"
-                max="100"
-                :value="activeDoc.bgConfig.opacity"
-                @input="e => store.updateBackgroundConfig({ opacity: Number((e.target as HTMLInputElement).value) })"
-              />
-            </label>
-            <div class="pop-xy-row">
-              <label>X: <input type="number" :value="activeDoc.bgConfig.x" @change="e => store.updateBackgroundConfig({ x: Number((e.target as HTMLInputElement).value) }, true)" /></label>
-              <label>Y: <input type="number" :value="activeDoc.bgConfig.y" @change="e => store.updateBackgroundConfig({ y: Number((e.target as HTMLInputElement).value) }, true)" /></label>
-            </div>
-            <button type="button" class="pop-danger-btn" @click="store.removeBackgroundAsset()">
-              🗑️ Bild entfernen
-            </button>
-          </template>
-        </div>
       </div>
 
       <div class="tb-divider"></div>
@@ -693,10 +564,47 @@ async function executeCryptoAction() {
       </div>
 
       <div class="bc-meta">
+        <div v-if="openReviewCount > 0" class="bc-review-group">
+          <button
+            type="button"
+            class="bc-review-filter-btn"
+            :class="{ active: filterNeedsReviewOnly }"
+            :title="t('design_tt_reviews_filter')"
+            @click="store.filterNeedsReviewOnly.value = !filterNeedsReviewOnly"
+          >
+            ⚠️ {{ openReviewCount }} offen zur Prüfung
+          </button>
+          <button
+            type="button"
+            class="bc-review-next-btn"
+            :title="t('design_tt_review_next_btn')"
+            @click="jumpToNextReviewCard"
+          >
+            ⏭ Nächste
+          </button>
+          <button
+            type="button"
+            class="bc-review-next-btn"
+            :disabled="store.isSolvingLayout.value"
+            :title="t('design_tt_solve_inc')"
+            @click="store.solveDesignLayout('incremental')"
+          >
+            ⚡ Nachplatzieren
+          </button>
+          <button
+            type="button"
+            class="bc-review-resolve-all-btn"
+            :title="t('design_tt_reviews_resolve_all')"
+            @click="store.resolveAllReviews()"
+          >
+            ✓ Alle erledigt
+          </button>
+        </div>
         <button
           v-if="hiddenPersonsCount > 0"
           type="button"
           class="bc-unhide-btn"
+          :title="t('design_tt_unhide_all')"
           @click="store.unhideAllPersons()"
         >
           👁️ {{ hiddenPersonsCount }} ausgeblendete Kachel(n) wiederherstellen
@@ -1205,6 +1113,47 @@ async function executeCryptoAction() {
   background: #ede9fe;
   border-color: #c4b5fd;
   color: #5b21b6;
+}
+
+.bc-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bc-review-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bc-review-filter-btn,
+.bc-review-next-btn,
+.bc-review-resolve-all-btn {
+  border: 1px solid #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bc-review-filter-btn.active {
+  background: #d97706;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
+.bc-review-next-btn {
+  background: #ffffff;
+}
+
+.bc-review-resolve-all-btn {
+  border-color: #16a34a;
+  background: #dcfce7;
+  color: #166534;
 }
 
 .bc-unhide-btn {

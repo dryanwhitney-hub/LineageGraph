@@ -9,6 +9,7 @@ import type {
 export interface SceneExportOptions {
   includeGrid: boolean;
   includeBackground: boolean;
+  includeTargetZones?: boolean; // Standard: false (Zielzonen-Hilfslinien im Druck/Bildexport ausblenden)
   onlyYears?: boolean;
   format: 'png' | 'jpg' | 'svg' | 'pdf';
   scale: number;
@@ -113,22 +114,24 @@ function renderCardSvg(
   }
 
   // #2 Name
-  const nameLines = wrapTextToWidth(
-    card.fullName || card.givenName || 'N.N.',
-    innerW,
-    spec.nameFontSize,
-    cfg.line2Bold,
-    cfg.line2Italic
-  );
-  const nameFw = cfg.line2Bold ? '700' : '400';
-  const nameFs = cfg.line2Italic ? 'italic' : 'normal';
-  const nameSvg = nameLines
-    .map((ln, idx) => `<tspan x="${centerX}" dy="${idx === 0 ? 0 : spec.lineHeightName}">${escapeXml(ln)}</tspan>`)
-    .join('');
-  parts.push(
-    `<text x="${centerX}" y="${curY}" text-anchor="middle" font-size="${spec.nameFontSize}" font-weight="${nameFw}" font-style="${nameFs}" fill="#0f172a">${nameSvg}</text>`
-  );
-  curY += Math.max(1, nameLines.length) * spec.lineHeightName + 2;
+  if (cfg.showPersonName !== false) {
+    const nameLines = wrapTextToWidth(
+      card.fullName || card.givenName || 'N.N.',
+      innerW,
+      spec.nameFontSize,
+      cfg.line2Bold,
+      cfg.line2Italic
+    );
+    const nameFw = cfg.line2Bold ? '700' : '400';
+    const nameFs = cfg.line2Italic ? 'italic' : 'normal';
+    const nameSvg = nameLines
+      .map((ln, idx) => `<tspan x="${centerX}" dy="${idx === 0 ? 0 : spec.lineHeightName}">${escapeXml(ln)}</tspan>`)
+      .join('');
+    parts.push(
+      `<text x="${centerX}" y="${curY}" text-anchor="middle" font-size="${spec.nameFontSize}" font-weight="${nameFw}" font-style="${nameFs}" fill="#0f172a">${nameSvg}</text>`
+    );
+    curY += Math.max(1, nameLines.length) * spec.lineHeightName + 2;
+  }
 
   // #3 Lebensdaten
   const effectiveLifeLines = getEffectiveLifeLines(card, forceOnlyYears, locale);
@@ -175,7 +178,7 @@ function renderCardSvg(
     for (const sp of card.spouses) {
       const headerPieces: string[] = [];
       if (cfg.showMarriageCounter) headerPieces.push(`${sp.orderIndex}.`);
-      if (cfg.showHenryId && sp.henryCode) headerPieces.push(`[${sp.henryCode}]`);
+      if (cfg.showSpouseHenryId !== false && sp.henryCode) headerPieces.push(`[${sp.henryCode}]`);
       if (cfg.showSpouseName && sp.fullName) headerPieces.push(sp.fullName);
       if (headerPieces.length > 0) {
         const spHeaderText = `${cfg.showDivorce && sp.divorceText ? '⚮' : '⚭'} ${headerPieces.join(' ')}`;
@@ -198,7 +201,7 @@ function renderCardSvg(
       }
 
       const spDates: string[] = [];
-      if (cfg.showMarriageDate && sp.marriageText) spDates.push(sp.marriageText);
+      if ((cfg.showMarriageDate || cfg.showMarriagePlace) && sp.marriageText) spDates.push(sp.marriageText);
       if (cfg.showDivorce && sp.divorceText) spDates.push(sp.divorceText);
       if ((cfg.showSpouseBirthDate || cfg.showSpouseBirthPlace) && sp.birthText) {
         spDates.push(sp.birthText);
@@ -226,6 +229,13 @@ function renderCardSvg(
     }
   }
 
+  const rot = card.rotationDeg || 0;
+  const sc = card.scale && card.scale !== 1 ? card.scale : 1;
+  if (Math.abs(rot) >= 0.01 || Math.abs(sc - 1) >= 0.001) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    return `<g class="export-person-card" transform="translate(${cx}, ${cy}) rotate(${rot}) scale(${sc}) translate(${-cx}, ${-cy})">${parts.join('')}</g>`;
+  }
   return `<g class="export-person-card">${parts.join('')}</g>`;
 }
 
@@ -240,6 +250,36 @@ export function generateSceneGraphSvg(
   const locale = options.locale === 'en' ? 'en' : 'de';
 
   const svgChunks: string[] = [];
+
+  const renderEdgeLinesSvg = (edge: DesignSceneGraph['edges'][number], tx: number, ty: number): string => {
+    const strokeCol = edge.isSubtreeEdge ? '#9333ea' : '#64748b';
+    const transformAttr = tx !== 0 || ty !== 0 ? ` transform="translate(${tx}, ${ty})"` : '';
+    return `<g${transformAttr}><path d="${edge.svgPath}" fill="none" stroke="${strokeCol}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></g>`;
+  };
+
+  const renderEdgeDecorationsSvg = (edge: DesignSceneGraph['edges'][number], tx: number, ty: number): string => {
+    const strokeCol = edge.isSubtreeEdge ? '#9333ea' : '#64748b';
+    const parts: string[] = [];
+    if (edge.parentAnchor) {
+      parts.push(`<path d="${edge.parentAnchor.d}" fill="${strokeCol}" />`);
+    }
+    if (edge.childArrows) {
+      for (const arr of edge.childArrows) {
+        parts.push(`<polygon points="${arr.points}" fill="${strokeCol}" />`);
+      }
+    }
+    if (edge.marriageBadgeText && edge.marriageBadgePos) {
+      parts.push(
+        `<rect x="${edge.marriageBadgePos.x - 13}" y="${edge.marriageBadgePos.y - 8}" width="26" height="15" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1" />`
+      );
+      parts.push(
+        `<text x="${edge.marriageBadgePos.x}" y="${edge.marriageBadgePos.y + 3}" text-anchor="middle" font-size="9" font-weight="800" fill="#92400e">${escapeXml(edge.marriageBadgeText)}</text>`
+      );
+    }
+    if (parts.length === 0) return '';
+    const transformAttr = tx !== 0 || ty !== 0 ? ` transform="translate(${tx}, ${ty})"` : '';
+    return `<g${transformAttr}>${parts.join('')}</g>`;
+  };
 
   // 1. Optionales Ebenenraster
   if (options.includeGrid) {
@@ -257,59 +297,107 @@ export function generateSceneGraphSvg(
     }
   }
 
-  // 2. Hintergrundbilder (Master & Sub-Bäume, Aspect-Ratio Lock)
+  // 2. Master-Hintergrundbilder (Aspect-Ratio Lock)
   if (options.includeBackground) {
-    for (const bg of scene.backgrounds) {
+    for (const bg of scene.backgrounds.filter(b => b.ownerDocumentId === scene.documentId)) {
       svgChunks.push(
         `<image href="${escapeXml(bg.dataUrl)}" x="${bg.x + ox}" y="${bg.y + oy}" width="${bg.width}" height="${bg.height}" opacity="${bg.opacity}" preserveAspectRatio="xMidYMid meet" />`
       );
     }
   }
 
-  // 3. Sub-Baum Rahmen
-  for (const frame of scene.subtreeFrames) {
-    const fx = frame.x + ox;
-    const fy = frame.y + oy;
-    svgChunks.push(
-      `<rect x="${fx}" y="${fy}" width="${frame.width}" height="${frame.height}" rx="10" fill="rgba(168, 85, 247, 0.03)" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="6 4" />`
-    );
-    svgChunks.push(
-      `<text x="${fx + 10}" y="${fy + 16}" font-size="10.5" font-weight="700" fill="#7e22ce">${escapeXml(frame.subDocumentName)}</text>`
-    );
+  // 2b. Zielzonen-Hilfslinien (standardmäßig ausgeblendet)
+  if (options.includeTargetZones) {
+    for (const z of scene.targetZones || []) {
+      const tf = z.pathTransform ? ` transform="${z.pathTransform}"` : '';
+      svgChunks.push(
+        `<g transform="translate(${ox}, ${oy})"><path d="${z.svgPath}"${tf} fill="rgba(59, 130, 246, 0.08)" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6 4" /></g>`
+      );
+    }
   }
 
-  // 4. Kanten / Verbindungslinien
-  const edgeParts: string[] = [];
-  for (const edge of scene.edges) {
-    const strokeCol = edge.isSubtreeEdge ? '#9333ea' : '#64748b';
-    edgeParts.push(
-      `<g transform="translate(${ox}, ${oy})"><path d="${edge.svgPath}" fill="none" stroke="${strokeCol}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`
-    );
-    if (edge.parentAnchor) {
-      edgeParts.push(`<path d="${edge.parentAnchor.d}" fill="${strokeCol}" />`);
-    }
-    if (edge.childArrows) {
-      for (const arr of edge.childArrows) {
-        edgeParts.push(`<polygon points="${arr.points}" fill="${strokeCol}" />`);
+  // 3. Rekursive Rendering-Funktion für transformierte Subbaum-Container
+  const framesByParent = new Map<string, DesignSceneGraph['subtreeFrames']>();
+  for (const frame of scene.subtreeFrames) {
+    const arr = framesByParent.get(frame.parentDocumentId) || [];
+    arr.push(frame);
+    framesByParent.set(frame.parentDocumentId, arr);
+  }
+
+  const renderSubtreeContainer = (frame: DesignSceneGraph['subtreeFrames'][number], isTopLevel: boolean): string => {
+    const subId = frame.subDocumentId;
+    const inner: string[] = [];
+
+    if (options.includeBackground) {
+      for (const bg of scene.backgrounds.filter(b => b.ownerDocumentId === subId)) {
+        inner.push(
+          `<image href="${escapeXml(bg.dataUrl)}" x="${bg.x}" y="${bg.y}" width="${bg.width}" height="${bg.height}" opacity="${bg.opacity}" preserveAspectRatio="xMidYMid meet" />`
+        );
       }
     }
-    if (edge.marriageBadgeText && edge.marriageBadgePos) {
-      edgeParts.push(
-        `<rect x="${edge.marriageBadgePos.x - 13}" y="${edge.marriageBadgePos.y - 8}" width="26" height="15" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="1" />`
-      );
-      edgeParts.push(
-        `<text x="${edge.marriageBadgePos.x}" y="${edge.marriageBadgePos.y + 3}" text-anchor="middle" font-size="9" font-weight="800" fill="#92400e">${escapeXml(edge.marriageBadgeText)}</text>`
+
+    inner.push(
+      `<rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" rx="10" fill="rgba(168, 85, 247, 0.03)" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="6 4" />`
+    );
+    inner.push(
+      `<text x="${frame.x + 10}" y="${frame.y + 16}" font-size="10.5" font-weight="700" fill="#7e22ce">${escapeXml(frame.subDocumentName)}</text>`
+    );
+
+    const subEdges = scene.edges.filter(e => e.ownerDocumentId === subId);
+    if (subEdges.length > 0) {
+      // Linien strikt hinter den Kacheln (WYSIWYG-Druck)
+      inner.push(`<g class="export-edges">${subEdges.map(e => renderEdgeLinesSvg(e, 0, 0)).join('')}</g>`);
+    }
+
+    const subCards = scene.cards.filter(c => c.ownerDocumentId === subId);
+    if (subCards.length > 0) {
+      inner.push(
+        `<g class="export-cards">${subCards.map(c => renderCardSvg(c, 0, 0, options.onlyYears, locale)).join('')}</g>`
       );
     }
-    edgeParts.push('</g>');
-  }
-  svgChunks.push(`<g class="export-edges">${edgeParts.join('')}</g>`);
 
-  // 5. Personenkacheln
-  const cardParts = scene.cards.map(c =>
-    renderCardSvg(c, ox, oy, options.onlyYears, locale)
+    if (subEdges.length > 0) {
+      // Reale Anschluss-Anker, Pfeilspitzen & Ehe-Badges sauber über den Kachelrändern
+      inner.push(
+        `<g class="export-edge-decorations">${subEdges.map(e => renderEdgeDecorationsSvg(e, 0, 0)).join('')}</g>`
+      );
+    }
+
+    for (const childFrame of framesByParent.get(subId) || []) {
+      inner.push(renderSubtreeContainer(childFrame, false));
+    }
+
+    const tfParts: string[] = [];
+    if (isTopLevel) tfParts.push(`translate(${ox}, ${oy})`);
+    if (frame.svgMatrix) tfParts.push(frame.svgMatrix);
+    const transformAttr = tfParts.length > 0 ? ` transform="${tfParts.join(' ')}"` : '';
+
+    return `<g class="export-subtree-container"${transformAttr}>${inner.join('')}</g>`;
+  };
+
+  // 4. Root-Verbindungslinien (strikt hinter Kacheln), Root-Kacheln & Anschluss-Symbole/Ehe-Badges (darüber)
+  const rootEdges = scene.edges.filter(e => e.ownerDocumentId === scene.documentId);
+  svgChunks.push(`<g class="export-edges">${rootEdges.map(e => renderEdgeLinesSvg(e, ox, oy)).join('')}</g>`);
+
+  const rootCards = scene.cards.filter(c => c.ownerDocumentId === scene.documentId);
+  svgChunks.push(
+    `<g class="export-cards">${rootCards.map(c => renderCardSvg(c, ox, oy, options.onlyYears, locale)).join('')}</g>`
   );
-  svgChunks.push(`<g class="export-cards">${cardParts.join('')}</g>`);
+
+  // 5. Transformierte Subbaum-Container
+  const topSubtrees = framesByParent.get(scene.documentId) || [];
+  if (topSubtrees.length > 0) {
+    svgChunks.push(
+      `<g class="export-subtrees">${topSubtrees.map(f => renderSubtreeContainer(f, true)).join('')}</g>`
+    );
+  }
+
+  // Reale Anschluss-Symbole & Ehe-Badges der Root-Kanten über Kacheln und eingehängten Subbäumen
+  if (rootEdges.length > 0) {
+    svgChunks.push(
+      `<g class="export-edge-decorations">${rootEdges.map(e => renderEdgeDecorationsSvg(e, ox, oy)).join('')}</g>`
+    );
+  }
 
   const bgRect =
     options.format === 'jpg' || options.format === 'pdf'
