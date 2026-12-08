@@ -309,6 +309,10 @@ pub struct PlacementSettingsDto {
     pub edge_obstacle_padding_px: f64,
     #[serde(default = "default_edge_line_spacing_px")]
     pub edge_line_spacing_px: f64,
+    #[serde(default)]
+    pub solved_origin_x: Option<f64>,
+    #[serde(default)]
+    pub solved_top_y: Option<f64>,
 }
 
 impl Default for PlacementSettingsDto {
@@ -325,6 +329,8 @@ impl Default for PlacementSettingsDto {
             bridge_style: default_bridge_style(),
             edge_obstacle_padding_px: default_edge_obstacle_padding_px(),
             edge_line_spacing_px: default_edge_line_spacing_px(),
+            solved_origin_x: None,
+            solved_top_y: None,
         }
     }
 }

@@ -1,30 +1,71 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import D3BarChart from '../charts/D3BarChart.vue';
+import D3GroupedBarChart from '../charts/D3GroupedBarChart.vue';
+import D3LineChart from '../charts/D3LineChart.vue';
 import type { Person } from '../../../composables/usePersons';
-import type { ImplexGenerationRow, StatBucket } from '../../../composables/useStatistics';
+import type {
+  GroupedSeriesBucket,
+  ImplexCandidate,
+  ImplexGenerationRow,
+  ImplexSummary,
+  LineSeries,
+  StatBucket,
+} from '../../../composables/useStatistics';
 
 const props = defineProps<{
   qualityStructure: {
     total: number;
     coreCompletenessPct: number;
     completenessBuckets: StatBucket[];
+    datePrecision: {
+      birth: StatBucket[];
+      death: StatBucket[];
+    };
+    sourceCoverageBuckets: StatBucket[];
     generationBuckets: StatBucket[];
     maxGeneration: number;
     personsByCentury: StatBucket[];
     earliest: { year: number; person: Person } | null;
     latest: { year: number; person: Person } | null;
+    implexRootId: string | null;
+    implexDefaultProbandId: string | null;
     implexProbandName: string | null;
     implexRows: ImplexGenerationRow[];
+    implexSummary: ImplexSummary;
+    implexSeries: LineSeries[];
+    implexCandidates: ImplexCandidate[];
+    brickWalls: {
+      mode: 'generations' | 'centuries';
+      probandName: string | null;
+      bothMissingTotalIds: string[];
+      oneMissingTotalIds: string[];
+      series: GroupedSeriesBucket[];
+    };
   };
+  implexPersonId: string | null;
+  datePrecisionField: 'birth' | 'death';
 }>();
 
 const emit = defineEmits<{
+  (e: 'update:implexPersonId', id: string | null): void;
+  (e: 'update:datePrecisionField', field: 'birth' | 'death'): void;
   (e: 'drilldown', payload: { title: string; personIds: string[] }): void;
 }>();
 
 const { t } = useI18n();
+
+const showAllImplex = ref(false);
+const pickerOpen = ref(false);
+const pickerQuery = ref('');
+
+watch(
+  () => props.qualityStructure.implexRootId,
+  () => {
+    showAllImplex.value = false;
+  }
+);
 
 const localizedCompleteness = computed(() => {
   const map: Record<string, string> = {
@@ -40,6 +81,99 @@ const localizedCompleteness = computed(() => {
     label: map[b.key] ?? b.label,
   }));
 });
+
+const localizedDatePrecision = computed(() => {
+  const map: Record<string, string> = {
+    exact: t('stats_prec_exact'),
+    month_year: t('stats_prec_month_year'),
+    year_only: t('stats_prec_year_only'),
+    approx: t('stats_prec_approx'),
+    excluded: t('stats_prec_excluded'),
+    empty: t('stats_prec_empty'),
+  };
+  const list =
+    props.datePrecisionField === 'birth'
+      ? props.qualityStructure.datePrecision.birth
+      : props.qualityStructure.datePrecision.death;
+  return list.map((b) => ({
+    ...b,
+    label: map[b.key] ?? b.label,
+  }));
+});
+
+const localizedSourceCoverage = computed(() => {
+  const map: Record<string, string> = {
+    SOUR: t('stats_src_sour'),
+    NOTE: t('stats_src_note'),
+    CHR: t('stats_src_chr'),
+    BURI: t('stats_src_buri'),
+    OCCU: t('stats_src_occu'),
+    RELI: t('stats_src_reli'),
+  };
+  return props.qualityStructure.sourceCoverageBuckets.map((b) => ({
+    ...b,
+    label: map[b.key] ?? b.label,
+  }));
+});
+
+const localizedImplexSeries = computed<LineSeries[]>(() =>
+  props.qualityStructure.implexSeries.map((s) => ({
+    ...s,
+    label: s.key === 'loss' ? t('stats_implex_loss') : t('stats_implex_completeness'),
+  }))
+);
+
+const visibleImplexRows = computed(() => {
+  const rows = props.qualityStructure.implexRows;
+  if (showAllImplex.value || rows.length <= 10) return rows;
+  return rows.slice(0, 10);
+});
+
+const filteredCandidates = computed(() => {
+  const q = pickerQuery.value.trim().toLowerCase();
+  const list = props.qualityStructure.implexCandidates;
+  if (!q) return list.slice(0, 40);
+  return list
+    .filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.birthDate ?? '').toLowerCase().includes(q) ||
+        (c.deathDate ?? '').toLowerCase().includes(q)
+    )
+    .slice(0, 40);
+});
+
+function selectImplexCandidate(id: string) {
+  emit('update:implexPersonId', id);
+  pickerOpen.value = false;
+  pickerQuery.value = '';
+}
+
+function resetImplexCandidate() {
+  emit('update:implexPersonId', null);
+  pickerOpen.value = false;
+  pickerQuery.value = '';
+}
+
+function closePickerDelayed() {
+  setTimeout(() => {
+    pickerOpen.value = false;
+  }, 160);
+}
+
+function formatBigIntStr(raw: string): string {
+  try {
+    return BigInt(raw).toLocaleString();
+  } catch {
+    return raw;
+  }
+}
+
+function formatPct(val: number): string {
+  if (val > 0 && val < 0.01) return '< 0.01%';
+  if (val > 0 && val < 0.1) return `${val.toFixed(2)}%`;
+  return `${val.toFixed(1)}%`;
+}
 
 function formatPerson(p: Person): string {
   return [p.given_name, p.surname].filter(Boolean).join(' ').trim() || p.id;
@@ -73,6 +207,16 @@ function formatPerson(p: Person): string {
         <strong class="mini-kpi-val">{{ qualityStructure.latest.year }}</strong>
         <span class="mini-kpi-sub">{{ formatPerson(qualityStructure.latest.person) }}</span>
       </div>
+      <div
+        class="mini-kpi clickable"
+        @click="emit('drilldown', { title: t('stats_brick_walls_title'), personIds: [...qualityStructure.brickWalls.bothMissingTotalIds, ...qualityStructure.brickWalls.oneMissingTotalIds] })"
+      >
+        <span class="mini-kpi-label">{{ t('stats_brick_walls_kpi') }}</span>
+        <strong class="mini-kpi-val">{{ qualityStructure.brickWalls.bothMissingTotalIds.length }}</strong>
+        <span class="mini-kpi-sub">
+          + {{ qualityStructure.brickWalls.oneMissingTotalIds.length }} {{ t('stats_brick_walls_partial_short') }}
+        </span>
+      </div>
     </div>
 
     <!-- Vollständigkeit der Lebensdaten -->
@@ -89,6 +233,74 @@ function formatPerson(p: Person): string {
         :max-value="100"
         :empty-text="t('stats_no_data')"
         @select="b => emit('drilldown', { title: `${t('stats_missing_field')}: ${b.label}`, personIds: b.personIds })"
+      />
+    </section>
+
+    <!-- Datumspräzision -->
+    <section class="stat-card">
+      <div class="card-head">
+        <h3>{{ t('stats_date_precision') }}</h3>
+        <div class="seg-toggle">
+          <button
+            :class="{ active: datePrecisionField === 'birth' }"
+            @click="emit('update:datePrecisionField', 'birth')"
+          >
+            {{ t('stats_birth_short') }}
+          </button>
+          <button
+            :class="{ active: datePrecisionField === 'death' }"
+            @click="emit('update:datePrecisionField', 'death')"
+          >
+            {{ t('stats_death_short') }}
+          </button>
+        </div>
+      </div>
+      <D3BarChart
+        :data="qualityStructure.total > 0 ? localizedDatePrecision : []"
+        orientation="horizontal"
+        color="#0284c7"
+        value-suffix="%"
+        :max-value="100"
+        :empty-text="t('stats_no_data')"
+        @select="b => emit('drilldown', { title: `${t('stats_date_precision')}: ${b.label}`, personIds: b.personIds })"
+      />
+    </section>
+
+    <!-- Quellen- & Ereignisabdeckung -->
+    <section class="stat-card">
+      <div class="card-head">
+        <h3>{{ t('stats_source_coverage') }}</h3>
+        <span class="sample-badge">{{ t('stats_click_present_hint') }}</span>
+      </div>
+      <D3BarChart
+        :data="qualityStructure.total > 0 ? localizedSourceCoverage : []"
+        orientation="horizontal"
+        color="#6366f1"
+        value-suffix="%"
+        :max-value="100"
+        :empty-text="t('stats_no_data')"
+        @select="b => emit('drilldown', { title: `${t('stats_source_coverage')}: ${b.label}`, personIds: b.personIds })"
+      />
+    </section>
+
+    <!-- Tote Punkte / Spitzenahnen (Brick Walls) -->
+    <section class="stat-card">
+      <div class="card-head">
+        <h3>{{ t('stats_brick_walls_title') }}</h3>
+        <span class="sample-badge">
+          {{
+            qualityStructure.brickWalls.mode === 'generations' && qualityStructure.brickWalls.probandName
+              ? qualityStructure.brickWalls.probandName
+              : t('stats_filter_all_tree')
+          }}
+        </span>
+      </div>
+      <D3GroupedBarChart
+        :data="qualityStructure.brickWalls.series"
+        :colors="{ both: '#ef4444', one: '#f59e0b' }"
+        :series-labels="{ both: t('stats_brick_both_missing'), one: t('stats_brick_one_missing') }"
+        :empty-text="t('stats_no_data')"
+        @select="p => emit('drilldown', { title: `${t('stats_brick_walls_title')}: ${p.label}`, personIds: p.personIds })"
       />
     </section>
 
@@ -118,45 +330,152 @@ function formatPerson(p: Person): string {
       />
     </section>
 
-    <!-- Ahnenverlust (Implex) -->
-    <section class="stat-card">
+    <!-- Ahnenverlust (Implex) über alle Generationen -->
+    <section class="stat-card full-span">
       <div class="card-head">
-        <h3>{{ t('stats_implex_title') }}</h3>
-        <span v-if="qualityStructure.implexProbandName" class="sample-badge">
-          {{ qualityStructure.implexProbandName }}
-        </span>
+        <div class="head-left">
+          <h3>{{ t('stats_implex_title') }}</h3>
+          <span v-if="qualityStructure.implexProbandName" class="sample-badge">
+            {{ qualityStructure.implexProbandName }}
+            <template v-if="qualityStructure.implexRows.length > 0">
+              · {{ qualityStructure.implexRows.length }} {{ t('stats_generations_unit') }}
+            </template>
+          </span>
+        </div>
+
+        <!-- Such-/Auswahlbox für Ausgangsperson -->
+        <div class="implex-picker">
+          <div class="picker-input-wrap">
+            <input
+              v-model="pickerQuery"
+              type="text"
+              class="picker-input"
+              :placeholder="qualityStructure.implexProbandName || t('stats_implex_select_person')"
+              @focus="pickerOpen = true"
+              @blur="closePickerDelayed"
+            />
+            <button
+              v-if="implexPersonId && implexPersonId !== qualityStructure.implexDefaultProbandId"
+              class="picker-reset-btn"
+              :title="t('stats_implex_reset_proband')"
+              @click="resetImplexCandidate"
+            >
+              ↺
+            </button>
+          </div>
+          <ul v-if="pickerOpen && filteredCandidates.length > 0" class="picker-dropdown">
+            <li
+              v-for="cand in filteredCandidates"
+              :key="cand.id"
+              :class="{ active: cand.id === qualityStructure.implexRootId }"
+              @mousedown.prevent="selectImplexCandidate(cand.id)"
+            >
+              <span class="cand-name">{{ cand.name }}</span>
+              <span class="cand-dates">{{ cand.birthDate || '?' }} – {{ cand.deathDate || '?' }}</span>
+            </li>
+          </ul>
+        </div>
       </div>
+
       <div v-if="qualityStructure.implexRows.length === 0" class="empty-inline">
         {{ t('stats_implex_empty') }}
       </div>
-      <table v-else class="compact-table">
-        <thead>
-          <tr>
-            <th>{{ t('col_gen') }}</th>
-            <th>{{ t('stats_implex_theoretical') }}</th>
-            <th>{{ t('stats_implex_occupied') }}</th>
-            <th>{{ t('stats_implex_unique') }}</th>
-            <th>{{ t('stats_implex_loss') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="row in qualityStructure.implexRows"
-            :key="row.generation"
-            :class="{ 'clickable-row': row.duplicatePersonIds.length > 0 }"
-            @click="row.duplicatePersonIds.length > 0 && emit('drilldown', { title: `${t('stats_implex_title')} (Gen. ${row.generation})`, personIds: row.duplicatePersonIds })"
-          >
-            <td>{{ row.generation }}</td>
-            <td>{{ row.theoretical }}</td>
-            <td>{{ row.occupiedSlots }}</td>
-            <td>{{ row.uniqueCount }}</td>
-            <td>
-              <strong>{{ row.lossPercent.toFixed(1) }}%</strong>
-              <span v-if="row.duplicateCount > 0" class="dup-badge">({{ row.duplicateCount }})</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <template v-else>
+        <!-- Verlaufsdiagramm über alle Generationen -->
+        <D3LineChart
+          :series="localizedImplexSeries"
+          :palette="['#dc2626', '#059669']"
+          value-suffix="%"
+          :max-value="100"
+          :height="210"
+          :empty-text="t('stats_no_data')"
+          @select="p => emit('drilldown', { title: `${t('stats_implex_title')}: ${p.label}`, personIds: p.personIds })"
+        />
+
+        <!-- Generationen-Tabelle -->
+        <div class="implex-table-wrap">
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>{{ t('col_gen') }}</th>
+                <th>{{ t('stats_implex_theoretical') }}</th>
+                <th>{{ t('stats_implex_occupied') }}</th>
+                <th>{{ t('stats_implex_completeness') }}</th>
+                <th>{{ t('stats_implex_unique') }}</th>
+                <th>{{ t('stats_implex_loss') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in visibleImplexRows"
+                :key="row.generation"
+                :class="{ 'clickable-row': row.uniquePersonIds.length > 0 }"
+                @click="
+                  row.uniquePersonIds.length > 0 &&
+                    emit('drilldown', {
+                      title: `${t('stats_implex_title')} (Gen. ${row.generation})`,
+                      personIds: row.duplicatePersonIds.length > 0 ? row.duplicatePersonIds : row.uniquePersonIds,
+                    })
+                "
+              >
+                <td><strong>{{ row.generation }}</strong></td>
+                <td class="num-cell">{{ formatBigIntStr(row.theoreticalExact) }}</td>
+                <td class="num-cell">{{ row.occupiedSlots.toLocaleString() }}</td>
+                <td class="num-cell">{{ formatPct(row.completenessPercent) }}</td>
+                <td class="num-cell">{{ row.uniqueCount.toLocaleString() }}</td>
+                <td>
+                  <strong>{{ row.lossPercent.toFixed(1) }}%</strong>
+                  <span v-if="row.duplicateCount > 0" class="dup-badge">(+{{ row.duplicateCount }})</span>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr
+                class="summary-row"
+                :class="{ 'clickable-row': qualityStructure.implexSummary.globalDuplicatePersonIds.length > 0 }"
+                @click="
+                  qualityStructure.implexSummary.globalDuplicatePersonIds.length > 0 &&
+                    emit('drilldown', {
+                      title: `${t('stats_implex_title')} — ${t('stats_implex_total')}`,
+                      personIds: qualityStructure.implexSummary.globalDuplicatePersonIds,
+                    })
+                "
+              >
+                <td>{{ t('stats_implex_total') }} (1–{{ qualityStructure.implexSummary.maxGeneration }})</td>
+                <td class="num-cell">{{ formatBigIntStr(qualityStructure.implexSummary.totalTheoreticalExact) }}</td>
+                <td class="num-cell">{{ qualityStructure.implexSummary.totalOccupiedSlots.toLocaleString() }}</td>
+                <td class="num-cell">{{ formatPct(qualityStructure.implexSummary.totalCompletenessPercent) }}</td>
+                <td class="num-cell">
+                  {{ qualityStructure.implexSummary.globalUniqueCount.toLocaleString() }}
+                  <span
+                    v-if="qualityStructure.implexSummary.crossGenDuplicates > 0"
+                    class="cross-gen-hint"
+                    :title="t('stats_implex_cross_gen_tooltip')"
+                  >
+                    ({{ qualityStructure.implexSummary.crossGenDuplicates }} {{ t('stats_implex_cross_gen_short') }})
+                  </span>
+                </td>
+                <td>
+                  <strong>{{ qualityStructure.implexSummary.totalLossPercent.toFixed(1) }}%</strong>
+                  <span v-if="qualityStructure.implexSummary.totalDuplicateSlots > 0" class="dup-badge">
+                    (+{{ qualityStructure.implexSummary.totalDuplicateSlots }})
+                  </span>
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div v-if="qualityStructure.implexRows.length > 10" class="implex-expand-bar">
+          <button class="expand-btn" @click="showAllImplex = !showAllImplex">
+            {{
+              showAllImplex
+                ? t('stats_implex_collapse')
+                : t('stats_implex_show_all', { count: qualityStructure.implexRows.length })
+            }}
+          </button>
+        </div>
+      </template>
     </section>
   </div>
 </template>
@@ -231,6 +550,13 @@ function formatPerson(p: Person): string {
   flex-wrap: wrap;
 }
 
+.head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
 .card-head h3 {
   margin: 0;
   font-size: 0.92rem;
@@ -245,6 +571,112 @@ function formatPerson(p: Person): string {
   background: #f1f5f9;
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
+}
+
+.seg-toggle {
+  display: inline-flex;
+  background: #f1f5f9;
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.seg-toggle button {
+  border: none;
+  background: transparent;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #64748b;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.seg-toggle button.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.implex-picker {
+  position: relative;
+  min-width: 220px;
+}
+
+.picker-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.picker-input {
+  width: 220px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.28rem 0.5rem;
+  font-size: 0.78rem;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.picker-reset-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 6px;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.picker-reset-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.picker-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 290px;
+  max-height: 240px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem;
+  z-index: 30;
+}
+
+.picker-dropdown li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.picker-dropdown li:hover,
+.picker-dropdown li.active {
+  background: #eff6ff;
+}
+
+.cand-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.cand-dates {
+  font-size: 0.7rem;
+  color: #64748b;
+}
+
+.implex-table-wrap {
+  overflow-x: auto;
 }
 
 .compact-table {
@@ -266,6 +698,10 @@ function formatPerson(p: Person): string {
   font-size: 0.75rem;
 }
 
+.num-cell {
+  font-variant-numeric: tabular-nums;
+}
+
 .clickable-row {
   cursor: pointer;
 }
@@ -274,10 +710,47 @@ function formatPerson(p: Person): string {
   background: #f8fafc;
 }
 
+.summary-row td {
+  border-top: 2px solid #cbd5e1;
+  border-bottom: none;
+  background: #f8fafc;
+  font-weight: 600;
+}
+
+.cross-gen-hint {
+  font-size: 0.72rem;
+  color: #64748b;
+  font-weight: 500;
+  margin-left: 0.2rem;
+}
+
 .dup-badge {
   color: #dc2626;
   font-size: 0.75rem;
   margin-left: 0.25rem;
+}
+
+.implex-expand-bar {
+  display: flex;
+  justify-content: center;
+  padding-top: 0.25rem;
+}
+
+.expand-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 7px;
+  padding: 0.36rem 0.9rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.expand-btn:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
 }
 
 .empty-inline {

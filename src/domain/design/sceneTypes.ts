@@ -111,6 +111,8 @@ export interface PlacementSettings {
   bridgeStyle?: 'arc' | 'gap';
   edgeObstaclePaddingPx?: number;
   edgeLineSpacingPx?: number;
+  solvedOriginX?: number | null;
+  solvedTopY?: number | null;
 }
 
 export const DEFAULT_PLACEMENT_SETTINGS: PlacementSettings = {

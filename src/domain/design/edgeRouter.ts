@@ -881,7 +881,10 @@ export function routeSceneEdges(
     const customWps = (waypoint?.customWaypoints || []).map(p => [p[0], p[1]] as [number, number]);
     const useLevel2Global =
       conn.ownerDoc.id === masterDoc.id &&
-      (isTransformedSubtreeTarget || needGlobalMasterRouting || customWps.length > 0);
+      (isTransformedSubtreeTarget ||
+        needGlobalMasterRouting ||
+        customWps.length > 0 ||
+        Math.abs(childLevel - parentLevel) > 1);
 
     const pending: PendingEdge = {
       edgeKey,
@@ -950,19 +953,43 @@ export function routeSceneEdges(
       const offsetDelta = pe.waypoint?.laneOffsetDelta || 0;
 
       if (signedSpan >= 24) {
-        const usableSpan = Math.max(16, signedSpan - safeMargin * 2);
-        const step = Math.min(
-          Math.max(configuredLineSpacing, usableSpan / (maxRank + 2)),
-          usableSpan / Math.max(1, maxRank + 1)
-        );
-        const totalTracksSpan = maxRank * step;
-        const baseStart = startY + d * Math.max(safeMargin, (signedSpan - totalTracksSpan) * 0.5);
-        const baseLaneY = baseStart + d * (rank * step);
-        const clampedOffset = Math.max(
-          -usableSpan * 0.45,
-          Math.min(usableSpan * 0.45, offsetDelta)
-        );
-        pe.laneY = Math.round(baseLaneY + clampedOffset);
+        const isMultiHop = Math.abs(pe.childCards[0].level - pe.parentCard.level) > 1;
+        const adjLevel =
+          pe.childCards[0].level > pe.parentCard.level
+            ? pe.childCards[0].level - 1
+            : pe.childCards[0].level + 1;
+        const adjBand = isMultiHop ? levelByNum.get(adjLevel) : undefined;
+
+        if (isMultiHop && adjBand) {
+          // Zielnaher Horizontalkanal unmittelbar vor der Zielebene: Linie steigt kerzengerade durch Dummy-Gassen auf
+          const adjFaceY = d === -1 ? adjBand.topY : adjBand.bottomY;
+          const targetSpan = (pe.busY - adjFaceY) * d;
+          if (targetSpan >= 20) {
+            const uSpan = Math.max(12, targetSpan - safeMargin * 2);
+            const tStep = Math.min(configuredLineSpacing, uSpan / Math.max(1, maxRank + 1));
+            const baseStart = adjFaceY + d * Math.max(safeMargin, uSpan * 0.5);
+            const baseLaneY = baseStart + d * (rank * tStep);
+            const maxLocalOff = Math.max(8, (signedSpan - safeMargin * 2) * 0.45);
+            const clampedOff = Math.max(-maxLocalOff, Math.min(maxLocalOff, offsetDelta));
+            pe.laneY = Math.round(baseLaneY + clampedOff);
+          } else {
+            pe.laneY = Math.round(pe.busY - d * Math.max(12, configuredLineSpacing) + offsetDelta);
+          }
+        } else {
+          const usableSpan = Math.max(16, signedSpan - safeMargin * 2);
+          const step = Math.min(
+            Math.max(configuredLineSpacing, usableSpan / (maxRank + 2)),
+            usableSpan / Math.max(1, maxRank + 1)
+          );
+          const totalTracksSpan = maxRank * step;
+          const baseStart = startY + d * Math.max(safeMargin, (signedSpan - totalTracksSpan) * 0.5);
+          const baseLaneY = baseStart + d * (rank * step);
+          const clampedOffset = Math.max(
+            -usableSpan * 0.45,
+            Math.min(usableSpan * 0.45, offsetDelta)
+          );
+          pe.laneY = Math.round(baseLaneY + clampedOffset);
+        }
       } else {
         pe.laneY = Math.round((pe.parentExitY + pe.busY) / 2 + offsetDelta);
       }

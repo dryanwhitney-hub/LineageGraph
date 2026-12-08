@@ -1726,16 +1726,22 @@ fn assign_vcg_tracks(items: &[ConstrainedTrackItem], interval_pad: f64) -> (Vec<
 }
 
 /// Berechnet vorab brückenminimierende Kanal-Zielhöhen (VCG) für Kanten im selben horizontalen Korridor.
+/// Bei mehrstufigen teleskopierten Kanten, deren Korridor-Mitte auf einer Zwischenebene liegt, wird
+/// automatisch der hindernisfreie zielnahe Horizontalkanal gewählt.
 fn compute_vcg_preferred_lanes(
     edges: &[GlobalEdgeInputDto],
     sorted_ports: &[AssignedLegPorts],
     bus_entries: &[[f64; 2]],
     corridors: &[CorridorBounds],
+    obstacles: &[ObstacleInfo],
+    obstacle_grid: &SpatialGrid,
     line_spacing: f64,
     port_clearance: f64,
 ) -> Vec<Option<f64>> {
     let spacing = line_spacing.clamp(4.0, 24.0);
     let mut preferred: Vec<Option<f64>> = vec![None; edges.len()];
+    let mut tmp_obs = Vec::new();
+    let mut seen_obs = HashSet::new();
 
     struct ChanEdge {
         edge_idx: usize,
@@ -1768,13 +1774,47 @@ fn compute_vcg_preferred_lanes(
         if y_max - y_min < 8.0 || (p[0] - b[0]).abs() < 1.0 {
             continue;
         }
+        let mut mid_y = (y_min + y_max) * 0.5;
+        // Bei mehrstufigen Kanten (großer vertikaler Korridor): prüfen ob mid_y Kacheln auf Zwischenebenen kreuzt;
+        // falls ja, in den zielnahen Kanal nahe `bus_entry` legen!
+        if y_max - y_min > 140.0 && !obstacles.is_empty() {
+            let mut ig: HashSet<String> = edges[i].ignore_obstacle_ids.iter().cloned().collect();
+            ig.insert(edges[i].parent_id.clone());
+            for tid in &edges[i].target_ids {
+                ig.insert(tid.clone());
+            }
+            let x_lo = p[0].min(b[0]);
+            let x_hi = p[0].max(b[0]);
+            obstacle_grid.query_aabb(
+                segment_aabb([x_lo, mid_y], [x_hi, mid_y], 16.0),
+                &mut tmp_obs,
+                &mut seen_obs,
+            );
+            let mid_blocked = segment_hits_any_obstacle_info(
+                [x_lo, mid_y],
+                [x_hi, mid_y],
+                obstacles,
+                &tmp_obs,
+                &ig,
+            );
+            if mid_blocked {
+                let target_near = if (b[1] - y_min).abs() < (y_max - b[1]).abs() {
+                    (y_min + port_clearance.min(18.0)).clamp(y_min + 2.0, y_max - 2.0)
+                } else {
+                    (y_max - port_clearance.min(18.0)).clamp(y_min + 2.0, y_max - 2.0)
+                };
+                y_min = (target_near - 18.0).max(y_min);
+                y_max = (target_near + 18.0).min(y_max);
+                mid_y = target_near;
+            }
+        }
         cands.push(ChanEdge {
             edge_idx: i,
             p_stub: p,
             bus: b,
             y_min,
             y_max,
-            mid_y: (y_min + y_max) * 0.5,
+            mid_y,
         });
     }
 
@@ -2855,6 +2895,8 @@ pub fn route_global_edges(request: &GlobalRoutingRequest) -> GlobalRoutingResult
         &sorted_ports,
         &bus_entries,
         &corridors,
+        &obstacles,
+        &obstacle_grid,
         line_spacing,
         port_clearance,
     );

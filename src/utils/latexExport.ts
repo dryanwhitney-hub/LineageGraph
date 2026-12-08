@@ -7,7 +7,6 @@ import {
 import {
   createDefaultPlacementSettings,
   type DesignDocumentModel,
-  type DesignTreeBundle,
   type LineagePolicy,
 } from '../domain/design/sceneTypes';
 import { getLocaleDefinition, type SupportedLocale } from '../locales/registry';
@@ -16,36 +15,52 @@ import {
   cleanupRenderedMaskOutput,
   escapeHtmlText,
   escapeLatexText,
+  escapeMakeIndexArg,
   evaluateMaskAst,
   parseMaskAst,
   type AstNode,
 } from './latexAst';
 
-export type LatexSourceMode = 'design_document' | 'root_ancestor' | 'custom_person';
-export type LatexExportMode = LatexSourceMode;
-export type LatexExportDirection = 'descendants' | 'ancestors';
-export type AncestorSortPattern =
-  | 'kekule_patrilineal'
-  | 'matrilineal_recursive'
-  | 'generation_kekule';
-export type UnknownParentPreset = 'classic' | 'archival' | 'short' | 'custom';
+export type LatexEditorMode = 'standard' | 'expert';
+export type LatexCodeStyle = 'brackets' | 'dot' | 'none';
+export type LatexNameStyle = 'surname_first' | 'given_first' | 'surname_smallcaps';
+export type LatexStarterEngine = 'pdflatex' | 'lualatex';
+
+export interface LatexStandardStyleOptions {
+  codeStyle: LatexCodeStyle;
+  nameStyle: LatexNameStyle;
+  showParentHint: boolean;
+  showLifeDates: boolean;
+  showBaptism: boolean;
+  showBurial: boolean;
+  showOccupation: boolean;
+  showResidence: boolean;
+  showReligion: boolean;
+  showChildrenCount: boolean;
+  showNotes: boolean;
+  showXref: boolean;
+  showImplex: boolean;
+  showBranchContinuation: boolean;
+  showSpouseLifeDates: boolean;
+  showSpouseOccupation: boolean;
+  showMarriageDetails: boolean;
+  showDivorceDetails: boolean;
+  showSpouseCrossRef: boolean;
+}
 
 export interface LatexTemplateConfig {
   id: string;
   name: string;
   description?: string;
+  editorMode: LatexEditorMode;
+  standardOptions: LatexStandardStyleOptions;
   codeMask: string;
   nameMask: string;
   entryMask: string;
   spouseMask: string;
-  documentClass: 'scrartcl' | 'scrbook' | 'article';
-  paperSize: 'a4paper' | 'a5paper' | 'letterpaper';
-  fontSize: '10pt' | '11pt' | '12pt';
-  marginMm: number;
   entrySpacingEm: number;
   indentStepEm: number;
   showGenerationBadge: boolean;
-  includeHeaderInfo: boolean;
   enableIndexGeneration: boolean;
   enableBranchOverviewTable: boolean;
 }
@@ -65,32 +80,36 @@ export interface LatexRootAncestorInput {
 }
 
 export interface LatexExportOptions {
-  sourceMode: LatexSourceMode;
   rootPersonId: string;
   startCode: string;
   lineagePolicy: LineagePolicy;
-  designBundle?: DesignTreeBundle | null;
   rootAncestors?: LatexRootAncestorInput[];
-  direction: LatexExportDirection;
+  designSubtreeAnchorIds?: string[];
   maxGenerations: number;
-  ancestorSortPattern: AncestorSortPattern;
-  unknownParentPreset: UnknownParentPreset;
-  customUnknownFatherText: string;
-  customUnknownMotherText: string;
-  enableBranchSplit: boolean;
-  branchSplitGeneration: number;
-  selectedBranchIds: string[]; // Person IDs of chosen branch anchors (across any generation)
-  baseFileName: string;
-  treeSubdir?: string;
-  textsSubdir?: string;
-  customDocumentTitle: string;
-  customDocumentSubtitle: string;
+  includeAncestorsBlock: boolean;
+  selectedBranchIds: string[];
+  useManualBranchSelection?: boolean;
+  branchSplitGeneration?: number;
+  existingIntroFiles?: string[];
   template: LatexTemplateConfig;
   locale: SupportedLocale;
 }
 
+export interface LatexStarterProjectOptions {
+  engine: LatexStarterEngine;
+  documentClass: 'scrbook' | 'scrartcl' | 'article';
+  paperSize: 'a4paper' | 'a5paper' | 'letterpaper';
+  fontSize: '10pt' | '11pt' | '12pt';
+  marginMm: number;
+  title: string;
+  subtitle: string;
+  locale: SupportedLocale;
+  enableIndexGeneration: boolean;
+}
+
 export interface DetectedBranchInfo {
   personId: string;
+  safePersonId: string;
   code: string;
   safeFileCode: string;
   name: string;
@@ -99,10 +118,16 @@ export interface DetectedBranchInfo {
   birthDate: string;
   deathDate: string;
   generation: number;
-  descendantCount: number;
-  fileName: string;
+  treeDepth: number;
+  parentCandidateId: string | null;
+  totalDescendantCount: number;
+  directEntryCount: number;
+  headingLevel: number; // 2 = direkt unter Hauptkapitel (Ebene 1), 3 = Unterstamm, ...
+  parentBranchId: string | null;
+  fileName: string; // export/stammbaum/stamm_<code_slug>.tex
+  introRelPath: string; // texte/intros/intro_<personId>_<slug>.tex
+  introExists: boolean;
   isDesignSubtree: boolean;
-  isAutoDeferred?: boolean;
 }
 
 export interface GenerationSummary {
@@ -111,16 +136,19 @@ export interface GenerationSummary {
   branchesWithChildrenCount: number;
 }
 
-export type LatexFileRole = 'master' | 'format' | 'structure' | 'data' | 'intro';
+export type LatexFileRole = 'format' | 'structure' | 'data';
 
 export interface GeneratedLatexFile {
-  fileName: string;
+  fileName: string; // immer unter export/...
   label: string;
   role: LatexFileRole;
-  isMasterFile: boolean;
   isMainFile: boolean;
+  headingLevel?: number;
   branchCode?: string;
+  branchPersonId?: string;
   branchPersonName?: string;
+  introRelPath?: string;
+  introExists?: boolean;
   entryCount: number;
   maxGeneration: number;
   texContent: string;
@@ -128,16 +156,16 @@ export interface GeneratedLatexFile {
 }
 
 export interface LatexExportResult {
-  baseFileName: string;
-  treeSubdir: string;
-  textsSubdir: string;
-  masterFileName: string;
-  structureFileName: string;
+  rootPersonId: string;
+  rootFullName: string;
+  rootCode: string;
+  rootIntroRelPath: string;
+  rootIntroExists: boolean;
+  hasKnownAncestors: boolean;
+  ancestorsEntryCount: number;
   files: GeneratedLatexFile[];
   totalEntries: number;
   maxGenerationReached: number;
-  unknownBranchesStopped: number;
-  bridgeRefsCount: number;
   detectedGenerations: GenerationSummary[];
   allAvailableBranches: DetectedBranchInfo[];
   activeSplitBranches: DetectedBranchInfo[];
@@ -254,8 +282,8 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
   {
     token: '{stamm_verweis}',
     labelKey: 'var_stamm_verweis',
-    labelDe: 'Stamm- / Brücken-Querverweis',
-    labelEn: 'Branch / Bridge Cross-Reference',
+    labelDe: 'Stamm-Fortführungsverweis',
+    labelEn: 'Branch Continuation Cross-Reference',
     example: '→ Stamm [12], S. 24',
     category: 'identity',
   },
@@ -348,6 +376,38 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     category: 'family',
   },
   {
+    token: '{eltern_hinweis}',
+    labelKey: 'var_eltern_hinweis',
+    labelDe: 'Eltern-Hinweis (bei Mehrfachehe / unverheirateten Eltern)',
+    labelEn: 'Parent Hint (multi-marriage / unmarried parents)',
+    example: 'Sohn von Johann Henrich Froning und Anna Maria Meyer',
+    category: 'family',
+  },
+  {
+    token: '{eltern_namen}',
+    labelKey: 'var_eltern_namen',
+    labelDe: 'Namen beider Eltern (Vater und Mutter)',
+    labelEn: 'Names of both parents (father and mother)',
+    example: 'Johann Henrich Froning und Anna Maria Meyer',
+    category: 'family',
+  },
+  {
+    token: '{vater_name}',
+    labelKey: 'var_vater_name',
+    labelDe: 'Name des Vaters',
+    labelEn: 'Father’s Name',
+    example: 'Johann Henrich Froning',
+    category: 'family',
+  },
+  {
+    token: '{mutter_name}',
+    labelKey: 'var_mutter_name',
+    labelDe: 'Name der Mutter',
+    labelEn: 'Mother’s Name',
+    example: 'Anna Maria Meyer',
+    category: 'family',
+  },
+  {
     token: '{beruf}',
     shorthandExample: '{, ?beruf}',
     labelKey: 'var_beruf',
@@ -384,153 +444,297 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
   },
 ];
 
+export const DEFAULT_STANDARD_STYLE_OPTIONS: LatexStandardStyleOptions = {
+  codeStyle: 'brackets',
+  nameStyle: 'surname_first',
+  showParentHint: true,
+  showLifeDates: true,
+  showBaptism: false,
+  showBurial: false,
+  showOccupation: true,
+  showResidence: true,
+  showReligion: true,
+  showChildrenCount: false,
+  showNotes: true,
+  showXref: false,
+  showImplex: true,
+  showBranchContinuation: true,
+  showSpouseLifeDates: true,
+  showSpouseOccupation: true,
+  showMarriageDetails: true,
+  showDivorceDetails: true,
+  showSpouseCrossRef: true,
+};
+
+/**
+ * Kompiliert die Feld-Toggles des Standard-Modus deterministisch in die 4 AST-Masken.
+ */
+export function compileStandardOptionsToMasks(
+  opts: LatexStandardStyleOptions,
+  showGenerationBadge: boolean
+): {
+  codeMask: string;
+  nameMask: string;
+  entryMask: string;
+  spouseMask: string;
+} {
+  let codeMask = '';
+  if (opts.codeStyle === 'brackets') {
+    codeMask = '{if ordnungs_id}[{ordnungs_id}]{endif}';
+  } else if (opts.codeStyle === 'dot') {
+    codeMask = '{if ordnungs_id}{ordnungs_id}.{endif}';
+  }
+  if (opts.showXref) {
+    codeMask += '{if xref} \\texttt{\\tiny {xref}}{endif}';
+  }
+  codeMask = codeMask.trim();
+
+  let nameMask = '{nachname}{, ?vorname}';
+  if (opts.nameStyle === 'given_first') {
+    nameMask = '{vollname}';
+  } else if (opts.nameStyle === 'surname_smallcaps') {
+    nameMask = '\\textmd{\\textsc{{nachname}}}{, ?vorname}';
+  }
+
+  const entryParts: string[] = [];
+  if (showGenerationBadge) {
+    entryParts.push('{if generation_badge}\\textsf{\\footnotesize {generation_badge}} {endif}');
+  }
+  if (opts.showParentHint) {
+    if (opts.showLifeDates) {
+      entryParts.push('{if eltern_hinweis}({eltern_hinweis}){if lebensdaten}, {endif}{endif}');
+    } else {
+      entryParts.push('{if eltern_hinweis}({eltern_hinweis}){endif}');
+    }
+  }
+  if (opts.showLifeDates) {
+    entryParts.push('{?lebensdaten}');
+  }
+  if (opts.showBaptism) {
+    entryParts.push('{, ?taufe}');
+  }
+  if (opts.showBurial) {
+    entryParts.push('{, ?beerdigung}');
+  }
+  if (opts.showOccupation) {
+    entryParts.push('{, ?beruf}');
+  }
+  if (opts.showResidence) {
+    entryParts.push('{ (wh. ?wohnort)}');
+  }
+  if (opts.showReligion) {
+    entryParts.push('{ [?religion]}');
+  }
+  if (opts.showChildrenCount) {
+    entryParts.push('{if kinder_anzahl > 0} ({kinder_anzahl} Kinder){endif}');
+  }
+  if (opts.showImplex) {
+    entryParts.push('{if implex} \\emph{\\footnotesize{implex}}{endif}');
+  }
+  if (opts.showBranchContinuation) {
+    entryParts.push('{if stamm_verweis}\\newline\\emph{\\footnotesize{stamm_verweis}}{endif}');
+  }
+  if (opts.showNotes) {
+    entryParts.push('{if notizen}\\newline\\footnotesize{Anm.: {notizen}}{endif}');
+  }
+
+  const spouseParts: string[] = ['\\textbf{{partner_name}}'];
+  if (opts.showSpouseLifeDates) {
+    spouseParts.push('{ ?partner_lebensdaten}');
+  }
+  if (opts.showSpouseOccupation) {
+    spouseParts.push('{, ?partner_beruf}');
+  }
+  if (opts.showMarriageDetails) {
+    spouseParts.push('{, ?hochzeit}');
+  }
+  if (opts.showDivorceDetails) {
+    spouseParts.push('{, ?scheidung}');
+  }
+  if (opts.showSpouseCrossRef) {
+    spouseParts.push('{ ?partner_verweis}');
+  }
+
+  return {
+    codeMask,
+    nameMask,
+    entryMask: entryParts.join(''),
+    spouseMask: spouseParts.join(''),
+  };
+}
+
+function makeBuiltinTemplate(
+  base: Omit<LatexTemplateConfig, 'editorMode' | 'codeMask' | 'nameMask' | 'entryMask' | 'spouseMask'> & {
+    overrides?: Partial<Pick<LatexTemplateConfig, 'codeMask' | 'nameMask' | 'entryMask' | 'spouseMask'>>;
+  }
+): LatexTemplateConfig {
+  const compiled = compileStandardOptionsToMasks(base.standardOptions, base.showGenerationBadge);
+  return {
+    id: base.id,
+    name: base.name,
+    description: base.description,
+    editorMode: 'standard',
+    standardOptions: base.standardOptions,
+    codeMask: base.overrides?.codeMask ?? compiled.codeMask,
+    nameMask: base.overrides?.nameMask ?? compiled.nameMask,
+    entryMask: base.overrides?.entryMask ?? compiled.entryMask,
+    spouseMask: base.overrides?.spouseMask ?? compiled.spouseMask,
+    entrySpacingEm: base.entrySpacingEm,
+    indentStepEm: base.indentStepEm,
+    showGenerationBadge: base.showGenerationBadge,
+    enableIndexGeneration: base.enableIndexGeneration,
+    enableBranchOverviewTable: base.enableBranchOverviewTable,
+  };
+}
+
 export const DEFAULT_LATEX_TEMPLATES: LatexTemplateConfig[] = [
-  {
+  makeBuiltinTemplate({
     id: 'builtin_book_classic',
     name: 'Klassischer Buchdruck (Kompakt)',
     description: 'Sauberes 3-Slot-Satzbild für Familienchroniken mit Register und Stamm-Übersicht.',
-    codeMask: '{if ordnungs_id}[{ordnungs_id}]{endif}',
-    nameMask: '{nachname}{, ?vorname}',
-    entryMask:
-      '{if generation_badge}\\textsf{\\footnotesize {generation_badge}} {endif}{?lebensdaten}{, ?beruf}{ (wh. ?wohnort)}{ [?religion]}{if implex} \\emph{\\footnotesize{implex}}{endif}{if stamm_verweis}\\newline\\emph{\\footnotesize{stamm_verweis}}{endif}{if notizen}\\newline\\footnotesize{Anm.: {notizen}}{endif}',
-    spouseMask:
-      '\\textbf{{partner_name}}{ ?partner_lebensdaten}{, ?partner_beruf}{, ?hochzeit}{, ?scheidung}{ ?partner_verweis}',
-    documentClass: 'scrbook',
-    paperSize: 'a4paper',
-    fontSize: '11pt',
-    marginMm: 22,
+    standardOptions: { ...DEFAULT_STANDARD_STYLE_OPTIONS },
     entrySpacingEm: 0.45,
     indentStepEm: 1.15,
     showGenerationBadge: true,
-    includeHeaderInfo: true,
     enableIndexGeneration: true,
     enableBranchOverviewTable: true,
-  },
-  {
+  }),
+  makeBuiltinTemplate({
     id: 'builtin_chronicle_narrative',
-    name: 'Chronik & Familienbuch (Narrativ)',
-    description: 'Ausführliche Lebensläufe mit Taufe, Beerdigung und abgesetzten Anmerkungen.',
-    codeMask: '{if ordnungs_id}{ordnungs_id}.{endif}',
-    nameMask: '{vollname}',
-    entryMask:
-      '{if generation_badge}\\textit{({generation})} {endif}{if geburtsdatum}* {geburtsdatum}{ in ?geburtsort}{endif}{if taufe}, {taufe}{endif}{if sterbedatum}, † {sterbedatum}{ in ?sterbeort}{endif}{if beerdigung}, {beerdigung}{endif}{if beruf}. Beruf: {beruf}{endif}{if wohnort}, wohnhaft in {wohnort}{endif}{if religion} ({religion}){endif}.{if implex}\\newline\\emph{\\footnotesize{implex}}{endif}{if stamm_verweis}\\newline\\emph{\\footnotesize{stamm_verweis}}{endif}{if notizen}\\newline\\footnotesize\\textit{Anmerkung:} {notizen}{endif}',
-    spouseMask:
-      '\\textbf{{partner_name}}{ ?partner_lebensdaten}{, ?partner_beruf}{ — ?hochzeit}{, ?scheidung}{ ?partner_verweis}',
-    documentClass: 'scrbook',
-    paperSize: 'a4paper',
-    fontSize: '11pt',
-    marginMm: 25,
+    name: 'Chronik & Familienbuch (Ausführlich)',
+    description: 'Vollständige Lebensläufe inkl. Taufe, Beerdigung, Wohnort und abgesetzten Anmerkungen.',
+    standardOptions: {
+      ...DEFAULT_STANDARD_STYLE_OPTIONS,
+      codeStyle: 'dot',
+      nameStyle: 'given_first',
+      showBaptism: true,
+      showBurial: true,
+      showChildrenCount: true,
+    },
     entrySpacingEm: 0.55,
     indentStepEm: 1.25,
     showGenerationBadge: false,
-    includeHeaderInfo: true,
     enableIndexGeneration: true,
     enableBranchOverviewTable: true,
-  },
-  {
+  }),
+  makeBuiltinTemplate({
     id: 'builtin_register_tabular',
     name: 'Register-Stil (Nachname hervorgehoben)',
     description: 'Kapitälchen-Nachnamen und knappe Eckdaten für große Nachkommenverzeichnisse.',
-    codeMask: '{if ordnungs_id}[{ordnungs_id}]{endif}',
-    nameMask: '\\textsc{{nachname}}{, ?vorname}',
-    entryMask:
-      '{?lebensdaten}{, ?beruf}{if stamm_verweis} \\emph{\\footnotesize{stamm_verweis}}{endif}{if implex} \\emph{\\footnotesize{implex}}{endif}',
-    spouseMask: '{partner_name}{ ?partner_lebensdaten}{, ?hochzeit}{ ?partner_verweis}',
-    documentClass: 'scrartcl',
-    paperSize: 'a4paper',
-    fontSize: '10pt',
-    marginMm: 18,
+    standardOptions: {
+      ...DEFAULT_STANDARD_STYLE_OPTIONS,
+      nameStyle: 'surname_smallcaps',
+      showResidence: false,
+      showReligion: false,
+      showNotes: false,
+      showSpouseOccupation: false,
+      showDivorceDetails: false,
+    },
     entrySpacingEm: 0.35,
     indentStepEm: 1.0,
     showGenerationBadge: false,
-    includeHeaderInfo: true,
     enableIndexGeneration: true,
     enableBranchOverviewTable: true,
-  },
-  {
+  }),
+  makeBuiltinTemplate({
     id: 'builtin_research_dossier',
     name: 'Forschungsbericht (Alle Details & GEDCOM-ID)',
-    description: 'Enthält GEDCOM-XREF, vollständige Daten, Notizen und Konfession für Arbeitsmappen.',
-    codeMask: '{if ordnungs_id}[{ordnungs_id}]{endif}{if xref} \\texttt{\\tiny {xref}}{endif}',
-    nameMask: '{nachname}{, ?vorname}',
-    entryMask:
-      '{if generation_badge}[{generation}] {endif}{?lebensdaten}{, ?taufe}{, ?beerdigung}{, ?beruf}{ (wh. ?wohnort)}{ [?religion]}{if kinder_anzahl > 0} ({kinder_anzahl} Kinder){endif}{if implex}\\newline\\emph{\\footnotesize{implex}}{endif}{if stamm_verweis}\\newline\\emph{\\footnotesize{stamm_verweis}}{endif}{if notizen}\\newline\\footnotesize{notizen}{endif}',
-    spouseMask:
-      '\\textbf{{partner_name}}{ ?partner_lebensdaten}{, ?partner_beruf}{, ?hochzeit}{, ?scheidung}{ ?partner_verweis}',
-    documentClass: 'scrartcl',
-    paperSize: 'a4paper',
-    fontSize: '10pt',
-    marginMm: 18,
+    description: 'Enthält GEDCOM-XREF, vollständige Ereignisse, Kinderanzahl, Notizen und Konfession.',
+    standardOptions: {
+      ...DEFAULT_STANDARD_STYLE_OPTIONS,
+      showBaptism: true,
+      showBurial: true,
+      showChildrenCount: true,
+      showXref: true,
+    },
     entrySpacingEm: 0.45,
     indentStepEm: 1.1,
     showGenerationBadge: true,
-    includeHeaderInfo: true,
     enableIndexGeneration: true,
     enableBranchOverviewTable: true,
-  },
-  {
+  }),
+  makeBuiltinTemplate({
     id: 'builtin_minimal_tree',
     name: 'Minimalistisch (Strukturbaum)',
-    description: 'Reine Namen und Jahreszahlen für eine maximale Übersicht auf wenigen Seiten.',
-    codeMask: '{if ordnungs_id}{ordnungs_id}{endif}',
-    nameMask: '{vollname}',
-    entryMask:
-      '{if geburtsjahr || sterbejahr}({geburtsjahr}–{sterbejahr}){endif}{if stamm_verweis} \\emph{\\footnotesize{stamm_verweis}}{endif}',
-    spouseMask: '{partner_name}{ ?hochzeit}',
-    documentClass: 'scrartcl',
-    paperSize: 'a4paper',
-    fontSize: '10pt',
-    marginMm: 16,
+    description: 'Knappe Namen und Lebensdaten für maximale Übersicht auf wenigen Seiten.',
+    standardOptions: {
+      ...DEFAULT_STANDARD_STYLE_OPTIONS,
+      codeStyle: 'dot',
+      nameStyle: 'given_first',
+      showParentHint: false,
+      showOccupation: false,
+      showResidence: false,
+      showReligion: false,
+      showNotes: false,
+      showImplex: false,
+      showSpouseLifeDates: false,
+      showSpouseOccupation: false,
+      showDivorceDetails: false,
+      showSpouseCrossRef: false,
+    },
     entrySpacingEm: 0.25,
     indentStepEm: 0.95,
     showGenerationBadge: false,
-    includeHeaderInfo: false,
     enableIndexGeneration: false,
     enableBranchOverviewTable: false,
-  },
+  }),
 ];
 
 export function normalizeLatexTemplateConfig(
   raw: Partial<LatexTemplateConfig> & { id?: string; name?: string }
 ): LatexTemplateConfig {
   const fallback = DEFAULT_LATEX_TEMPLATES[0];
-  const entryMask = typeof raw.entryMask === 'string' ? raw.entryMask : fallback.entryMask;
+  const mergedStandard: LatexStandardStyleOptions = {
+    ...DEFAULT_STANDARD_STYLE_OPTIONS,
+    ...(raw.standardOptions || {}),
+  };
+
+  const hasExplicitEditorMode = raw.editorMode === 'standard' || raw.editorMode === 'expert';
+  const hasCustomLegacyMasks =
+    !hasExplicitEditorMode &&
+    (typeof raw.entryMask === 'string' || typeof raw.codeMask === 'string' || typeof raw.nameMask === 'string');
+
+  const editorMode: LatexEditorMode = hasExplicitEditorMode
+    ? raw.editorMode!
+    : hasCustomLegacyMasks
+      ? 'expert'
+      : 'standard';
+
+  const showGenerationBadge =
+    typeof raw.showGenerationBadge === 'boolean'
+      ? raw.showGenerationBadge
+      : fallback.showGenerationBadge;
+
+  const compiledFallback = compileStandardOptionsToMasks(mergedStandard, showGenerationBadge);
+  const entryMask = typeof raw.entryMask === 'string' ? raw.entryMask : compiledFallback.entryMask;
   const legacyHadNameInEntry =
-    entryMask.includes('{nachname}') || entryMask.includes('{vollname}');
+    typeof raw.nameMask !== 'string' &&
+    (entryMask.includes('{nachname}') || entryMask.includes('{vollname}'));
 
   return {
     id: raw.id || `tpl_${Date.now()}`,
     name: raw.name || fallback.name,
     description: raw.description,
+    editorMode,
+    standardOptions: mergedStandard,
     codeMask:
       typeof raw.codeMask === 'string'
         ? raw.codeMask
         : legacyHadNameInEntry
           ? '{if ordnungs_id}[{ordnungs_id}]{endif}'
-          : fallback.codeMask,
+          : compiledFallback.codeMask,
     nameMask:
       typeof raw.nameMask === 'string'
         ? raw.nameMask
         : legacyHadNameInEntry
           ? ''
-          : fallback.nameMask,
+          : compiledFallback.nameMask,
     entryMask,
-    spouseMask: typeof raw.spouseMask === 'string' ? raw.spouseMask : fallback.spouseMask,
-    documentClass: raw.documentClass || fallback.documentClass,
-    paperSize: raw.paperSize || fallback.paperSize,
-    fontSize: raw.fontSize || fallback.fontSize,
-    marginMm: typeof raw.marginMm === 'number' ? raw.marginMm : fallback.marginMm,
+    spouseMask: typeof raw.spouseMask === 'string' ? raw.spouseMask : compiledFallback.spouseMask,
     entrySpacingEm:
       typeof raw.entrySpacingEm === 'number' ? raw.entrySpacingEm : fallback.entrySpacingEm,
     indentStepEm: typeof raw.indentStepEm === 'number' ? raw.indentStepEm : fallback.indentStepEm,
-    showGenerationBadge:
-      typeof raw.showGenerationBadge === 'boolean'
-        ? raw.showGenerationBadge
-        : fallback.showGenerationBadge,
-    includeHeaderInfo:
-      typeof raw.includeHeaderInfo === 'boolean'
-        ? raw.includeHeaderInfo
-        : fallback.includeHeaderInfo,
+    showGenerationBadge,
     enableIndexGeneration:
       typeof raw.enableIndexGeneration === 'boolean'
         ? raw.enableIndexGeneration
@@ -603,23 +807,28 @@ export function compareHenryCodes(a: string, b: string): number {
 }
 
 export function sanitizeLatexFileSlug(raw: string): string {
-  return (raw || 'Chronik')
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/Ä/g, 'Ae')
-    .replace(/Ö/g, 'Oe')
-    .replace(/Ü/g, 'Ue')
-    .replace(/ß/g, 'ss')
-    .replace(/[^a-zA-Z0-9_-]/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '') || 'Chronik';
+  return (
+    (raw || 'Stamm')
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/Ä/g, 'Ae')
+      .replace(/Ö/g, 'Oe')
+      .replace(/Ü/g, 'Ue')
+      .replace(/ß/g, 'ss')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '') || 'Stamm'
+  );
 }
 
 export function sanitizeLatexLabel(raw: string): string {
-  return (raw || 'node')
-    .replace(/[^a-zA-Z0-9_-]/g, '_')
-    .replace(/_+/g, '_');
+  return (
+    (raw || 'node')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '') || 'node'
+  );
 }
 
 function toRoman(num: number): string {
@@ -652,11 +861,10 @@ function extractYear(dateStr?: string | null): string {
   return m ? m[1] : '';
 }
 
-function readGedcomTagValue(person: ExportPersonInput | Person | undefined, tag: string): {
-  date: string;
-  place: string;
-  text: string;
-} {
+function readGedcomTagValue(
+  person: ExportPersonInput | Person | undefined,
+  tag: string
+): { date: string; place: string; text: string } {
   if (!person?.gedcom_extra) return { date: '', place: '', text: '' };
   const entry = person.gedcom_extra[tag];
   if (!entry) return { date: '', place: '', text: '' };
@@ -694,6 +902,12 @@ function readPersonNotes(person: ExportPersonInput | Person | undefined): string
   return '';
 }
 
+function getInWord(locale: SupportedLocale): string {
+  if (locale === 'fr') return 'à';
+  if (locale === 'pt') return 'em';
+  return 'in';
+}
+
 function formatLifeDatesText(
   birthDate?: string | null,
   birthPlace?: string | null,
@@ -701,7 +915,7 @@ function formatLifeDatesText(
   deathPlace?: string | null,
   locale: SupportedLocale = 'de'
 ): string {
-  const inWord = locale === 'en' ? 'in' : locale === 'fr' ? 'à' : locale === 'pt' ? 'em' : 'in';
+  const inWord = getInWord(locale);
   const parts: string[] = [];
   if (birthDate || birthPlace) {
     let b = '*';
@@ -771,334 +985,104 @@ function createSyntheticDoc(rootPersonId: string, lineagePolicy: LineagePolicy):
   };
 }
 
-interface GlobalStammahnEntry {
-  henryCode: string;
-  rootAncestorId: string;
-  rootAncestorName: string;
-  labelKey: string;
+function adjustStartCode(code: string | null | undefined, startCode: string | null | undefined): string {
+  const safeCode = typeof code === 'string' ? code : String(code ?? '');
+  const trimmed = (typeof startCode === 'string' ? startCode : String(startCode ?? '1')).trim();
+  if (!trimmed || trimmed === '1') return safeCode;
+  if (safeCode.startsWith('1')) {
+    return trimmed + safeCode.slice(1);
+  }
+  return safeCode;
 }
 
-function adjustStartCode(code: string, startCode: string): string {
-  const trimmed = (startCode || '1').trim();
-  if (!trimmed || trimmed === '1') return code;
-  if (code.startsWith('1')) {
-    return trimmed + code.slice(1);
+/**
+ * Löst den Intro-Pfad für eine Person stabil per Prefix `texte/intros/intro_<safePersonId>_` auf.
+ * Existiert bereits eine Datei mit diesem Prefix (z. B. vor einer Namenskorrektur), wird ihr Name wiederverwendet.
+ */
+export function resolveIntroPathForPerson(
+  personId: string,
+  surnameOrName: string,
+  existingIntroFiles: string[] = []
+): { relPath: string; exists: boolean; safePersonId: string } {
+  const safePersonId = sanitizeLatexLabel(personId);
+  const prefix = `texte/intros/intro_${safePersonId}_`;
+  const matched = existingIntroFiles.find(f => f.startsWith(prefix) && f.endsWith('.tex'));
+  if (matched) {
+    return { relPath: matched, exists: true, safePersonId };
   }
-  return code;
-}
-
-function buildGlobalStammahnHenryLookup(
-  domainPersons: Person[],
-  rootAncestors: LatexRootAncestorInput[],
-  lineagePolicy: LineagePolicy,
-  locale: SupportedLocale
-): Map<string, GlobalStammahnEntry> {
-  const lookup = new Map<string, GlobalStammahnEntry>();
-  const personMap = new Map(domainPersons.map(p => [p.id, p]));
-
-  for (const ra of rootAncestors) {
-    const doc = createSyntheticDoc(ra.person_id, lineagePolicy);
-    const resolved = resolveGenealogyTree(doc, domainPersons, locale, ra.person_id, doc);
-    const rootPerson = personMap.get(ra.person_id);
-    const raName = [rootPerson?.given_name || ra.given_name, rootPerson?.surname || ra.surname]
-      .filter(Boolean)
-      .join(' ')
-      .trim() || ra.person_id;
-
-    for (const [pid, meta] of resolved.resolvedMeta.entries()) {
-      if (!lookup.has(pid)) {
-        const finalCode = adjustStartCode(meta.henryCode, ra.starting_code || '1');
-        lookup.set(pid, {
-          henryCode: finalCode,
-          rootAncestorId: ra.person_id,
-          rootAncestorName: raName,
-          labelKey: `pers:${sanitizeLatexLabel(finalCode)}`,
-        });
-      }
-    }
-  }
-  return lookup;
+  const slug = sanitizeLatexFileSlug(surnameOrName || 'Stamm');
+  return {
+    relPath: `texte/intros/intro_${safePersonId}_${slug}.tex`,
+    exists: false,
+    safePersonId,
+  };
 }
 
 interface ResolvedExportNode {
   person: Person;
-  henryCode: string; // Empty when non-Stammahn
+  henryCode: string;
   kekuleCode: string;
-  orderCode: string; // henryCode or kekuleCode
-  zweigCode: string; // Internal tree path for sorting
+  orderCode: string;
+  zweigCode: string;
   generation: number;
   parentId: string | null;
   childrenIds: string[];
   labelKey: string;
   implexNoticeLatex: string;
   implexNoticeHtml: string;
-  bridgeNoticeLatex: string;
-  bridgeNoticeHtml: string;
-  isBridgeStop?: boolean;
   roleLabel?: string;
 }
 
-interface UnifiedTreeBuild {
+function buildDescendantTree(
+  domainPersons: Person[],
+  options: LatexExportOptions
+): {
   nodesById: Map<string, ResolvedExportNode>;
   orderedRootId: string;
-  unknownBranchesStopped: number;
-  bridgeRefsCount: number;
-  isStammahnExport: boolean;
-  designSubtreeRootIds: Set<string>;
-}
-
-function collectDesignTreeNodes(
-  bundle: DesignTreeBundle,
-  domainPersons: Person[],
-  locale: SupportedLocale
-): {
-  resolved: ResolvedLineageResult;
-  subtreeAnchorIds: Set<string>;
-  extraMeta: Map<string, { henryCode: string; generation: number; childrenIds: string[]; parentId: string | null }>;
 } {
-  const masterResolved = resolveGenealogyTree(
-    bundle.rootDocument,
-    domainPersons,
-    locale,
-    bundle.rootDocument.rootPersonId,
-    bundle.rootDocument
-  );
-  const subtreeAnchorIds = new Set<string>();
-  const extraMeta = new Map<
-    string,
-    { henryCode: string; generation: number; childrenIds: string[]; parentId: string | null }
-  >();
-
-  for (const [pid, meta] of masterResolved.resolvedMeta.entries()) {
-    extraMeta.set(pid, {
-      henryCode: meta.henryCode,
-      generation: meta.generation,
-      childrenIds: [...meta.childrenIds],
-      parentId: meta.resolvedParentId,
-    });
-  }
-
-  const visitedDocs = new Set<string>([bundle.rootDocument.id]);
-  const mountQueue = Object.values(bundle.rootDocument.subtreeMounts || {});
-
-  while (mountQueue.length > 0) {
-    const mount = mountQueue.shift()!;
-    subtreeAnchorIds.add(mount.anchorPersonId);
-    const subDoc = bundle.subDocuments[mount.subDocumentId];
-    if (!subDoc || visitedDocs.has(subDoc.id)) continue;
-    visitedDocs.add(subDoc.id);
-
-    const subResolved = resolveGenealogyTree(
-      subDoc,
-      domainPersons,
-      locale,
-      bundle.rootDocument.rootPersonId,
-      bundle.rootDocument
-    );
-    for (const [pid, meta] of subResolved.resolvedMeta.entries()) {
-      const existing = extraMeta.get(pid);
-      if (!existing) {
-        extraMeta.set(pid, {
-          henryCode: meta.henryCode,
-          generation: meta.generation,
-          childrenIds: [...meta.childrenIds],
-          parentId: meta.resolvedParentId,
-        });
-      } else {
-        for (const cid of meta.childrenIds) {
-          if (!existing.childrenIds.includes(cid)) existing.childrenIds.push(cid);
-        }
-      }
-    }
-    for (const nestedMount of Object.values(subDoc.subtreeMounts || {})) {
-      mountQueue.push(nestedMount);
-    }
-  }
-
-  return { resolved: masterResolved, subtreeAnchorIds, extraMeta };
-}
-
-function buildUnifiedExportTree(
-  domainPersons: Person[],
-  options: LatexExportOptions,
-  globalStammahnLookup: Map<string, GlobalStammahnEntry>
-): UnifiedTreeBuild {
   const personMap = new Map(domainPersons.map(p => [p.id, p]));
   const nodesById = new Map<string, ResolvedExportNode>();
-  let unknownBranchesStopped = 0;
-  let bridgeRefsCount = 0;
-
-  const isStammahnExport =
-    options.sourceMode === 'design_document' || options.sourceMode === 'root_ancestor';
-
-  // Ancestor mode (Kekule)
-  if (options.sourceMode === 'custom_person' && options.direction === 'ancestors') {
-    const startPerson = personMap.get(options.rootPersonId);
-    if (!startPerson) {
-      return {
-        nodesById,
-        orderedRootId: options.rootPersonId,
-        unknownBranchesStopped: 0,
-        bridgeRefsCount: 0,
-        isStammahnExport: false,
-        designSubtreeRootIds: new Set(),
-      };
-    }
-
-    const queue: Array<{ personId: string; kekule: number; gen: number; role: string }> = [
-      { personId: startPerson.id, kekule: 1, gen: 1, role: 'Proband' },
-    ];
-    const visited = new Set<string>();
-
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      if (cur.gen > options.maxGenerations) continue;
-      const p = personMap.get(cur.personId);
-      if (!p) continue;
-
-      const nodeKey = `${p.id}#k${cur.kekule}`;
-      const isImplex = visited.has(p.id);
-      visited.add(p.id);
-
-      const bridge = globalStammahnLookup.get(p.id);
-      if (bridge) bridgeRefsCount++;
-
-      const kekStr = String(cur.kekule);
-      const labelKey = bridge ? bridge.labelKey : `pers:k${kekStr}_${sanitizeLatexLabel(p.id)}`;
-
-      nodesById.set(nodeKey, {
-        person: p,
-        henryCode: bridge?.henryCode || '',
-        kekuleCode: kekStr,
-        orderCode: kekStr,
-        zweigCode: kekStr,
-        generation: cur.gen,
-        parentId: null,
-        childrenIds: [],
-        labelKey,
-        implexNoticeLatex: isImplex
-          ? `[Implex: bereits unter Kekulé ${kekStr}]`
-          : '',
-        implexNoticeHtml: isImplex ? `[Implex]` : '',
-        bridgeNoticeLatex: bridge
-          ? `\\textrightarrow~Hauptstamm ${escapeLatexText(bridge.rootAncestorName)}: [${escapeLatexText(bridge.henryCode)}], S.~\\pageref{${bridge.labelKey}}`
-          : '',
-        bridgeNoticeHtml: bridge
-          ? `→ Hauptstamm ${escapeHtmlText(bridge.rootAncestorName)}: [${escapeHtmlText(bridge.henryCode)}]`
-          : '',
-        roleLabel: cur.role,
-      });
-
-      if (!isImplex && cur.gen < options.maxGenerations) {
-        const parents = (p.parent_ids || []).map(id => personMap.get(id)).filter(Boolean) as Person[];
-        const father = parents.find(x => x.sex === 'M') || (p.father_id ? personMap.get(p.father_id) : undefined);
-        const mother = parents.find(x => x.sex === 'F') || (p.mother_id ? personMap.get(p.mother_id) : undefined);
-        if (!father) unknownBranchesStopped++;
-        if (!mother) unknownBranchesStopped++;
-        if (father) {
-          queue.push({
-            personId: father.id,
-            kekule: cur.kekule * 2,
-            gen: cur.gen + 1,
-            role: options.locale === 'en' ? 'Father' : 'Vater',
-          });
-        }
-        if (mother) {
-          queue.push({
-            personId: mother.id,
-            kekule: cur.kekule * 2 + 1,
-            gen: cur.gen + 1,
-            role: options.locale === 'en' ? 'Mother' : 'Mutter',
-          });
-        }
-      }
-    }
-
-    return {
-      nodesById,
-      orderedRootId: `${startPerson.id}#k1`,
-      unknownBranchesStopped,
-      bridgeRefsCount,
-      isStammahnExport: false,
-      designSubtreeRootIds: new Set(),
-    };
-  }
-
-  // Descendants mode (Design Studio, Root Ancestor, or Custom Person Side-Lineage)
-  let resolved: ResolvedLineageResult;
-  const designSubtreeRootIds = new Set<string>();
-  let combinedMeta: Map<
-    string,
-    { henryCode: string; generation: number; childrenIds: string[]; parentId: string | null }
-  >;
-
-  if (options.sourceMode === 'design_document' && options.designBundle) {
-    const collected = collectDesignTreeNodes(options.designBundle, domainPersons, options.locale);
-    resolved = collected.resolved;
-    combinedMeta = collected.extraMeta;
-    for (const aid of collected.subtreeAnchorIds) designSubtreeRootIds.add(aid);
-  } else {
-    const doc = createSyntheticDoc(options.rootPersonId, options.lineagePolicy);
-    resolved = resolveGenealogyTree(doc, domainPersons, options.locale, options.rootPersonId, doc);
-    combinedMeta = new Map();
-    for (const [pid, meta] of resolved.resolvedMeta.entries()) {
-      combinedMeta.set(pid, {
-        henryCode: meta.henryCode,
-        generation: meta.generation,
-        childrenIds: [...meta.childrenIds],
-        parentId: meta.resolvedParentId,
-      });
-    }
-  }
+  const doc = createSyntheticDoc(options.rootPersonId, options.lineagePolicy);
+  const resolved: ResolvedLineageResult = resolveGenealogyTree(
+    doc,
+    domainPersons,
+    options.locale,
+    options.rootPersonId,
+    doc
+  );
 
   const rootId = resolved.rootPersonId;
+  const pendingImplexById = new Map<
+    string,
+    { partnerId: string; partnerName: string; partnerCode: string }
+  >();
+  const visitedInTree = new Set<string>();
 
-  // Traverse in genealogical order up to maxGenerations
   const visit = (personId: string, parentId: string | null, zweigPath: string) => {
-    const meta = combinedMeta.get(personId);
-    const resMeta = resolved.resolvedMeta.get(personId);
+    if (visitedInTree.has(personId)) return;
+    const meta = resolved.resolvedMeta.get(personId);
     const person = personMap.get(personId);
     if (!meta || !person) return;
     if (meta.generation > options.maxGenerations) return;
+    visitedInTree.add(personId);
 
-    const realHenry = isStammahnExport
-      ? adjustStartCode(meta.henryCode, options.startCode)
-      : '';
-    const bridge = !isStammahnExport ? globalStammahnLookup.get(personId) : undefined;
-    if (bridge) bridgeRefsCount++;
+    const realHenry = adjustStartCode(meta.henryCode, options.startCode);
+    const labelKey = `pers:${sanitizeLatexLabel(realHenry || personId)}`;
 
-    const labelKey = isStammahnExport
-      ? `pers:${sanitizeLatexLabel(realHenry || personId)}`
-      : bridge
-        ? bridge.labelKey
-        : `pers:${sanitizeLatexLabel(personId)}`;
-
-    // Implex notice from Design Studio / resolver
-    const implexBadges = resMeta?.implexBadges || [];
+    const implexBadges = meta.implexBadges || [];
     const activeImplex = implexBadges.find(b => !b.isBranchAttachedHere);
-    const implexNoticeLatex = activeImplex
-      ? `[Implex: Weiterführung unter [${escapeLatexText(activeImplex.partnerCode)}] ${escapeLatexText(activeImplex.partnerName)}, S.~\\pageref{pers:${sanitizeLatexLabel(activeImplex.partnerCode)}}]`
-      : '';
-    const implexNoticeHtml = activeImplex
-      ? `[Implex: → [${escapeHtmlText(activeImplex.partnerCode)}] ${escapeHtmlText(activeImplex.partnerName)}]`
-      : '';
+    if (activeImplex) {
+      pendingImplexById.set(personId, {
+        partnerId: activeImplex.partnerId,
+        partnerName: activeImplex.partnerName,
+        partnerCode: activeImplex.partnerCode,
+      });
+    }
 
-    const bridgeNoticeLatex = bridge
-      ? `\\textrightarrow~Hauptstamm ${escapeLatexText(bridge.rootAncestorName)}: [${escapeLatexText(bridge.henryCode)}], S.~\\pageref{${bridge.labelKey}}`
-      : '';
-    const bridgeNoticeHtml = bridge
-      ? `→ Hauptstamm ${escapeHtmlText(bridge.rootAncestorName)}: [${escapeHtmlText(bridge.henryCode)}]`
-      : '';
-
-    // In custom_person mode, if this person is already covered in the Stammahn tree (and isn't the root),
-    // we bridge-reference them and do not duplicate their entire Stammahn subtree.
-    const isBridgeStop = Boolean(bridge && personId !== rootId);
-    const validChildren = isBridgeStop
-      ? []
-      : meta.childrenIds.filter(cid => {
-          const cm = combinedMeta.get(cid);
-          return cm && cm.generation <= options.maxGenerations;
-        });
+    const validChildren = meta.childrenIds.filter(cid => {
+      const cm = resolved.resolvedMeta.get(cid);
+      return cm && cm.generation <= options.maxGenerations;
+    });
 
     nodesById.set(personId, {
       person,
@@ -1110,11 +1094,8 @@ function buildUnifiedExportTree(
       parentId,
       childrenIds: validChildren,
       labelKey,
-      implexNoticeLatex,
-      implexNoticeHtml,
-      bridgeNoticeLatex,
-      bridgeNoticeHtml,
-      isBridgeStop,
+      implexNoticeLatex: '',
+      implexNoticeHtml: '',
     });
 
     validChildren.forEach((cid, idx) => {
@@ -1124,21 +1105,127 @@ function buildUnifiedExportTree(
 
   visit(rootId, null, '1');
 
-  return {
-    nodesById,
-    orderedRootId: rootId,
-    unknownBranchesStopped,
-    bridgeRefsCount,
-    isStammahnExport,
-    designSubtreeRootIds,
-  };
+  for (const [pid, imp] of pendingImplexById.entries()) {
+    const node = nodesById.get(pid);
+    if (!node) continue;
+    const targetNode = nodesById.get(imp.partnerId);
+    const displayCode = targetNode?.henryCode || adjustStartCode(imp.partnerCode, options.startCode);
+    const targetLabel =
+      targetNode?.labelKey || `pers:${sanitizeLatexLabel(displayCode || imp.partnerId)}`;
+
+    node.implexNoticeLatex = `[Implex: Weiterführung unter [${escapeLatexText(displayCode)}] ${escapeLatexText(imp.partnerName)}, S.~\\pageref{${targetLabel}}]`;
+    node.implexNoticeHtml = `[Implex: → [${escapeHtmlText(displayCode)}] ${escapeHtmlText(imp.partnerName)}]`;
+  }
+
+  return { nodesById, orderedRootId: rootId };
+}
+
+function getParentRefs(person: Person | undefined, personMap: Map<string, Person>): {
+  father?: Person;
+  mother?: Person;
+} {
+  if (!person) return {};
+  const parents = (person.parent_ids || [])
+    .map(id => personMap.get(id))
+    .filter((p): p is Person => Boolean(p));
+  const father =
+    parents.find(x => x.sex === 'M') || (person.father_id ? personMap.get(person.father_id) : undefined);
+  const mother =
+    parents.find(x => x.sex === 'F') || (person.mother_id ? personMap.get(person.mother_id) : undefined);
+  return { father, mother };
+}
+
+function buildAncestorsNodes(
+  rootPerson: Person,
+  personMap: Map<string, Person>,
+  locale: SupportedLocale,
+  maxAncestorGenerations = 6
+): ResolvedExportNode[] {
+  const results: ResolvedExportNode[] = [];
+  const { father: rootFather, mother: rootMother } = getParentRefs(rootPerson, personMap);
+  if (!rootFather && !rootMother) return results;
+
+  const queue: Array<{ personId: string; kekule: number; gen: number; role: string }> = [];
+  if (rootFather) {
+    queue.push({
+      personId: rootFather.id,
+      kekule: 2,
+      gen: 1,
+      role: locale === 'en' ? 'Father' : locale === 'fr' ? 'Père' : locale === 'pt' ? 'Pai' : 'Vater',
+    });
+  }
+  if (rootMother) {
+    queue.push({
+      personId: rootMother.id,
+      kekule: 3,
+      gen: 1,
+      role: locale === 'en' ? 'Mother' : locale === 'fr' ? 'Mère' : locale === 'pt' ? 'Mãe' : 'Mutter',
+    });
+  }
+
+  const firstSeen = new Map<string, { kekule: string; labelKey: string }>();
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur.gen > maxAncestorGenerations) continue;
+    const p = personMap.get(cur.personId);
+    if (!p) continue;
+
+    const kekStr = String(cur.kekule);
+    const labelKey = `pers:anc_k${kekStr}_${sanitizeLatexLabel(p.id)}`;
+    const prev = firstSeen.get(p.id);
+    if (!prev) {
+      firstSeen.set(p.id, { kekule: kekStr, labelKey });
+    }
+
+    results.push({
+      person: p,
+      henryCode: '',
+      kekuleCode: kekStr,
+      orderCode: kekStr,
+      zweigCode: kekStr,
+      generation: cur.gen,
+      parentId: null,
+      childrenIds: [],
+      labelKey,
+      implexNoticeLatex: prev
+        ? `[Implex: bereits unter Kekulé ${escapeLatexText(prev.kekule)}, S.~\\pageref{${prev.labelKey}}]`
+        : '',
+      implexNoticeHtml: prev ? `[Implex: → Kekulé ${escapeHtmlText(prev.kekule)}]` : '',
+      roleLabel: cur.role,
+    });
+
+    if (!prev && cur.gen < maxAncestorGenerations) {
+      const { father, mother } = getParentRefs(p, personMap);
+      if (father) {
+        queue.push({
+          personId: father.id,
+          kekule: cur.kekule * 2,
+          gen: cur.gen + 1,
+          role:
+            locale === 'en' ? 'Father' : locale === 'fr' ? 'Père' : locale === 'pt' ? 'Pai' : 'Vater',
+        });
+      }
+      if (mother) {
+        queue.push({
+          personId: mother.id,
+          kekule: cur.kekule * 2 + 1,
+          gen: cur.gen + 1,
+          role:
+            locale === 'en' ? 'Mother' : locale === 'fr' ? 'Mère' : locale === 'pt' ? 'Mãe' : 'Mutter',
+        });
+      }
+    }
+  }
+
+  results.sort((a, b) => Number(a.kekuleCode) - Number(b.kekuleCode));
+  return results;
 }
 
 function buildPersonEvalContext(
   node: ResolvedExportNode,
   nodesById: Map<string, ResolvedExportNode>,
   options: LatexExportOptions,
-  globalStammahnLookup: Map<string, GlobalStammahnEntry>,
   branchContinuationTarget: DetectedBranchInfo | undefined,
   spouseMaskAst: AstNode[],
   allPersonMap: Map<string, Person>,
@@ -1155,6 +1242,7 @@ function buildPersonEvalContext(
   const surname = (p.surname || '').trim();
   const givenName = (p.given_name || '').trim();
   const fullName = [givenName, surname].filter(Boolean).join(' ') || 'N.N.';
+  const inWord = getInWord(options.locale);
 
   const birthDate = (p.birth_date || '').trim();
   const birthPlace = (p.birth_place || '').trim();
@@ -1169,11 +1257,15 @@ function buildPersonEvalContext(
   const bapDate = bap.date || chr.date;
   const bapPlace = bap.place || chr.place;
   const baptismBlock =
-    bapDate || bapPlace ? `~ ${[bapDate, bapPlace ? `in ${bapPlace}` : ''].filter(Boolean).join(' ')}` : '';
+    bapDate || bapPlace
+      ? `~ ${[bapDate, bapPlace ? `${inWord} ${bapPlace}` : ''].filter(Boolean).join(' ')}`
+      : '';
 
   const bur = readGedcomTagValue(p, 'BURI');
   const burialBlock =
-    bur.date || bur.place ? `▭ ${[bur.date, bur.place ? `in ${bur.place}` : ''].filter(Boolean).join(' ')}` : '';
+    bur.date || bur.place
+      ? `▭ ${[bur.date, bur.place ? `${inWord} ${bur.place}` : ''].filter(Boolean).join(' ')}`
+      : '';
 
   const occu = readPersonOccupation(p);
   const reli = readGedcomTagValue(p, 'RELI').text;
@@ -1188,14 +1280,21 @@ function buildPersonEvalContext(
     p.sex === 'M'
       ? options.locale === 'en'
         ? 'Son'
-        : 'Sohn'
+        : options.locale === 'fr'
+          ? 'Fils'
+          : options.locale === 'pt'
+            ? 'Filho'
+            : 'Sohn'
       : p.sex === 'F'
         ? options.locale === 'en'
           ? 'Daughter'
-          : 'Tochter'
+          : options.locale === 'fr'
+            ? 'Fille'
+            : options.locale === 'pt'
+              ? 'Filha'
+              : 'Tochter'
         : '';
 
-  // Combined stamm_verweis: either branch continuation or bridge ref
   let stammVerweisLatex = '';
   let stammVerweisHtml = '';
   if (branchContinuationTarget) {
@@ -1206,12 +1305,8 @@ function buildPersonEvalContext(
         : `Stamm wird fortgeführt in Abschnitt „Stamm [${escapeLatexText(branchContinuationTarget.code)}]“, S.~\\pageref{${secRef}}`;
     stammVerweisLatex = `\\textrightarrow~${labelText}`;
     stammVerweisHtml = `<span class="preview-branch-link" data-target-branch="${escapeHtmlText(branchContinuationTarget.fileName)}">→ Stamm [${escapeHtmlText(branchContinuationTarget.code)}] (${escapeHtmlText(branchContinuationTarget.fileName)})</span>`;
-  } else if (node.bridgeNoticeLatex) {
-    stammVerweisLatex = node.bridgeNoticeLatex;
-    stammVerweisHtml = node.bridgeNoticeHtml;
   }
 
-  // Render spouses via spouseMaskAst
   const renderedSpousesLatex: string[] = [];
   const renderedSpousesHtml: string[] = [];
   const spouseIndexPlaces = new Set<string>();
@@ -1234,9 +1329,10 @@ function buildPersonEvalContext(
     const mDate = (sp.date || '').trim();
     const mPlace = (sp.place || '').trim();
     const hochzeit =
-      mDate || mPlace ? `⚭ ${[mDate, mPlace ? `in ${mPlace}` : ''].filter(Boolean).join(' ')}` : '';
+      mDate || mPlace
+        ? `⚭ ${[mDate, mPlace ? `${inWord} ${mPlace}` : ''].filter(Boolean).join(' ')}`
+        : '';
     const dDate = (sp.divorce_date || '').trim();
-    const dPlace = '';
     const scheidung = dDate ? `⚮ ${dDate}` : sp.is_divorced ? '⚮' : '';
 
     if (spSurname) spouseIndexNames.add(`${spSurname}, ${spGiven || 'N.N.'}`);
@@ -1244,15 +1340,10 @@ function buildPersonEvalContext(
     if (spPerson?.birth_place) spouseIndexPlaces.add(spPerson.birth_place);
     if (spPerson?.death_place) spouseIndexPlaces.add(spPerson.death_place);
 
-    // Bridge or internal ref for spouse
     const spInTree = nodesById.get(sp.id);
-    const spBridge = globalStammahnLookup.get(sp.id);
     let partnerVerweisLatex = '';
     let partnerVerweisHtml = '';
-    if (spBridge && !options.sourceMode.startsWith('root') && options.sourceMode !== 'design_document') {
-      partnerVerweisLatex = `[\\textrightarrow\\ Stamm ${escapeLatexText(spBridge.rootAncestorName)}: ${escapeLatexText(spBridge.henryCode)}, S.~\\pageref{${spBridge.labelKey}}]`;
-      partnerVerweisHtml = `[→ ${escapeHtmlText(spBridge.henryCode)}]`;
-    } else if (spInTree && spInTree.henryCode) {
+    if (spInTree && spInTree.henryCode) {
       partnerVerweisLatex = `[\\textrightarrow\\ [${escapeLatexText(spInTree.henryCode)}], S.~\\pageref{${spInTree.labelKey}}]`;
       partnerVerweisHtml = `[→ ${escapeHtmlText(spInTree.henryCode)}]`;
     }
@@ -1273,7 +1364,7 @@ function buildPersonEvalContext(
       hochzeitsort: mPlace,
       scheidung,
       scheidungsdatum: dDate,
-      scheidungsort: dPlace,
+      scheidungsort: '',
       partner_verweis: partnerVerweisLatex ? '1' : '',
     };
     const spLatex: Record<string, string> = {};
@@ -1296,6 +1387,106 @@ function buildPersonEvalContext(
       renderedSpousesHtml.push(cleaned.html);
     }
   });
+
+  // Eltern-Hinweis (Mehrfachehe oder unverheiratete Eltern) für Nachkommen mit node.parentId
+  const { father: parentFather, mother: parentMother } = getParentRefs(p, allPersonMap);
+  const formatParentFullName = (personObj: Person | undefined): string =>
+    personObj ? [personObj.given_name, personObj.surname].filter(Boolean).join(' ').trim() || 'N.N.' : '';
+
+  const fatherName = formatParentFullName(parentFather);
+  const motherName = formatParentFullName(parentMother);
+
+  const parentPersons: Person[] = [];
+  const seenParentIds = new Set<string>();
+  const addParentCandidate = (cand?: Person) => {
+    if (cand && !seenParentIds.has(cand.id)) {
+      seenParentIds.add(cand.id);
+      parentPersons.push(cand);
+    }
+  };
+  for (const pid of p.parent_ids || []) {
+    addParentCandidate(allPersonMap.get(pid));
+  }
+  addParentCandidate(parentFather);
+  addParentCandidate(parentMother);
+
+  const andWord =
+    options.locale === 'en'
+      ? ' and '
+      : options.locale === 'fr'
+        ? ' et '
+        : options.locale === 'pt'
+          ? ' e '
+          : ' und ';
+
+  let orderedParentNames: string[] = [];
+  if (parentFather && parentMother) {
+    orderedParentNames = [fatherName, motherName].filter(Boolean);
+  } else if (parentPersons.length > 0) {
+    const sortedParents = [...parentPersons].sort((a, b) => {
+      if (node.parentId && a.id === node.parentId) return -1;
+      if (node.parentId && b.id === node.parentId) return 1;
+      return 0;
+    });
+    orderedParentNames = sortedParents.map(formatParentFullName).filter(Boolean);
+  }
+  const elternNamen = orderedParentNames.join(andWord);
+
+  let isMultiMarriage = false;
+  let isUnmarriedParents = false;
+  let parentHint = '';
+  let unmarriedOtherParentForIndex: Person | undefined;
+
+  if (node.parentId) {
+    const lineageParent = allPersonMap.get(node.parentId);
+    const lineageSpouses = lineageParent?.spouses || [];
+    isMultiMarriage = lineageSpouses.length > 1;
+
+    const otherParent = parentPersons.find(par => par.id !== node.parentId);
+    const otherParentInSpouses = otherParent
+      ? lineageSpouses.some(sp => sp.id === otherParent.id)
+      : false;
+
+    isUnmarriedParents =
+      Boolean(lineageParent) &&
+      ((Boolean(otherParent) && !otherParentInSpouses) ||
+        (lineageSpouses.length >= 1 && !otherParent));
+
+    if (isUnmarriedParents && otherParent && !otherParentInSpouses) {
+      unmarriedOtherParentForIndex = otherParent;
+    }
+
+    if ((isMultiMarriage || isUnmarriedParents) && elternNamen) {
+      if (p.sex === 'M') {
+        parentHint =
+          options.locale === 'en'
+            ? `Son of ${elternNamen}`
+            : options.locale === 'fr'
+              ? `Fils de ${elternNamen}`
+              : options.locale === 'pt'
+                ? `Filho de ${elternNamen}`
+                : `Sohn von ${elternNamen}`;
+      } else if (p.sex === 'F') {
+        parentHint =
+          options.locale === 'en'
+            ? `Daughter of ${elternNamen}`
+            : options.locale === 'fr'
+              ? `Fille de ${elternNamen}`
+              : options.locale === 'pt'
+                ? `Filha de ${elternNamen}`
+                : `Tochter von ${elternNamen}`;
+      } else {
+        parentHint =
+          options.locale === 'en'
+            ? `Child of ${elternNamen}`
+            : options.locale === 'fr'
+              ? `Enfant de ${elternNamen}`
+              : options.locale === 'pt'
+                ? `Filho(a) de ${elternNamen}`
+                : `Kind von ${elternNamen}`;
+      }
+    }
+  }
 
   const rawVars: Record<string, string> = {
     henry_id: node.henryCode,
@@ -1339,6 +1530,12 @@ function buildPersonEvalContext(
     wohnort: residence,
     notizen: notes,
     kinder_anzahl: String(node.childrenIds.length),
+    eltern_hinweis: parentHint,
+    eltern_namen: elternNamen,
+    vater_name: fatherName,
+    mutter_name: motherName,
+    aus_mehrfachehe: isMultiMarriage ? '1' : '',
+    eltern_unverheiratet: isUnmarriedParents ? '1' : '',
     ist_stamm_anker: branchContinuationTarget ? '1' : '',
     hat_kinder: node.childrenIds.length > 0 ? '1' : '',
   };
@@ -1349,29 +1546,41 @@ function buildPersonEvalContext(
     latexVars[k] = escapeLatexText(v);
     previewVars[k] = escapeHtmlText(v);
   }
-  // Rich LaTeX/HTML tokens that should not be double-escaped
   latexVars.implex = node.implexNoticeLatex;
-  previewVars.implex = escapeHtmlText(node.implexNoticeHtml);
+  previewVars.implex = node.implexNoticeHtml;
   latexVars.stamm_verweis = stammVerweisLatex;
   previewVars.stamm_verweis = stammVerweisHtml;
   latexVars.ehepartner = renderedSpousesLatex.join('; ');
   previewVars.ehepartner = renderedSpousesHtml.join('; ');
 
-  // Index commands (\index[personen]{...} & \index[orte]{...})
   let indexCommandsLatex = '';
   if (emitIndex) {
     const idxCmds: string[] = [];
     if (surname) {
-      idxCmds.push(`\\index[personen]{${escapeLatexText(`${surname}, ${givenName || 'N.N.'}`)}}`);
+      idxCmds.push(`\\lgIndexPerson{${escapeMakeIndexArg(`${surname}, ${givenName || 'N.N.'}`)}}`);
     }
     for (const spN of spouseIndexNames) {
-      idxCmds.push(`\\index[personen]{${escapeLatexText(spN)}}`);
+      idxCmds.push(`\\lgIndexPerson{${escapeMakeIndexArg(spN)}}`);
     }
-    const places = new Set<string>([birthPlace, bapPlace, deathPlace, bur.place, residence, ...spouseIndexPlaces]);
+    if (unmarriedOtherParentForIndex) {
+      const otherSn = (unmarriedOtherParentForIndex.surname || '').trim();
+      const otherGn = (unmarriedOtherParentForIndex.given_name || '').trim();
+      if (otherSn) {
+        idxCmds.push(`\\lgIndexPerson{${escapeMakeIndexArg(`${otherSn}, ${otherGn || 'N.N.'}`)}}`);
+      }
+    }
+    const places = new Set<string>([
+      birthPlace,
+      bapPlace,
+      deathPlace,
+      bur.place,
+      residence,
+      ...spouseIndexPlaces,
+    ]);
     for (const pl of places) {
       const cleanPl = pl.trim();
       if (cleanPl) {
-        idxCmds.push(`\\index[orte]{${escapeLatexText(cleanPl)}}`);
+        idxCmds.push(`\\lgIndexPlace{${escapeMakeIndexArg(cleanPl)}}`);
       }
     }
     indexCommandsLatex = idxCmds.join('');
@@ -1387,95 +1596,123 @@ function buildPersonEvalContext(
   };
 }
 
-function generateFormatFile(
-  textsSubdir: string,
-  options: LatexExportOptions
-): GeneratedLatexFile {
+/**
+ * Erzeugt export/lineagegraph-format.tex:
+ * Reine, konfliktfreie Genealogie-Makros & Abstände via \providecommand — KEINE globalen \usepackage-Pakete.
+ */
+function generateFormatFile(options: LatexExportOptions): GeneratedLatexFile {
   const tpl = options.template;
-  const locDef = getLocaleDefinition(options.locale);
-  const isBook = tpl.documentClass === 'scrbook';
-
   const lines: string[] = [
     `% ============================================================================`,
-    `% LineageGraph Globale Buch-Formatierung (Buchformat.tex — GESCHÜTZT)`,
-    `% Zentrale Einstellungen für Satzspiegel, Pakete, Makros & Intro-Umgebung.`,
-    `% Kann bei Bedarf über die Checkbox im Export-Dialog neu geschrieben werden.`,
+    `% LineageGraph Genealogie-Makros (export/lineagegraph-format.tex — AUTO-SYNC)`,
+    `% Enthält KEINE globalen Pakete (geometry, babel, hyperref, scrlayer-scrpage).`,
+    `% Alle Makros nutzen \\providecommand und können in main.tex vor \\input überschrieben werden.`,
     `% ============================================================================`,
-    `\\usepackage[utf8]{inputenc}`,
-    `\\usepackage[T1]{fontenc}`,
-    `\\usepackage{lmodern}`,
-    `\\usepackage[${locDef.latexBabel || 'ngerman'}]{babel}`,
-    `\\usepackage[left=${tpl.marginMm}mm,right=${tpl.marginMm}mm,top=${tpl.marginMm}mm,bottom=${tpl.marginMm}mm${isBook ? ',bindingoffset=8mm' : ''}]{geometry}`,
-    `\\usepackage{microtype}`,
-    `\\usepackage{graphicx}`,
-    `\\graphicspath{{Bilder/}{${textsSubdir}/Bilder/}}`,
-    `\\usepackage{textcomp}`,
-    `\\usepackage{longtable,booktabs,array}`,
-    `\\usepackage[hidelinks]{hyperref}`,
-  ];
-
-  if (tpl.documentClass === 'scrbook' || tpl.documentClass === 'scrartcl') {
-    lines.push(
-      `\\usepackage[automark]{scrlayer-scrpage}`,
-      `\\pagestyle{scrheadings}`,
-      `\\clearpairofpagestyles`,
-      `\\ohead{\\headmark}`,
-      `\\ofoot{\\pagemark}`
-    );
-  }
-
-  if (tpl.enableIndexGeneration) {
-    lines.push(
-      `\\usepackage{imakeidx}`,
-      `\\makeindex[name=personen,title={Personenregister},columns=2,intoc]`,
-      `\\makeindex[name=orte,title={Ortsregister},columns=2,intoc]`
-    );
-  }
-
-  lines.push(
+    `\\makeatletter`,
     ``,
-    `% --- Typografie & Einrückungsmaße aus der LineageGraph-Vorlage ---`,
-    `\\newlength{\\genIndentBase}`,
+    `% --- Typografie- & Einrückungsmaße (re-input-sicher) ---`,
+    `\\@ifundefined{genIndentBase}{\\newlength{\\genIndentBase}}{}`,
     `\\setlength{\\genIndentBase}{${tpl.indentStepEm}em}`,
-    `\\newlength{\\genEntrySep}`,
+    `\\@ifundefined{genEntrySep}{\\newlength{\\genEntrySep}}{}`,
     `\\setlength{\\genEntrySep}{${tpl.entrySpacingEm}em}`,
-    `\\newlength{\\genSepDeeper}`,
+    `\\@ifundefined{genSepDeeper}{\\newlength{\\genSepDeeper}}{}`,
     `\\setlength{\\genSepDeeper}{\\genEntrySep}`,
-    `\\newlength{\\genSepSame}`,
+    `\\@ifundefined{genSepSame}{\\newlength{\\genSepSame}}{}`,
     `\\setlength{\\genSepSame}{0.7\\genEntrySep}`,
-    `\\newlength{\\genSepShallower}`,
+    `\\@ifundefined{genSepShallower}{\\newlength{\\genSepShallower}}{}`,
     `\\setlength{\\genSepShallower}{1.5\\genEntrySep}`,
-    `\\newlength{\\genSepMarriage}`,
+    `\\@ifundefined{genSepMarriage}{\\newlength{\\genSepMarriage}}{}`,
     `\\setlength{\\genSepMarriage}{0.3\\genEntrySep}`,
-    `\\newcount\\lgPrevGen`,
+    `\\@ifundefined{lgPrevGen}{\\newcount\\lgPrevGen}{}`,
     `\\lgPrevGen=-1`,
-    `\\newcommand{\\genEheSym}{\\ensuremath{\\infty}}`,
+    `\\@ifundefined{lgMaxIndentLevel}{\\newcount\\lgMaxIndentLevel}{}`,
+    `\\lgMaxIndentLevel=10`,
+    `\\providecommand{\\genEheSym}{\\ensuremath{\\infty}}`,
     ``,
-    `% --- Bedingter Seitenumbruch für Intro-Dateien ---`,
-    `% Misst automatisch, ob zwischen \\begin{stammEinleitung}...\\end{stammEinleitung}`,
-    `% sichtbarer Inhalt (Text, Bilder, mehrseitige Kapitel) steht.`,
-    `% Nur wenn Inhalt vorhanden ist, folgt ein \\clearpage vor der Stammfolge.`,
-    `\\newcount\\lgIntroStartPage`,
-    `\\newdimen\\lgIntroStartTotal`,
-    `\\newenvironment{stammEinleitung}{%`,
-    `  \\par`,
-    `  \\global\\lgPrevGen=-1\\relax`,
-    `  \\lgIntroStartPage=\\value{page}%`,
-    `  \\lgIntroStartTotal=\\pagetotal`,
-    `}{%`,
-    `  \\par`,
-    `  \\ifnum\\value{page}>\\lgIntroStartPage`,
-    `    \\clearpage`,
-    `  \\else`,
-    `    \\ifdim\\dimexpr\\pagetotal-\\lgIntroStartTotal\\relax>2pt`,
-    `      \\clearpage`,
-    `    \\fi`,
-    `  \\fi`,
+    `% --- Konfliktfreie Index-Helfer (degradieren sauber, falls imakeidx/makeidx fehlt) ---`,
+    `\\providecommand{\\lgIndexPerson}[1]{%`,
+    `  \\@ifpackageloaded{imakeidx}{\\index[personen]{#1}}{\\@ifundefined{index}{}{\\index{#1}}}%`,
     `}`,
+    `\\providecommand{\\lgIndexPlace}[1]{%`,
+    `  \\@ifpackageloaded{imakeidx}{\\index[orte]{#1}}{}%`,
+    `}`,
+    ``,
+    `% --- Hierarchische Kapitel-Gliederung (Ebene 1 = Hauptkapitel, 2 = Stamm, 3+ = Unterstamm) ---`,
+    `% #1 = Gliederungsebene (1..n) | #2 = Label-Key | #3 = Überschrift`,
+    `\\providecommand{\\lgBranchHeading}[3]{%`,
+    `  \\global\\lgPrevGen=-1\\relax`,
+    `  \\@ifundefined{chapter}{%`,
+    `    \\ifcase#1\\or\\section{#3}\\or\\subsection{#3}\\or\\subsubsection{#3}\\else\\paragraph{#3}\\fi`,
+    `  }{%`,
+    `    \\ifcase#1\\or\\chapter{#3}\\or\\section{#3}\\or\\subsection{#3}\\else\\subsubsection{#3}\\fi`,
+    `  }%`,
+    `  \\if\\relax\\detokenize{#2}\\relax\\else\\label{#2}\\fi`,
+    `}`,
+    ``,
+    `% --- Übergang nach optionalen Intro-Fragmenten (übersteuerbar in main.tex) ---`,
+    `\\providecommand{\\lgAfterIntroSep}{\\par\\medskip}`,
+    `\\@ifundefined{lgIntroStartPage}{\\newcount\\lgIntroStartPage}{}`,
+    `\\@ifundefined{lgIntroStartTotal}{\\newdimen\\lgIntroStartTotal}{}`,
+    `\\@ifundefined{stammEinleitung}{%`,
+    `  \\newenvironment{stammEinleitung}{%`,
+    `    \\par`,
+    `    \\global\\lgPrevGen=-1\\relax`,
+    `    \\lgIntroStartPage=\\value{page}%`,
+    `    \\lgIntroStartTotal=\\pagetotal`,
+    `  }{%`,
+    `    \\par`,
+    `    \\ifnum\\value{page}>\\lgIntroStartPage`,
+    `      \\lgAfterIntroSep`,
+    `    \\else`,
+    `      \\ifdim\\dimexpr\\pagetotal-\\lgIntroStartTotal\\relax>2pt`,
+    `        \\lgAfterIntroSep`,
+    `      \\fi`,
+    `    \\fi`,
+    `  }%`,
+    `}{}`,
+    ``,
+    `\\providecommand{\\lgLoadIntroIfExists}[1]{%`,
+    `  \\IfFileExists{#1}{%`,
+    `    \\begin{stammEinleitung}\\input{#1}\\end{stammEinleitung}%`,
+    `  }{}%`,
+    `}`,
+    ``,
+    `% --- Konfliktfreie Stamm-Übersichtstabelle (nutzt longtable/array/booktabs, falls geladen) ---`,
+    `\\providecommand{\\lgBranchOverviewStart}[5]{%`,
+    `  \\section*{#1}%`,
+    `  \\@ifpackageloaded{longtable}{%`,
+    `    \\@ifpackageloaded{array}{%`,
+    `      \\begin{longtable}{@{}l>{\\raggedright\\arraybackslash}p{4.0cm}>{\\raggedright\\arraybackslash}p{3.4cm}rr@{}}%`,
+    `    }{%`,
+    `      \\begin{longtable}{@{}lp{4.0cm}p{3.4cm}rr@{}}%`,
+    `    }%`,
+    `    \\@ifpackageloaded{booktabs}{\\toprule}{\\hline}%`,
+    `    \\textbf{#2} & \\textbf{#3} & \\textbf{#4} & \\textbf{#5} & \\textbf{S.} \\\\`,
+    `    \\@ifpackageloaded{booktabs}{\\midrule}{\\hline}%`,
+    `    \\endhead`,
+    `    \\@ifpackageloaded{booktabs}{\\bottomrule}{\\hline}%`,
+    `    \\endfoot`,
+    `  }{%`,
+    `    \\par\\noindent\\begin{tabular}{@{}lp{4.0cm}p{3.4cm}rr@{}}`,
+    `    \\hline`,
+    `    \\textbf{#2} & \\textbf{#3} & \\textbf{#4} & \\textbf{#5} & \\textbf{S.} \\\\`,
+    `    \\hline`,
+    `  }%`,
+    `}`,
+    `\\providecommand{\\lgBranchOverviewRow}[6]{%`,
+    `  \\hspace*{\\dimexpr 1.0em*\\numexpr#1-1\\relax\\relax}{[}#2{]} & #3 & #4 & #5 & S.~\\pageref{#6} \\\\`,
+    `}`,
+    `\\providecommand{\\lgBranchOverviewEnd}{%`,
+    `  \\@ifpackageloaded{longtable}{\\end{longtable}}{\\hline\\end{tabular}\\par\\medskip}%`,
+    `}`,
+    ``,
+    `% --- Übersteuerbare Stil-Makros für Code- und Namens-Slot ---`,
+    `\\providecommand{\\lgCodeFmt}[1]{\\textbf{#1}}`,
+    `\\providecommand{\\lgNameFmt}[1]{\\textbf{#1}}`,
     ``,
     `% --- Strukturiertes 5-Argumente Personenmakro (minipage-frei mit \\hangindent) ---`,
     `% #1 = Einrückungsstufe (0, 1, 2, ...) | #2 = Label-Key | #3 = Code-Slot | #4 = Name-Slot | #5 = Details-Slot`,
-    `\\newcommand{\\genealogieEintrag}[5]{%`,
+    `\\providecommand{\\genealogieEintrag}[5]{%`,
     `  \\par`,
     `  \\ifnum\\lgPrevGen<0`,
     `    \\vspace{\\genSepSame}%`,
@@ -1492,50 +1729,55 @@ function generateFormatFile(
     `  \\fi`,
     `  \\global\\lgPrevGen=#1\\relax`,
     `  \\begingroup`,
-    `  \\edef\\currentIndent{\\the\\dimexpr #1\\genIndentBase\\relax}%`,
-    `  \\edef\\currentHang{\\the\\dimexpr #1\\genIndentBase + 1.5em\\relax}%`,
+    `  \\count0=#1\\relax`,
+    `  \\ifnum\\count0>\\lgMaxIndentLevel\\count0=\\lgMaxIndentLevel\\fi`,
+    `  \\edef\\currentIndent{\\the\\dimexpr \\count0\\genIndentBase\\relax}%`,
+    `  \\edef\\currentHang{\\the\\dimexpr \\count0\\genIndentBase + 1.5em\\relax}%`,
     `  \\noindent\\hangindent=\\currentHang\\hangafter=1\\hspace*{\\currentIndent}%`,
-    `  \\phantomsection\\label{#2}%`,
-    `  \\if\\relax\\detokenize{#3}\\relax\\else\\textbf{#3}\\space\\fi%`,
-    `  \\if\\relax\\detokenize{#4}\\relax\\else\\textbf{#4}\\space\\fi%`,
+    `  \\if\\relax\\detokenize{#2}\\relax\\else\\@ifundefined{phantomsection}{}{\\phantomsection}\\label{#2}\\fi%`,
+    `  \\if\\relax\\detokenize{#3}\\relax\\else\\lgCodeFmt{#3}\\space\\fi%`,
+    `  \\if\\relax\\detokenize{#4}\\relax\\else\\lgNameFmt{#4}\\space\\fi%`,
     `  #5\\par%`,
     `  \\endgroup`,
     `}`,
     ``,
     `% --- Strukturiertes 3-Argumente Ehemakro (minipage-frei mit \\hangindent) ---`,
     `% #1 = Einrückungsstufe | #2 = Ehesymbol/Nummer | #3 = Ehepartner-Details`,
-    `\\newcommand{\\genealogieEhe}[3]{%`,
+    `\\providecommand{\\genealogieEhe}[3]{%`,
     `  \\par\\nopagebreak\\vspace{\\genSepMarriage}%`,
     `  \\begingroup`,
-    `  \\edef\\currentIndent{\\the\\dimexpr #1\\genIndentBase + 1.5em\\relax}%`,
-    `  \\edef\\currentHang{\\the\\dimexpr #1\\genIndentBase + 2.8em\\relax}%`,
+    `  \\count0=#1\\relax`,
+    `  \\ifnum\\count0>\\lgMaxIndentLevel\\count0=\\lgMaxIndentLevel\\fi`,
+    `  \\edef\\currentIndent{\\the\\dimexpr \\count0\\genIndentBase + 1.5em\\relax}%`,
+    `  \\edef\\currentHang{\\the\\dimexpr \\count0\\genIndentBase + 2.8em\\relax}%`,
     `  \\noindent\\hangindent=\\currentHang\\hangafter=1\\hspace*{\\currentIndent}%`,
     `  \\textbf{#2}\\space #3\\par%`,
     `  \\endgroup`,
     `}`,
-    ``
-  );
+    ``,
+    `\\makeatother`,
+    ``,
+  ];
 
   const texContent = lines.join('\n');
   const previewHtml = `
     <div class="master-doc-preview">
-      <h3>🎨 Globale Formatierung: <code>Buchformat.tex</code></h3>
-      <p class="preview-meta-note">🛡️ Zentrale Formatierungsdatei (Standard-Buchsatz mit <code>microtype</code>, <code>scrlayer-scrpage</code>, <code>graphicx</code> und <code>stammEinleitung</code>).</p>
+      <h3>🎨 Konfliktfreies Makro-Paket: <code>export/lineagegraph-format.tex</code></h3>
+      <p class="preview-meta-note">Reine <code>\\providecommand</code>-Makros &amp; Längen ohne globale Dokument-Pakete. Frei einbindbar in jede eigene <code>main.tex</code> via <code>\\input{export/lineagegraph-format}</code>.</p>
       <div class="preview-info-grid">
-        <div><strong>Seitenränder:</strong> ${tpl.marginMm} mm ${isBook ? '(+ 8 mm Bindekorrektur)' : ''}</div>
         <div><strong>Einrückung / Abstand:</strong> ${tpl.indentStepEm} em / ${tpl.entrySpacingEm} em</div>
-        <div><strong>Bildpfade:</strong> <code>Bilder/</code>, <code>${escapeHtmlText(textsSubdir)}/Bilder/</code></div>
-        <div><strong>Register (imakeidx):</strong> ${tpl.enableIndexGeneration ? 'Personen & Orte aktiv' : 'Deaktiviert'}</div>
+        <div><strong>Gliederung:</strong> <code>\\lgBranchHeading{1..n}{label}{titel}</code></div>
+        <div><strong>Intros:</strong> <code>\\lgLoadIntroIfExists{texte/intros/...}</code></div>
+        <div><strong>Register-Helfer:</strong> ${tpl.enableIndexGeneration ? '<code>\\lgIndexPerson</code> &amp; <code>\\lgIndexPlace</code> aktiv' : 'Deaktiviert'}</div>
       </div>
-      <pre class="preview-code-snippet">${escapeHtmlText(lines.slice(0, 36).join('\n'))}\n...</pre>
+      <pre class="preview-code-snippet">${escapeHtmlText(lines.slice(0, 44).join('\n'))}\n...</pre>
     </div>
   `;
 
   return {
-    fileName: 'Buchformat.tex',
-    label: 'Format (Buchformat.tex)',
+    fileName: 'export/lineagegraph-format.tex',
+    label: 'Format (lineagegraph-format.tex)',
     role: 'format',
-    isMasterFile: false,
     isMainFile: false,
     entryCount: 0,
     maxGeneration: 0,
@@ -1544,202 +1786,185 @@ function generateFormatFile(
   };
 }
 
-function generateMasterFile(
-  baseFileName: string,
-  structureFileName: string,
-  textsSubdir: string,
-  options: LatexExportOptions,
-  rootName: string
-): GeneratedLatexFile {
-  const tpl = options.template;
-  const isBook = tpl.documentClass === 'scrbook';
-  const title = options.customDocumentTitle.trim() || `Familienchronik ${rootName}`;
-  const subtitle = options.customDocumentSubtitle.trim() || 'Genealogisches Familienbuch';
-  const masterName = `${baseFileName}_gesamt.tex`;
-
+/**
+ * Erzeugt die einmalige Starter-Datei main.tex für den Starter-Dialog und den Einmal-Export.
+ */
+export function generateStarterMainTex(options: LatexStarterProjectOptions): string {
+  const locDef = getLocaleDefinition(options.locale);
+  const isBook = options.documentClass === 'scrbook';
+  const isKoma = options.documentClass === 'scrbook' || options.documentClass === 'scrartcl';
+  const title = options.title.trim() || 'Familienchronik';
+  const subtitle = options.subtitle.trim() || 'Genealogisches Familienbuch';
   const docOpts = isBook
-    ? `${tpl.fontSize},${tpl.paperSize},twoside=true,open=right`
-    : `${tpl.fontSize},${tpl.paperSize}`;
+    ? `${options.fontSize},${options.paperSize},twoside=true,open=right`
+    : `${options.fontSize},${options.paperSize}`;
 
   const lines: string[] = [
     `% ============================================================================`,
-    `% LineageGraph Master-Dokument (Schicht 1 — GESCHÜTZT vor Überschreiben)`,
-    `% Beschreibt nur den Buchrahmen, Titel, globale Formatierung & Kapitel-Abfolge.`,
-    `% Eigene Kapitel im Ordner '${textsSubdir}/' mit \\input{${textsSubdir}/...} einbinden.`,
+    `% Familienbuch Master-Dokument (main.tex — Ihr Eigentum, nie durch Sync überschrieben)`,
+    `% Kompiliert mit: ${options.engine === 'lualatex' ? 'LuaLaTeX' : 'pdfLaTeX'} (2–3 Läufe für Verweise & Register)`,
     `% ============================================================================`,
-    `\\documentclass[${docOpts}]{${tpl.documentClass}}`,
+    `\\documentclass[${docOpts}]{${options.documentClass}}`,
     ``,
-    `\\input{Buchformat}`,
+  ];
+
+  if (options.engine === 'lualatex') {
+    lines.push(
+      `\\usepackage{fontspec}`,
+      `% Optional eigene Buchschrift aktivieren:`,
+      `% \\setmainfont{Libertinus Serif}`
+    );
+  } else {
+    lines.push(
+      `\\usepackage[utf8]{inputenc}`,
+      `\\usepackage[T1]{fontenc}`,
+      `\\usepackage{lmodern}`,
+      `\\usepackage{textcomp}`
+    );
+  }
+
+  lines.push(
+    `\\usepackage[${locDef.latexBabel || 'ngerman'}]{babel}`,
+    `\\usepackage[left=${options.marginMm}mm,right=${options.marginMm}mm,top=${options.marginMm}mm,bottom=${options.marginMm}mm${isBook ? ',bindingoffset=8mm' : ''}]{geometry}`,
+    `\\usepackage{microtype}`,
+    `\\usepackage{graphicx}`,
+    `\\graphicspath{{bilder/}{texte/bilder/}}`,
+    `\\usepackage{longtable,booktabs,array}`,
+    `\\usepackage[hidelinks]{hyperref}`
+  );
+
+  if (isKoma) {
+    lines.push(
+      `\\usepackage[automark]{scrlayer-scrpage}`,
+      `\\pagestyle{scrheadings}`,
+      `\\clearpairofpagestyles`,
+      `\\ohead{\\headmark}`,
+      `\\ofoot{\\pagemark}`
+    );
+  }
+
+  if (options.enableIndexGeneration) {
+    const persTitle = options.locale === 'en' ? 'Index of Persons' : 'Personenregister';
+    const placeTitle = options.locale === 'en' ? 'Index of Places' : 'Ortsregister';
+    lines.push(
+      `\\usepackage{imakeidx}`,
+      `\\makeindex[name=personen,title={${persTitle}},columns=2,intoc]`,
+      `\\makeindex[name=orte,title={${placeTitle}},columns=2,intoc]`
+    );
+  }
+
+  lines.push(
+    ``,
+    `% --- LineageGraph Genealogie-Makros (konfliktfrei via \\providecommand) ---`,
+    `% Tipp: Eigene Überschreibungen (z. B. \\newcommand{\\lgBranchHeading}[3]{...}) VOR dieser Zeile definieren.`,
+    `\\input{export/lineagegraph-format}`,
     ``,
     `\\title{${escapeLatexText(title)}}`,
-    ...(isBook || tpl.documentClass === 'scrartcl'
-      ? [`\\subtitle{${escapeLatexText(subtitle)}}`]
-      : []),
+    ...(isKoma ? [`\\subtitle{${escapeLatexText(subtitle)}}`] : []),
     `\\author{}`,
     `\\date{\\today}`,
     ``,
-    `\\begin{document}`,
-  ];
+    `\\begin{document}`
+  );
 
   if (isBook) {
     lines.push(
       `\\frontmatter`,
-      ...(tpl.includeHeaderInfo ? [`\\maketitle`, `\\tableofcontents`] : []),
-      `% --- Eigene Vorspann-Kapitel (römische Seitenzahlen):`,
-      `% \\input{${textsSubdir}/Vorwort}`,
+      `\\maketitle`,
+      `\\tableofcontents`,
+      `% Eigene Vorspann-Kapitel:`,
+      `% \\input{texte/vorwort}`,
       ``,
       `\\mainmatter`,
-      `% --- Eigene Hauptkapitel vor der Stammfolge:`,
-      `% \\input{${textsSubdir}/Geschichte}`,
+      `% Eigene Kapitel vor der Stammfolge:`,
+      `% \\input{texte/familiengeschichte}`,
       ``,
-      `% --- Automatisch orchestrierte Stammfolge (lädt Texte/*_intro.tex -> Stammbaum/*):`,
-      `\\input{${structureFileName.replace(/\.tex$/, '')}}`,
+      `% --- 100 % generierte Stammfolge (inkl. optionaler Intros aus texte/intros/) ---`,
+      `\\input{export/stammfolge}`,
       ``,
-      `% --- Eigene Kapitel nach der Stammfolge:`,
-      `% \\input{${textsSubdir}/Anhang}`
+      `% Eigene Kapitel nach der Stammfolge:`,
+      `% \\input{texte/anhang}`
     );
-    if (tpl.enableIndexGeneration) {
-      lines.push(
-        ``,
-        `\\backmatter`,
-        `\\printindex[personen]`,
-        `\\printindex[orte]`
-      );
+    if (options.enableIndexGeneration) {
+      lines.push(``, `\\backmatter`, `\\printindex[personen]`, `\\printindex[orte]`);
     }
   } else {
     lines.push(
-      ...(tpl.includeHeaderInfo ? [`\\maketitle`, `\\tableofcontents`, `\\newpage`] : []),
-      `% --- Eigene Kapitel vor der Stammfolge:`,
-      `% \\input{${textsSubdir}/Vorwort}`,
+      `\\maketitle`,
+      `\\tableofcontents`,
+      `\\newpage`,
+      `% Eigene Abschnitte vor der Stammfolge:`,
+      `% \\input{texte/vorwort}`,
       ``,
-      `\\input{${structureFileName.replace(/\.tex$/, '')}}`,
+      `% --- 100 % generierte Stammfolge ---`,
+      `\\input{export/stammfolge}`,
       ``,
-      `% --- Eigene Kapitel nach der Stammfolge:`,
-      `% \\input{${textsSubdir}/Anhang}`
+      `% Eigene Abschnitte nach der Stammfolge:`,
+      `% \\input{texte/anhang}`
     );
-    if (tpl.enableIndexGeneration) {
+    if (options.enableIndexGeneration) {
       lines.push(``, `\\clearpage`, `\\printindex[personen]`, `\\printindex[orte]`);
     }
   }
 
   lines.push(``, `\\end{document}`, ``);
-
-  const texContent = lines.join('\n');
-  const previewHtml = `
-    <div class="master-doc-preview">
-      <h3>📘 Master-Dokument: <code>${escapeHtmlText(masterName)}</code></h3>
-      <p class="preview-meta-note">🛡️ Schlankes Rahmen-Dokument im Stammverzeichnis (wird beim Synchronisieren geschützt). Formatierung liegt in <code>Buchformat.tex</code>.</p>
-      <div class="preview-info-grid">
-        <div><strong>Dokumentklasse:</strong> <code>${escapeHtmlText(tpl.documentClass)}</code> (${escapeHtmlText(tpl.paperSize)}, ${escapeHtmlText(tpl.fontSize)})</div>
-        <div><strong>Buchsatz:</strong> ${isBook ? 'twoside, frontmatter/mainmatter/backmatter' : 'einseitig'}</div>
-        <div><strong>Stammfolge-Einbindung:</strong> <code>\\input{${escapeHtmlText(structureFileName.replace(/\.tex$/, ''))}}</code></div>
-        <div><strong>Register:</strong> ${tpl.enableIndexGeneration ? 'Personen & Orte aktiv' : 'Deaktiviert'}</div>
-      </div>
-      <pre class="preview-code-snippet">${escapeHtmlText(texContent)}</pre>
-    </div>
-  `;
-
-  return {
-    fileName: masterName,
-    label: `Master (${masterName})`,
-    role: 'master',
-    isMasterFile: true,
-    isMainFile: false,
-    entryCount: 0,
-    maxGeneration: 0,
-    texContent,
-    previewHtml,
-  };
-}
-
-function generateIntroWrapperFile(
-  introFileName: string,
-  dataFileName: string,
-  headingCmd: string,
-  headingTitle: string,
-  labelKey: string,
-  tabLabel: string
-): GeneratedLatexFile {
-  const lines: string[] = [
-    `% ============================================================================`,
-    `% Geschützte Intro- & Kapitel-Datei (${introFileName})`,
-    `% Sie können zwischen \\begin{stammEinleitung} und \\end{stammEinleitung} beliebig`,
-    `% viel eigenen Text und Bilder (\\includegraphics{...}) ergänzen.`,
-    `% Bei vorhandenem Text setzt LaTeX automatisch einen Seitenumbruch vor den Daten.`,
-    `% ============================================================================`,
-    `${headingCmd}{${escapeLatexText(headingTitle)}}`,
-    `\\label{${labelKey}}`,
-    ``,
-    `\\begin{stammEinleitung}`,
-    `% Optionaler Einleitungstext zu diesem Abschnitt`,
-    `\\end{stammEinleitung}`,
-    ``,
-    `\\input{${dataFileName.replace(/\.tex$/, '')}}`,
-    ``,
-  ];
-
-  const texContent = lines.join('\n');
-  const previewHtml = `
-    <div class="master-doc-preview">
-      <h3>✍️ Intro-Hülle: <code>${escapeHtmlText(introFileName)}</code></h3>
-      <p class="preview-meta-note">🛡️ Geschützt: Wird nur angelegt, falls noch nicht vorhanden. Eigener Text in <code>stammEinleitung</code> erzwingt automatisch einen Seitenumbruch vor <code>${escapeHtmlText(dataFileName)}</code>.</p>
-      <pre class="preview-code-snippet">${escapeHtmlText(texContent)}</pre>
-    </div>
-  `;
-
-  return {
-    fileName: introFileName,
-    label: tabLabel,
-    role: 'intro',
-    isMasterFile: false,
-    isMainFile: false,
-    entryCount: 0,
-    maxGeneration: 0,
-    texContent,
-    previewHtml,
-  };
+  return lines.join('\n');
 }
 
 function generateStructureFile(
-  baseFileName: string,
-  treeSubdir: string,
-  textsSubdir: string,
-  mainDataFileName: string,
-  activeBranches: DetectedBranchInfo[],
-  options: LatexExportOptions,
   rootNode: ResolvedExportNode | undefined,
-  mainEntryCount: number
+  rootFullName: string,
+  rootCode: string,
+  rootIntroRelPath: string,
+  rootIntroExists: boolean,
+  mainEntryCount: number,
+  ancestorsFile: GeneratedLatexFile | null,
+  activeBranches: DetectedBranchInfo[],
+  options: LatexExportOptions
 ): GeneratedLatexFile {
-  const structureFileName = `${treeSubdir}/${baseFileName}_stammfolge.tex`;
+  const isEn = options.locale === 'en';
   const lines: string[] = [
     `% ============================================================================`,
-    `% LineageGraph Auto-Gliederung (Schicht 2 — AUTO-UPDATE)`,
-    `% Lädt automatisch alle geschützten Intro-Dateien aus '${textsSubdir}/' in`,
-    `% genealogischer Reihenfolge. Neue Stämme werden automatisch eingehängt.`,
-    `% Optional können Sie zwischen Stämmen freie Dateien '*_nach.tex' ablegen.`,
+    `% LineageGraph Orchestrierung (export/stammfolge.tex — AUTO-SYNC)`,
+    `% Steuert Stamm-Übersicht, hierarchische Kapitel (\\lgBranchHeading{1..n}),`,
+    `% optionale Intro-Fragmente (\\lgLoadIntroIfExists) und flache Daten-Dateien.`,
     `% ============================================================================`,
     ``,
   ];
 
   const htmlParts: string[] = [
     `<div class="structure-preview">`,
-    `<h3>📑 Auto-Gliederung & Stamm-Übersicht (<code>${escapeHtmlText(structureFileName)}</code>)</h3>`,
+    `<h3>📑 Stammfolge-Orchestrierung (<code>export/stammfolge.tex</code>)</h3>`,
   ];
 
+  // 1. Hierarchische Stamm-Übersichtstabelle
   if (options.template.enableBranchOverviewTable && activeBranches.length > 0) {
+    const overviewTitle = isEn ? 'Branch Overview' : 'Stamm-Übersicht';
+    const colBranch = isEn ? 'Branch' : 'Stamm';
+    const colHead = isEn ? 'Progenitor' : 'Stamm-Oberhaupt';
+    const colDates = isEn ? 'Vital Dates' : 'Lebensdaten';
+    const colCount = isEn ? 'Entries' : 'Einträge';
+
     lines.push(
-      `\\section*{Stamm-Übersicht}`,
-      `\\begin{longtable}{@{}l>{\\raggedright\\arraybackslash}p{3.8cm}>{\\raggedright\\arraybackslash}p{3.4cm}rr@{}}`,
-      `\\toprule`,
-      `\\textbf{Stamm} & \\textbf{Stammmutter / Stammvater} & \\textbf{Lebensdaten} & \\textbf{Personen} & \\textbf{Seite} \\\\`,
-      `\\midrule`,
-      `\\endhead`,
-      `\\bottomrule`,
-      `\\endfoot`
+      `\\lgBranchOverviewStart{${overviewTitle}}{${colBranch}}{${colHead}}{${colDates}}{${colCount}}`
+    );
+
+    const rootLife = rootNode
+      ? [
+          rootNode.person.birth_date ? `* ${rootNode.person.birth_date}` : '',
+          rootNode.person.death_date ? `† ${rootNode.person.death_date}` : '',
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : '';
+
+    lines.push(
+      `\\lgBranchOverviewRow{1}{${escapeLatexText(rootCode)}}{${escapeLatexText(rootFullName)}}{${escapeLatexText(rootLife || '—')}}{${mainEntryCount}}{stamm:hauptstamm}`
     );
 
     htmlParts.push(
-      `<table class="preview-overview-table"><thead><tr><th>Stamm</th><th>Stamm-Oberhaupt</th><th>Lebensdaten</th><th>Personen</th><th>Datei / Seite</th></tr></thead><tbody>`
+      `<table class="preview-overview-table"><thead><tr><th>${colBranch}</th><th>${colHead}</th><th>${colDates}</th><th>${colCount}</th><th>Ebene / Datei</th></tr></thead><tbody>`,
+      `<tr><td><strong>[${escapeHtmlText(rootCode)}]</strong></td><td>${escapeHtmlText(rootFullName)}</td><td>${escapeHtmlText(rootLife || '—')}</td><td>${mainEntryCount}</td><td><code>E1 · stamm_hauptstamm.tex</code></td></tr>`
     );
 
     for (const b of activeBranches) {
@@ -1747,58 +1972,83 @@ function generateStructureFile(
         .filter(Boolean)
         .join(', ');
       lines.push(
-        `{[}${escapeLatexText(b.code)}{]} & ${escapeLatexText(b.name)} & ${escapeLatexText(life || '—')} & ${b.descendantCount} & S.~\\pageref{stamm:${b.safeFileCode}} \\\\`
+        `\\lgBranchOverviewRow{${b.headingLevel}}{${escapeLatexText(b.code)}}{${escapeLatexText(b.name)}}{${escapeLatexText(life || '—')}}{${b.directEntryCount}}{stamm:${b.safeFileCode}}`
       );
+      const indentPx = Math.max(0, (b.headingLevel - 1) * 14);
       htmlParts.push(
-        `<tr><td><strong>[${escapeHtmlText(b.code)}]</strong></td><td>${escapeHtmlText(b.name)}</td><td>${escapeHtmlText(life || '—')}</td><td>${b.descendantCount}</td><td><code>${escapeHtmlText(b.fileName)}</code></td></tr>`
+        `<tr><td style="padding-left:${indentPx}px"><strong>[${escapeHtmlText(b.code)}]</strong></td><td>${escapeHtmlText(b.name)}</td><td>${escapeHtmlText(life || '—')}</td><td>${b.directEntryCount}</td><td><span class="preview-branch-link" data-target-branch="${escapeHtmlText(b.fileName)}">E${b.headingLevel} · ${escapeHtmlText(b.fileName.replace('export/stammbaum/', ''))}</span></td></tr>`
       );
     }
 
-    lines.push(`\\end{longtable}`, ``);
+    lines.push(`\\lgBranchOverviewEnd`, ``);
     htmlParts.push(`</tbody></table>`);
   }
 
-  const rootLabel = rootNode
-    ? [rootNode.person.given_name, rootNode.person.surname].filter(Boolean).join(' ')
-    : baseFileName;
-  const mainIntroNoExt = `${textsSubdir}/${baseFileName}_intro`;
-  const mainAfterHook = `${textsSubdir}/${baseFileName}_nach.tex`;
+  // 2. Optionaler Vorfahren-Block oberhalb des Stammahns
+  if (ancestorsFile) {
+    const ancHeading = isEn
+      ? `Ancestors of ${rootFullName}`
+      : `Vorfahren von ${rootFullName}`;
+    lines.push(
+      `% --- Vorfahren oberhalb des Stammahns ---`,
+      `\\lgBranchHeading{1}{stamm:vorfahren}{${escapeLatexText(ancHeading)}}`,
+      `\\input{export/stammbaum/stamm_vorfahren}`,
+      ``
+    );
+    htmlParts.push(
+      `<div class="preview-structure-item"><strong>E1 · ${escapeHtmlText(ancHeading)}</strong> (${ancestorsFile.entryCount} Einträge) → <span class="preview-branch-link" data-target-branch="${escapeHtmlText(ancestorsFile.fileName)}"><code>${escapeHtmlText(ancestorsFile.fileName)}</code></span></div>`
+    );
+  }
 
+  // 3. Gemeinsames Hauptkapitel (Ebene 1): Stammahn / Vorlauf
+  const mainHeading = isEn
+    ? `Main Lineage [${rootCode}] — ${rootFullName}`
+    : `Hauptstamm [${rootCode}] — ${rootFullName}`;
   lines.push(
-    `% --- Hauptstamm / Vorlauf ---`,
-    `\\input{${mainIntroNoExt}}`,
-    `\\InputIfFileExists{${mainAfterHook}}{}{}`,
+    `% --- Gemeinsames Hauptkapitel (Ebene 1): Stammahn / Vorlauf ---`,
+    `\\lgBranchHeading{1}{stamm:hauptstamm}{${escapeLatexText(mainHeading)}}`,
+    `\\lgLoadIntroIfExists{${rootIntroRelPath}}`,
+    `\\input{export/stammbaum/stamm_hauptstamm}`,
     ``
   );
 
   htmlParts.push(
-    `<div class="preview-structure-item"><strong>Hauptstamm / Vorlauf:</strong> ${escapeHtmlText(rootLabel)} (${mainEntryCount} Einträge) → <code>${escapeHtmlText(mainIntroNoExt)}.tex</code> → <code>${escapeHtmlText(mainDataFileName)}</code></div>`
+    `<div class="preview-structure-item"><strong>E1 · ${escapeHtmlText(mainHeading)}</strong> (${mainEntryCount} Einträge)<br/>Intro: <code>${escapeHtmlText(rootIntroRelPath)}</code> ${rootIntroExists ? '✍️' : '(optional)'} → <span class="preview-branch-link" data-target-branch="export/stammbaum/stamm_hauptstamm.tex"><code>export/stammbaum/stamm_hauptstamm.tex</code></span></div>`
   );
 
+  // 4. Hierarchische Stämme (Ebene 2, 3, 4, ...)
   for (const b of activeBranches) {
-    const introNoExt = `${textsSubdir}/${baseFileName}-${b.safeFileCode}_intro`;
-    const afterHook = `${textsSubdir}/${baseFileName}-${b.safeFileCode}_nach.tex`;
-    const kindLabel = b.isAutoDeferred ? 'Zweig' : 'Stamm';
+    const life = [b.birthDate ? `* ${b.birthDate}` : '', b.deathDate ? `† ${b.deathDate}` : '']
+      .filter(Boolean)
+      .join(', ');
+    const titleSuffix = life ? ` (${life})` : '';
+    const branchTitle = isEn
+      ? `Branch [${b.code}] — ${b.name}${titleSuffix}`
+      : `Stamm [${b.code}] — ${b.name}${titleSuffix}`;
+    const inputNoExt = b.fileName.replace(/\.tex$/, '');
+
     lines.push(
-      `% --- ${kindLabel} [${b.code}]: ${escapeLatexText(b.name)} ---`,
-      `\\input{${introNoExt}}`,
-      `\\InputIfFileExists{${afterHook}}{}{}`,
+      `% --- Ebene ${b.headingLevel}: Stamm [${b.code}] (${b.name}) ---`,
+      `\\lgBranchHeading{${b.headingLevel}}{stamm:${b.safeFileCode}}{${escapeLatexText(branchTitle)}}`,
+      `\\lgLoadIntroIfExists{${b.introRelPath}}`,
+      `\\input{${inputNoExt}}`,
       ``
     );
+
+    const indentPx = Math.max(0, (b.headingLevel - 1) * 16);
     htmlParts.push(
-      `<div class="preview-structure-item"><strong>${kindLabel} [${escapeHtmlText(b.code)}]:</strong> ${escapeHtmlText(b.name)} (${b.descendantCount} Einträge) → <code>${escapeHtmlText(introNoExt)}.tex</code> → <code>${escapeHtmlText(b.fileName)}</code></div>`
+      `<div class="preview-structure-item" style="margin-left:${indentPx}px"><strong>E${b.headingLevel} · Stamm [${escapeHtmlText(b.code)}] — ${escapeHtmlText(b.name)}</strong> (${b.directEntryCount} Einträge)<br/>Intro: <code>${escapeHtmlText(b.introRelPath)}</code> ${b.introExists ? '✍️' : '(optional)'} → <span class="preview-branch-link" data-target-branch="${escapeHtmlText(b.fileName)}"><code>${escapeHtmlText(b.fileName)}</code></span></div>`
     );
   }
 
   htmlParts.push(`</div>`);
 
   return {
-    fileName: structureFileName,
-    label: `Gliederung (${baseFileName}_stammfolge.tex)`,
+    fileName: 'export/stammfolge.tex',
+    label: 'Gliederung (stammfolge.tex)',
     role: 'structure',
-    isMasterFile: false,
     isMainFile: false,
-    entryCount: activeBranches.length + 1,
+    entryCount: activeBranches.length + 1 + (ancestorsFile ? 1 : 0),
     maxGeneration: 0,
     texContent: lines.join('\n'),
     previewHtml: htmlParts.join('\n'),
@@ -1809,13 +2059,15 @@ function renderBranchDataFile(
   fileName: string,
   label: string,
   isMainFile: boolean,
+  headingLevel: number,
   branchInfo: DetectedBranchInfo | undefined,
+  introRelPath: string,
+  introExists: boolean,
   startPersonId: string,
   nodesById: Map<string, ResolvedExportNode>,
-  splitRootSet: Set<string>,
+  activeSplitRootSet: Set<string>,
   branchByPersonId: Map<string, DetectedBranchInfo>,
   options: LatexExportOptions,
-  globalStammahnLookup: Map<string, GlobalStammahnEntry>,
   allPersonMap: Map<string, Person>
 ): GeneratedLatexFile {
   const codeAst = parseMaskAst(options.template.codeMask);
@@ -1826,7 +2078,7 @@ function renderBranchDataFile(
 
   const texLines: string[] = [
     `% ============================================================================`,
-    `% LineageGraph Reine Daten-Datei (Schicht 3 — AUTO-UPDATE)`,
+    `% LineageGraph Reine Daten-Datei (AUTO-SYNC — keine \\input-Ketten)`,
     `% Datei: ${fileName}`,
     `% ============================================================================`,
     ``,
@@ -1835,28 +2087,29 @@ function renderBranchDataFile(
 
   let entryCount = 0;
   let maxGen = 0;
+  const renderedIds = new Set<string>();
 
   const renderNode = (personId: string, indentLevel: number, isBranchStart: boolean) => {
+    if (renderedIds.has(personId)) return;
     const node = nodesById.get(personId);
     if (!node) return;
+    renderedIds.add(personId);
 
     entryCount++;
     if (node.generation > maxGen) maxGen = node.generation;
 
-    // If this node is a split-branch root (and NOT the root of THIS current file),
-    // we render them as a child with a continuation pointer and STOP descending here!
-    const isSplitHere = !isBranchStart && splitRootSet.has(personId);
+    const isSplitHere = !isBranchStart && activeSplitRootSet.has(personId);
     const continuationTarget = isSplitHere ? branchByPersonId.get(personId) : undefined;
+    const entryLabelKey = isSplitHere ? `${node.labelKey}:stub` : node.labelKey;
 
     const ctx = buildPersonEvalContext(
       node,
       nodesById,
       options,
-      globalStammahnLookup,
       continuationTarget,
       spouseAst,
       allPersonMap,
-      options.template.enableIndexGeneration
+      options.template.enableIndexGeneration && !isSplitHere
     );
 
     const codeEval = cleanupRenderedMaskOutput(
@@ -1879,19 +2132,18 @@ function renderBranchDataFile(
     );
 
     const nameWithIndex = `${nameEval.latex}${ctx.indexCommandsLatex}`;
-
     texLines.push(
-      `\\genealogieEintrag{${indentLevel}}{${node.labelKey}}{${codeEval.latex}}{${nameWithIndex}}{${entryEval.latex}}`
+      `\\genealogieEintrag{${indentLevel}}{${entryLabelKey}}{${codeEval.latex}}{${nameWithIndex}}{${entryEval.latex}}`
     );
 
     if (!emitInlineSpouses && ctx.renderedSpousesLatex.length > 0) {
       ctx.renderedSpousesLatex.forEach((spTex, sIdx) => {
-        const marriageSym = ctx.renderedSpousesLatex.length > 1 ? `\\genEheSym~${sIdx + 1}.` : `\\genEheSym`;
+        const marriageSym =
+          ctx.renderedSpousesLatex.length > 1 ? `\\genEheSym~${sIdx + 1}.` : `\\genEheSym`;
         texLines.push(`\\genealogieEhe{${indentLevel}}{${marriageSym}}{${spTex}}`);
       });
     }
 
-    // Visual HTML preview entry
     const spousesHtmlBlock =
       !emitInlineSpouses && ctx.renderedSpousesHtml.length > 0
         ? ctx.renderedSpousesHtml
@@ -1920,58 +2172,88 @@ function renderBranchDataFile(
     }
   };
 
-  if (options.sourceMode === 'custom_person' && options.direction === 'ancestors') {
-    // Render sorted Kekule list
-    const sortedNodes = Array.from(nodesById.values()).sort(
-      (a, b) => Number(a.kekuleCode) - Number(b.kekuleCode)
-    );
-    for (const node of sortedNodes) {
-      entryCount++;
-      if (node.generation > maxGen) maxGen = node.generation;
-      const ctx = buildPersonEvalContext(
-        node,
-        nodesById,
-        options,
-        globalStammahnLookup,
-        undefined,
-        spouseAst,
-        allPersonMap,
-        options.template.enableIndexGeneration
-      );
-      const codeRes = evaluateMaskAst(codeAst, ctx);
-      const nameRes = evaluateMaskAst(nameAst, ctx);
-      const entryRes = evaluateMaskAst(entryAst, ctx);
-      const cClean = cleanupRenderedMaskOutput(codeRes.latex, codeRes.html);
-      const nClean = cleanupRenderedMaskOutput(nameRes.latex, nameRes.html);
-      const eClean = cleanupRenderedMaskOutput(entryRes.latex, entryRes.html);
-      const indent = Math.max(0, node.generation - 1);
-
-      texLines.push(
-        `\\genealogieEintrag{${indent}}{${node.labelKey}}{${cClean.latex}}{${nClean.latex}${ctx.indexCommandsLatex}}{${eClean.latex}}`
-      );
-      htmlEntries.push(`
-        <div class="preview-entry" style="--entry-indent: ${indent};" data-gen="${node.generation}">
-          <div class="preview-entry-main">
-            ${cClean.html ? `<span class="preview-code">${cClean.html}</span>` : ''}
-            ${nClean.html ? `<span class="preview-name">${nClean.html}</span>` : ''}
-            <span class="preview-details">${eClean.html}</span>
-          </div>
-        </div>
-      `);
-    }
-  } else {
-    renderNode(startPersonId, 0, true);
-  }
+  renderNode(startPersonId, 0, true);
 
   return {
     fileName,
     label,
     role: 'data',
-    isMasterFile: false,
     isMainFile,
+    headingLevel,
     branchCode: branchInfo?.code,
+    branchPersonId: branchInfo?.personId || startPersonId,
     branchPersonName: branchInfo?.name,
+    introRelPath,
+    introExists,
     entryCount,
+    maxGeneration: maxGen,
+    texContent: texLines.join('\n') + '\n',
+    previewHtml: `<div class="preview-entries-list">${htmlEntries.join('\n')}</div>`,
+  };
+}
+
+function renderAncestorsBlockFile(
+  ancestorNodes: ResolvedExportNode[],
+  descendantNodesById: Map<string, ResolvedExportNode>,
+  options: LatexExportOptions,
+  allPersonMap: Map<string, Person>
+): GeneratedLatexFile {
+  const codeAst = parseMaskAst(options.template.codeMask);
+  const nameAst = parseMaskAst(options.template.nameMask);
+  const entryAst = parseMaskAst(options.template.entryMask);
+  const spouseAst = parseMaskAst(options.template.spouseMask);
+
+  const texLines: string[] = [
+    `% ============================================================================`,
+    `% LineageGraph Vorfahren-Tafel oberhalb des Stammahns (AUTO-SYNC)`,
+    `% Datei: export/stammbaum/stamm_vorfahren.tex`,
+    `% ============================================================================`,
+    ``,
+  ];
+  const htmlEntries: string[] = [];
+  let maxGen = 0;
+
+  for (const node of ancestorNodes) {
+    if (node.generation > maxGen) maxGen = node.generation;
+    const ctx = buildPersonEvalContext(
+      node,
+      descendantNodesById,
+      options,
+      undefined,
+      spouseAst,
+      allPersonMap,
+      options.template.enableIndexGeneration
+    );
+
+    const codeRes = evaluateMaskAst(codeAst, ctx);
+    const nameRes = evaluateMaskAst(nameAst, ctx);
+    const entryRes = evaluateMaskAst(entryAst, ctx);
+    const cClean = cleanupRenderedMaskOutput(codeRes.latex, codeRes.html);
+    const nClean = cleanupRenderedMaskOutput(nameRes.latex, nameRes.html);
+    const eClean = cleanupRenderedMaskOutput(entryRes.latex, entryRes.html);
+    const indent = Math.max(0, node.generation - 1);
+
+    texLines.push(
+      `\\genealogieEintrag{${indent}}{${node.labelKey}}{${cClean.latex}}{${nClean.latex}${ctx.indexCommandsLatex}}{${eClean.latex}}`
+    );
+    htmlEntries.push(`
+      <div class="preview-entry" style="--entry-indent: ${indent};" data-gen="${node.generation}">
+        <div class="preview-entry-main">
+          ${cClean.html ? `<span class="preview-code">${cClean.html}</span>` : ''}
+          ${nClean.html ? `<span class="preview-name">${nClean.html}</span>` : ''}
+          <span class="preview-details">${eClean.html}</span>
+        </div>
+      </div>
+    `);
+  }
+
+  return {
+    fileName: 'export/stammbaum/stamm_vorfahren.tex',
+    label: 'Vorfahren (stamm_vorfahren.tex)',
+    role: 'data',
+    isMainFile: false,
+    headingLevel: 1,
+    entryCount: ancestorNodes.length,
     maxGeneration: maxGen,
     texContent: texLines.join('\n') + '\n',
     previewHtml: `<div class="preview-entries-list">${htmlEntries.join('\n')}</div>`,
@@ -1984,26 +2266,30 @@ export function generateLatexExport(
 ): LatexExportResult {
   const domainPersons = toDomainPersons(persons);
   const allPersonMap = new Map(domainPersons.map(p => [p.id, p]));
+  const designSubtreeSet = new Set<string>(options.designSubtreeAnchorIds || []);
+  const existingIntroFiles = options.existingIntroFiles || [];
 
-  const globalStammahnLookup = buildGlobalStammahnHenryLookup(
-    domainPersons,
-    options.rootAncestors || [],
-    options.lineagePolicy,
-    options.locale
+  const tree = buildDescendantTree(domainPersons, options);
+  const rootNode = tree.nodesById.get(tree.orderedRootId);
+  const rootFullName = rootNode
+    ? [rootNode.person.given_name, rootNode.person.surname].filter(Boolean).join(' ') || 'N.N.'
+    : 'Stammahn';
+  const rootCode = rootNode?.henryCode || options.startCode || '1';
+  const rootIntro = resolveIntroPathForPerson(
+    tree.orderedRootId,
+    rootNode?.person.surname || rootNode?.person.given_name || 'Hauptstamm',
+    existingIntroFiles
   );
 
-  const tree = buildUnifiedExportTree(domainPersons, options, globalStammahnLookup);
-  const rootNode = tree.nodesById.get(tree.orderedRootId);
-  const rootSurname = rootNode?.person.surname || rootNode?.person.given_name || 'Chronik';
-  const baseFileName = sanitizeLatexFileSlug(options.baseFileName || `Chronik_${rootSurname}`);
-  const treeSubdir = sanitizeLatexFileSlug(options.treeSubdir || 'Stammbaum');
-  const textsSubdir = sanitizeLatexFileSlug(options.textsSubdir || 'Texte');
-  const structureFileName = `${treeSubdir}/${baseFileName}_stammfolge.tex`;
-  const mainDataFileName = `${treeSubdir}/${baseFileName}.tex`;
+  // Prüfen, ob oberhalb des Stammahns Vorfahren existieren
+  const ancestorNodes = rootNode
+    ? buildAncestorsNodes(rootNode.person, allPersonMap, options.locale, 6)
+    : [];
+  const hasKnownAncestors = ancestorNodes.length > 0;
 
-  // Compute generation summary & all available branch candidates (any person with children, gen >= 2)
+  // Generationen-Statistik & Kandidaten-Baum (alle Nachkommen ab Gen. 2 mit Kindern)
   const genStats = new Map<number, { count: number; withChildren: number }>();
-  const allAvailableBranches: DetectedBranchInfo[] = [];
+  const candidateIdSet = new Set<string>();
 
   for (const node of tree.nodesById.values()) {
     const st = genStats.get(node.generation) || { count: 0, withChildren: 0 };
@@ -2012,33 +2298,107 @@ export function generateLatexExport(
     genStats.set(node.generation, st);
 
     if (node.generation >= 2 && node.childrenIds.length > 0) {
-      // Count descendants in subtree
-      let descCount = 0;
-      const countSub = (pid: string) => {
-        const n = tree.nodesById.get(pid);
-        if (!n) return;
-        descCount++;
-        for (const c of n.childrenIds) countSub(c);
-      };
-      countSub(node.person.id);
-
-      const code = node.henryCode || node.zweigCode;
-      const safeFileCode = sanitizeLatexLabel(code);
-      allAvailableBranches.push({
-        personId: node.person.id,
-        code,
-        safeFileCode,
-        name: [node.person.given_name, node.person.surname].filter(Boolean).join(' ') || 'N.N.',
-        surname: node.person.surname || '',
-        givenName: node.person.given_name || '',
-        birthDate: node.person.birth_date || '',
-        deathDate: node.person.death_date || '',
-        generation: node.generation,
-        descendantCount: descCount,
-        fileName: `${treeSubdir}/${baseFileName}-${safeFileCode}.tex`,
-        isDesignSubtree: tree.designSubtreeRootIds.has(node.person.id),
-      });
+      candidateIdSet.add(node.person.id);
     }
+  }
+
+  // Aktive Stamm-Anker bestimmen (ohne deferredSiblingSet!)
+  const activeSplitIdSet = new Set<string>();
+  if (options.useManualBranchSelection || options.selectedBranchIds.length > 0) {
+    for (const id of options.selectedBranchIds) {
+      if (candidateIdSet.has(id)) {
+        activeSplitIdSet.add(id);
+      }
+    }
+  } else if (options.branchSplitGeneration && options.branchSplitGeneration >= 2) {
+    for (const cid of candidateIdSet) {
+      const node = tree.nodesById.get(cid);
+      if (
+        node &&
+        (designSubtreeSet.has(cid) || node.generation === options.branchSplitGeneration)
+      ) {
+        activeSplitIdSet.add(cid);
+      }
+    }
+  }
+
+  // Hilfsfunktion: zählt Einträge im Subtree (vollständig vs. direkt ohne tiefere aktive Splits)
+  const countSubtreeEntries = (startId: string, stopAtNestedSplits: boolean): number => {
+    let count = 0;
+    const seen = new Set<string>();
+    const walk = (pid: string, isStart: boolean) => {
+      if (seen.has(pid)) return;
+      const n = tree.nodesById.get(pid);
+      if (!n) return;
+      seen.add(pid);
+      count++;
+      if (!isStart && stopAtNestedSplits && activeSplitIdSet.has(pid)) return;
+      for (const c of n.childrenIds) walk(c, false);
+    };
+    walk(startId, true);
+    return count;
+  };
+
+  // Kandidaten mit hierarchischer Tiefe und dynamischer Kapitel-Ebene (2 = unter Hauptkapitel, 3 = Unterstamm, ...)
+  const allAvailableBranches: DetectedBranchInfo[] = [];
+
+  for (const pid of candidateIdSet) {
+    const node = tree.nodesById.get(pid)!;
+
+    // Nächsten Eltern-Kandidaten & Tiefe im Kandidatenbaum bestimmen
+    let treeDepth = 0;
+    let parentCandidateId: string | null = null;
+    let parentBranchId: string | null = null;
+    let selectedAncestorCount = 0;
+
+    let cursor = node.parentId;
+    const seenAncestors = new Set<string>([pid]);
+    while (cursor && !seenAncestors.has(cursor)) {
+      seenAncestors.add(cursor);
+      if (candidateIdSet.has(cursor)) {
+        if (!parentCandidateId) parentCandidateId = cursor;
+        treeDepth++;
+      }
+      if (activeSplitIdSet.has(cursor)) {
+        if (!parentBranchId) parentBranchId = cursor;
+        selectedAncestorCount++;
+      }
+      cursor = tree.nodesById.get(cursor)?.parentId || null;
+    }
+
+    const code = node.henryCode || node.zweigCode;
+    const safeFileCode = sanitizeLatexLabel(code);
+    const fullName = [node.person.given_name, node.person.surname].filter(Boolean).join(' ') || 'N.N.';
+    const fileSlug = sanitizeLatexFileSlug(node.person.surname || node.person.given_name || safeFileCode);
+    const introResolved = resolveIntroPathForPerson(
+      node.person.id,
+      node.person.surname || node.person.given_name || safeFileCode,
+      existingIntroFiles
+    );
+
+    allAvailableBranches.push({
+      personId: node.person.id,
+      safePersonId: introResolved.safePersonId,
+      code,
+      safeFileCode,
+      name: fullName,
+      surname: node.person.surname || '',
+      givenName: node.person.given_name || '',
+      birthDate: node.person.birth_date || '',
+      deathDate: node.person.death_date || '',
+      generation: node.generation,
+      treeDepth,
+      parentCandidateId,
+      totalDescendantCount: countSubtreeEntries(node.person.id, false),
+      directEntryCount: countSubtreeEntries(node.person.id, true),
+      // Hauptkapitel (Stammahn) = Ebene 1 -> Stämme direkt darunter = Ebene 2 -> Unterstämme = Ebene 3+
+      headingLevel: 2 + selectedAncestorCount,
+      parentBranchId,
+      fileName: `export/stammbaum/stamm_${safeFileCode}_${fileSlug}.tex`,
+      introRelPath: introResolved.relPath,
+      introExists: introResolved.exists,
+      isDesignSubtree: designSubtreeSet.has(node.person.id),
+    });
   }
 
   allAvailableBranches.sort((a, b) => compareHenryCodes(a.code, b.code));
@@ -2051,191 +2411,99 @@ export function generateLatexExport(
       branchesWithChildrenCount: s.withChildren,
     }));
 
-  // Determine active split branches
-  const splitRootSet = new Set<string>();
-  if (options.enableBranchSplit) {
-    if (options.selectedBranchIds.length > 0) {
-      for (const id of options.selectedBranchIds) {
-        if (tree.nodesById.has(id)) splitRootSet.add(id);
-      }
-    } else {
-      for (const b of allAvailableBranches) {
-        if (b.isDesignSubtree || b.generation === options.branchSplitGeneration) {
-          splitRootSet.add(b.personId);
-        }
-      }
-    }
-  }
-
-  // Reihenfolge-Wahrung: Geschwister ohne eigenen Sub-Baum (z.B. 15 zwischen 14 und 16),
-  // die nach einem ausgelagerten Geschwister-Stamm unter demselben Elternteil folgen,
-  // werden ebenfalls in exakter genealogischer Reihenfolge zwischen den Kapiteln eingeordnet.
-  const deferredSiblingSet = new Set<string>();
-  if (options.enableBranchSplit && splitRootSet.size > 0) {
-    for (const parentNode of tree.nodesById.values()) {
-      let seenSplitSibling = false;
-      for (const cid of parentNode.childrenIds) {
-        if (splitRootSet.has(cid)) {
-          seenSplitSibling = true;
-        } else if (seenSplitSibling) {
-          deferredSiblingSet.add(cid);
-        }
-      }
-    }
-  }
-
-  const effectiveSplitRootSet = new Set<string>([...splitRootSet, ...deferredSiblingSet]);
-  const branchInfoMap = new Map(allAvailableBranches.map(b => [b.personId, b]));
-  for (const defId of deferredSiblingSet) {
-    if (!branchInfoMap.has(defId)) {
-      const node = tree.nodesById.get(defId);
-      if (node) {
-        const code = node.henryCode || node.zweigCode;
-        const safeFileCode = sanitizeLatexLabel(code);
-        branchInfoMap.set(defId, {
-          personId: node.person.id,
-          code,
-          safeFileCode,
-          name: [node.person.given_name, node.person.surname].filter(Boolean).join(' ') || 'N.N.',
-          surname: node.person.surname || '',
-          givenName: node.person.given_name || '',
-          birthDate: node.person.birth_date || '',
-          deathDate: node.person.death_date || '',
-          generation: node.generation,
-          descendantCount: 1,
-          fileName: `${treeSubdir}/${baseFileName}-${safeFileCode}.tex`,
-          isDesignSubtree: false,
-          isAutoDeferred: true,
-        });
-      }
-    } else {
-      const existing = branchInfoMap.get(defId)!;
-      branchInfoMap.set(defId, { ...existing, isAutoDeferred: true });
-    }
-  }
-
-  const activeSplitBranches = Array.from(effectiveSplitRootSet)
-    .map(id => branchInfoMap.get(id))
-    .filter((b): b is DetectedBranchInfo => Boolean(b))
-    .sort((a, b) => compareHenryCodes(a.code, b.code));
+  const activeSplitBranches = allAvailableBranches.filter(b => activeSplitIdSet.has(b.personId));
   const branchByPersonId = new Map(activeSplitBranches.map(b => [b.personId, b]));
+  const activeSplitRootSet = new Set(activeSplitBranches.map(b => b.personId));
 
+  // Dateien im strikten export/-Ordner generieren
   const files: GeneratedLatexFile[] = [];
-  const rootFullName = rootNode
-    ? [rootNode.person.given_name, rootNode.person.surname].filter(Boolean).join(' ')
-    : baseFileName;
 
-  // Layer 1: Master & Globale Formatierung (im Stammverzeichnis)
-  const masterFile = generateMasterFile(
-    baseFileName,
-    structureFileName,
-    textsSubdir,
-    options,
-    rootFullName
-  );
-  const formatFile = generateFormatFile(textsSubdir, options);
-  files.push(masterFile);
-  files.push(formatFile);
+  // 1. Konfliktfreies Makro-Paket
+  const formatFile = generateFormatFile(options);
 
-  // Layer 3a: Main / Precursor data file (in treeSubdir)
+  // 2. Optionaler Vorfahren-Block
+  const ancestorsFile =
+    options.includeAncestorsBlock && hasKnownAncestors
+      ? renderAncestorsBlockFile(ancestorNodes, tree.nodesById, options, allPersonMap)
+      : null;
+
+  // 3. Hauptkapitel / Vorlauf (Ebene 1)
   const mainDataFile = renderBranchDataFile(
-    mainDataFileName,
-    activeSplitBranches.length > 0 ? `Vorlauf (${baseFileName}.tex)` : `Stammfolge (${baseFileName}.tex)`,
+    'export/stammbaum/stamm_hauptstamm.tex',
+    activeSplitBranches.length > 0
+      ? 'E1 · Hauptstamm / Vorlauf'
+      : 'E1 · Hauptstamm (Gesamt)',
     true,
+    1,
     undefined,
+    rootIntro.relPath,
+    rootIntro.exists,
     tree.orderedRootId,
     tree.nodesById,
-    effectiveSplitRootSet,
+    activeSplitRootSet,
     branchByPersonId,
     options,
-    globalStammahnLookup,
     allPersonMap
   );
 
-  // Layer 2: Structure file (in treeSubdir)
+  // 4. 100 % generierte Orchestrierung (export/stammfolge.tex)
   const structureFile = generateStructureFile(
-    baseFileName,
-    treeSubdir,
-    textsSubdir,
-    mainDataFileName,
-    activeSplitBranches,
-    options,
     rootNode,
-    mainDataFile.entryCount
+    rootFullName,
+    rootCode,
+    rootIntro.relPath,
+    rootIntro.exists,
+    mainDataFile.entryCount,
+    ancestorsFile,
+    activeSplitBranches,
+    options
   );
+
+  files.push(formatFile);
   files.push(structureFile);
+  if (ancestorsFile) {
+    files.push(ancestorsFile);
+  }
   files.push(mainDataFile);
 
-  // Geschützte Intro-Hülle für Hauptstamm (in textsSubdir)
-  const isBook = options.template.documentClass === 'scrbook';
-  files.push(
-    generateIntroWrapperFile(
-      `${textsSubdir}/${baseFileName}_intro.tex`,
-      mainDataFileName,
-      isBook ? '\\chapter' : '\\section',
-      `Hauptstamm: ${rootFullName}`,
-      'stamm:hauptstamm',
-      `Intro (Hauptstamm)`
-    )
-  );
-
-  // Layer 3b: Split Branch data files & ihre Intro-Hüllen
+  // 5. Flache Blatt-Dateien für alle gewählten hierarchischen Stämme
   for (const b of activeSplitBranches) {
-    const labelPrefix = b.isAutoDeferred ? 'Zweig' : 'Stamm';
     const branchFile = renderBranchDataFile(
       b.fileName,
-      `${labelPrefix} [${b.code}] (${b.name})`,
+      `E${b.headingLevel} · Stamm [${b.code}] (${b.name})`,
       false,
+      b.headingLevel,
       b,
+      b.introRelPath,
+      b.introExists,
       b.personId,
       tree.nodesById,
-      effectiveSplitRootSet,
+      activeSplitRootSet,
       branchByPersonId,
       options,
-      globalStammahnLookup,
       allPersonMap
     );
     files.push(branchFile);
-
-    const life = [b.birthDate ? `* ${b.birthDate}` : '', b.deathDate ? `† ${b.deathDate}` : '']
-      .filter(Boolean)
-      .join(', ');
-    const titleSuffix = life ? ` (${life})` : '';
-    const branchHeading = b.isAutoDeferred
-      ? isBook
-        ? '\\section'
-        : '\\subsection'
-      : isBook
-        ? '\\chapter'
-        : '\\section';
-    files.push(
-      generateIntroWrapperFile(
-        `${textsSubdir}/${baseFileName}-${b.safeFileCode}_intro.tex`,
-        b.fileName,
-        branchHeading,
-        `${labelPrefix} [${b.code}] — ${b.name}${titleSuffix}`,
-        `stamm:${b.safeFileCode}`,
-        `Intro [${b.code}]`
-      )
-    );
   }
 
-  const maxGenerationReached = Math.max(
-    0,
-    ...Array.from(tree.nodesById.values()).map(n => n.generation)
-  );
+  let maxGenerationReached = 0;
+  for (const n of tree.nodesById.values()) {
+    if (n.generation > maxGenerationReached) {
+      maxGenerationReached = n.generation;
+    }
+  }
 
   return {
-    baseFileName,
-    treeSubdir,
-    textsSubdir,
-    masterFileName: masterFile.fileName,
-    structureFileName: structureFile.fileName,
+    rootPersonId: tree.orderedRootId,
+    rootFullName,
+    rootCode,
+    rootIntroRelPath: rootIntro.relPath,
+    rootIntroExists: rootIntro.exists,
+    hasKnownAncestors,
+    ancestorsEntryCount: ancestorsFile?.entryCount || 0,
     files,
     totalEntries: tree.nodesById.size,
     maxGenerationReached,
-    unknownBranchesStopped: tree.unknownBranchesStopped,
-    bridgeRefsCount: tree.bridgeRefsCount,
     detectedGenerations,
     allAvailableBranches,
     activeSplitBranches,
@@ -2260,12 +2528,21 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
         divorce_date: null,
         is_divorced: false,
       },
+      {
+        id: 'I_SAMPLE_SP2',
+        date: '12.06.1889',
+        place: 'Coesfeld',
+        divorce_date: null,
+        is_divorced: false,
+      },
     ],
     parent_ids: [],
     gedcom_extra: {
       OCCU: 'Ackersmann',
       RELI: 'kath.',
       RESI: { PLAC: 'Coesfeld-Stevede' },
+      BAPM: { DATE: '14.04.1820', PLAC: 'St. Lamberti' },
+      BURI: { DATE: '06.11.1891', PLAC: 'Münster' },
       NOTE: 'Erbte den Hof im Jahr 1848.',
     },
   },
@@ -2277,6 +2554,19 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
     birth_date: '02.08.1824',
     birth_place: 'Billerbeck',
     death_date: '19.01.1889',
+    death_place: 'Coesfeld',
+    spouses: [],
+    parent_ids: [],
+    gedcom_extra: {},
+  },
+  {
+    id: 'I_SAMPLE_SP2',
+    given_name: 'Elisabeth',
+    surname: 'Becker',
+    sex: 'F',
+    birth_date: '10.05.1838',
+    birth_place: 'Dülmen',
+    death_date: '04.03.1905',
     death_place: 'Coesfeld',
     spouses: [],
     parent_ids: [],
@@ -2306,7 +2596,6 @@ export function generateSampleLatexPreview(
   locale: SupportedLocale = 'de'
 ): { texContent: string; previewHtml: string } {
   const res = generateLatexExport(LATEX_SAMPLE_PERSONS, {
-    sourceMode: 'root_ancestor',
     rootPersonId: 'I_SAMPLE_1',
     startCode: '1',
     lineagePolicy: 'patrilinear',
@@ -2318,18 +2607,10 @@ export function generateSampleLatexPreview(
         surname: 'Froning',
       },
     ],
-    direction: 'descendants',
     maxGenerations: 5,
-    ancestorSortPattern: 'kekule_patrilineal',
-    unknownParentPreset: 'classic',
-    customUnknownFatherText: 'N.N.',
-    customUnknownMotherText: 'N.N.',
-    enableBranchSplit: false,
-    branchSplitGeneration: 3,
+    includeAncestorsBlock: false,
     selectedBranchIds: [],
-    baseFileName: 'Muster_Chronik',
-    customDocumentTitle: 'Muster-Chronik',
-    customDocumentSubtitle: 'Vorschau',
+    useManualBranchSelection: true,
     template,
     locale,
   });

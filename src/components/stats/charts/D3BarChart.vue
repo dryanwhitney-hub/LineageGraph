@@ -47,7 +47,9 @@ function renderChart() {
 
   if (props.orientation === 'horizontal') {
     const barRowHeight = 26;
-    const margin = { top: 8, right: 44, bottom: 24, left: 130 };
+    const maxLabelLen = Math.min(26, Math.max(8, ...props.data.map((d) => d.label.length)));
+    const leftMargin = Math.min(185, Math.max(120, Math.round(maxLabelLen * 6.5 + 16)));
+    const margin = { top: 8, right: 48, bottom: 24, left: leftMargin };
     const dynamicHeight = Math.max(props.height, props.data.length * barRowHeight + margin.top + margin.bottom);
     const innerW = Math.max(width - margin.left - margin.right, 80);
     const innerH = dynamicHeight - margin.top - margin.bottom;
@@ -80,7 +82,7 @@ function renderChart() {
       .call(
         d3.axisLeft(y).tickFormat((k) => {
           const lbl = labelMap.get(String(k)) ?? String(k);
-          return lbl.length > 18 ? lbl.slice(0, 17) + '…' : lbl;
+          return lbl.length > 26 ? lbl.slice(0, 25) + '…' : lbl;
         })
       )
       .selectAll('text')

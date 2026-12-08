@@ -127,6 +127,29 @@ function computeRequiredShift(
   return Number.isFinite(maxShift) ? maxShift : 0;
 }
 
+function computeRequiredLeftShift(
+  accContour: Map<number, ContourSpan>,
+  prevContour: Map<number, ContourSpan>,
+  rootLevel: number,
+  tightSameLevelGap: number,
+  branchGap: number
+): number {
+  let minShift = Infinity;
+  let hasShared = false;
+
+  for (const [lvl, prevSpan] of prevContour.entries()) {
+    const accSpan = accContour.get(lvl);
+    if (!accSpan) continue;
+    hasShared = true;
+    const gap = lvl === rootLevel ? tightSameLevelGap : branchGap;
+    const needed = accSpan.minX - gap - prevSpan.maxX;
+    if (needed < minShift) minShift = needed;
+  }
+
+  if (!hasShared) return 0;
+  return Number.isFinite(minShift) ? minShift : 0;
+}
+
 function shiftUnitOffsets(unit: LaidOutUnit, dx: number) {
   if (dx === 0) return;
   unit.anchorCenterX += dx;
@@ -190,6 +213,12 @@ export function computeSynchronizedContourLayout(
   const masterDoc = bundle.rootDocument;
   const stammahnPersonId = bundle.masterRootPersonId || masterDoc.rootPersonId;
   const direction = masterDoc.growthDirection || 'bottom_up';
+  const configuredSpacing = masterDoc.placementSettings?.edgeLineSpacingPx ?? 8;
+  const configuredObsPad = masterDoc.placementSettings?.edgeObstaclePaddingPx ?? 12;
+  const dummyHalfW = (configuredSpacing + 2 * Math.max(configuredObsPad, 14)) * 0.5;
+  // BRANCH_GAP_X wird bei Kontur-Merges bereits addiert; hier nur den Netto-Überschuss reservieren,
+  // damit Riser-Gassen nicht doppelt gepolstert werden.
+  const riserContourHalfW = Math.max(0.5, dummyHalfW - BRANCH_GAP_X);
 
   const resolvedLineagesByDocId = new Map<string, ResolvedLineageResult>();
   const cardMetricsCache = new Map<string, ReturnType<typeof computeCardMetricsForPerson>>();
@@ -377,17 +406,40 @@ export function computeSynchronizedContourLayout(
         }
       }
 
+      const inheritedManualDxByKey = new Map<string, number>();
+      const isMasterDoc = doc.id === masterDoc.id;
+      const rootRule = rootGroupEntry
+        ? doc.groupRules[rootGroupEntry.pg.node.groupKey]
+        : undefined;
+      const rootAutoX =
+        rootRule && !rootRule.detachFromLevelBand && rootRule.autoTransform
+          ? rootRule.autoTransform.x
+          : null;
+
       const heads = levelGroups.filter(g => !validTargetOf.has(g.pg.node.groupKey));
       for (const head of heads) {
         const headKey = head.pg.node.groupKey;
         const headRule = doc.groupRules[headKey];
-        const headDeltaX =
+        const inheritedDx = inheritedManualDxByKey.get(headKey) ?? 0;
+        const userDeltaX =
           headRule?.layoutOverride?.offsetX ||
           headRule?.relativeDeltaX ||
           head.pg.node.relativeDeltaX ||
           0;
-        if (headDeltaX) {
-          shiftGroupAndDescendants(head, headDeltaX);
+        const bandAuto =
+          headRule && !headRule.detachFromLevelBand ? headRule.autoTransform : null;
+
+        let totalHeadShift = userDeltaX;
+        if (bandAuto) {
+          if (isMasterDoc) {
+            totalHeadShift = bandAuto.x + inheritedDx + userDeltaX - head.offsetX;
+          } else if (rootAutoX !== null && rootGroupEntry && head !== rootGroupEntry) {
+            const desiredRelX = rootGroupEntry.offsetX + (bandAuto.x - rootAutoX);
+            totalHeadShift = desiredRelX + inheritedDx + userDeltaX - head.offsetX;
+          }
+        }
+        if (totalHeadShift) {
+          shiftGroupAndDescendants(head, totalHeadShift);
         }
 
         const chain: GroupEntry[] = [];
@@ -405,6 +457,10 @@ export function computeSynchronizedContourLayout(
 
         const isClusterDocked = chain.length > 1;
         let cursorRight = head.offsetX + getVisualWidth(head);
+        const headManualTotal = inheritedDx + userDeltaX;
+        for (const kid of childrenByGroupEntry.get(head) || []) {
+          inheritedManualDxByKey.set(kid.pg.node.groupKey, headManualTotal);
+        }
 
         for (let i = 0; i < chain.length; i++) {
           const item = chain[i];
@@ -414,6 +470,10 @@ export function computeSynchronizedContourLayout(
             const snapDx = desiredX - item.offsetX;
             if (snapDx) {
               shiftGroupAndDescendants(item, snapDx);
+            }
+            const itemTotal = headManualTotal + snapDx;
+            for (const kid of childrenByGroupEntry.get(item) || []) {
+              inheritedManualDxByKey.set(kid.pg.node.groupKey, itemTotal);
             }
             cursorRight = item.offsetX + getVisualWidth(item);
           }
@@ -649,14 +709,17 @@ export function computeSynchronizedContourLayout(
         const slot = block.slots.find(s => s.personId === cg.anchorParentId);
         const slotCenter = slot ? slot.localX - block.width / 2 + slot.width / 2 : 0;
 
-        // Vertikale Riser-Kontur reservieren, falls die Kindgruppe Ebenen übersprungen hat
+        // Expliziten Sugiyama-Dummy-Slot reservieren, falls die Kindgruppe Ebenen übersprungen hat
         const cgLevel = cg.level + levelOffsetFromParent;
-        for (let l = globalLevel + 1; l < cgLevel; l++) {
-          mergeContourInto(
-            cgUnit.contour,
-            new Map([[l, { minX: -12, maxX: 12 }]]),
-            0
-          );
+        if (cgLevel > globalLevel + 1) {
+          const rcx = cgUnit.anchorCenterX;
+          for (let l = globalLevel + 1; l < cgLevel; l++) {
+            mergeContourInto(
+              cgUnit.contour,
+              new Map([[l, { minX: rcx - riserContourHalfW, maxX: rcx + riserContourHalfW }]]),
+              0
+            );
+          }
         }
 
         childUnits.push({ parentSlotCenterX: slotCenter, childUnit: cgUnit });
@@ -674,34 +737,99 @@ export function computeSynchronizedContourLayout(
           );
         });
 
-        // Kinder-Units sauber nebeneinander packen (ohne Überlappung über alle Ebenen)
-        const accChildContour = new Map<number, ContourSpan>();
-        const placedChildUnits: { unit: LaidOutUnit; desiredX: number; placedX: number }[] = [];
-
+        // Prüfen, ob ein mittlerer/teleskopierter Zweig Ebenen übersprungen hat -> Riser-Pinning
+        let riserAnchorIdx = -1;
+        let maxAnchorLvl = globalLevel + 1;
         for (let i = 0; i < childUnits.length; i++) {
-          const cu = childUnits[i];
-          const desired = cu.parentSlotCenterX - cu.childUnit.anchorCenterX;
-          if (i === 0) {
-            shiftUnitOffsets(cu.childUnit, desired);
-            mergeContourInto(accChildContour, cu.childUnit.contour, 0);
-            placedChildUnits.push({ unit: cu.childUnit, desiredX: desired, placedX: desired });
-          } else {
-            const minRequiredShift = computeRequiredShift(
+          const rl = childUnits[i].childUnit.rootLevel;
+          if (rl > maxAnchorLvl) {
+            maxAnchorLvl = rl;
+            riserAnchorIdx = i;
+          }
+        }
+
+        const accChildContour = new Map<number, ContourSpan>();
+        const placedChildUnits: { unit: LaidOutUnit; desiredX: number; placedX: number }[] =
+          new Array(childUnits.length);
+
+        if (riserAnchorIdx >= 0) {
+          const anchorCu = childUnits[riserAnchorIdx];
+          const anchorDesired = anchorCu.parentSlotCenterX - anchorCu.childUnit.anchorCenterX;
+          shiftUnitOffsets(anchorCu.childUnit, anchorDesired);
+          mergeContourInto(accChildContour, anchorCu.childUnit.contour, 0);
+          placedChildUnits[riserAnchorIdx] = {
+            unit: anchorCu.childUnit,
+            desiredX: anchorDesired,
+            placedX: anchorDesired,
+          };
+
+          // Linke Zweige rechtsbündig an Dummy-Gasse heranrücken
+          for (let i = riserAnchorIdx - 1; i >= 0; i--) {
+            const cu = childUnits[i];
+            const desired = cu.parentSlotCenterX - cu.childUnit.anchorCenterX;
+            const limit = computeRequiredLeftShift(
               accChildContour,
               cu.childUnit.contour,
               cu.childUnit.rootLevel,
               BRANCH_GAP_X,
               BRANCH_GAP_X
             );
-            const finalShift = Math.max(desired, minRequiredShift);
+            const finalShift = Math.min(desired, limit);
             shiftUnitOffsets(cu.childUnit, finalShift);
             mergeContourInto(accChildContour, cu.childUnit.contour, 0);
-            placedChildUnits.push({ unit: cu.childUnit, desiredX: desired, placedX: finalShift });
+            placedChildUnits[i] = { unit: cu.childUnit, desiredX: desired, placedX: finalShift };
           }
-        }
 
-        // Ganze Kinder-Schar so zentrieren, dass das Mittel über den Elternteil-Slots sitzt
-        if (placedChildUnits.length > 0) {
+          // Rechte Zweige linksbündig ab Dummy-Gasse packen
+          for (let i = riserAnchorIdx + 1; i < childUnits.length; i++) {
+            const cu = childUnits[i];
+            const desired = cu.parentSlotCenterX - cu.childUnit.anchorCenterX;
+            const limit = computeRequiredShift(
+              accChildContour,
+              cu.childUnit.contour,
+              cu.childUnit.rootLevel,
+              BRANCH_GAP_X,
+              BRANCH_GAP_X
+            );
+            const finalShift = Math.max(desired, limit);
+            shiftUnitOffsets(cu.childUnit, finalShift);
+            mergeContourInto(accChildContour, cu.childUnit.contour, 0);
+            placedChildUnits[i] = { unit: cu.childUnit, desiredX: desired, placedX: finalShift };
+          }
+
+          for (const pc of placedChildUnits) {
+            unit.groups.push(...pc.unit.groups);
+            unit.subtrees.push(...pc.unit.subtrees);
+            mergeContourInto(unit.contour, pc.unit.contour, 0);
+          }
+        } else {
+          for (let i = 0; i < childUnits.length; i++) {
+            const cu = childUnits[i];
+            const desired = cu.parentSlotCenterX - cu.childUnit.anchorCenterX;
+            if (i === 0) {
+              shiftUnitOffsets(cu.childUnit, desired);
+              mergeContourInto(accChildContour, cu.childUnit.contour, 0);
+              placedChildUnits[i] = { unit: cu.childUnit, desiredX: desired, placedX: desired };
+            } else {
+              const minRequiredShift = computeRequiredShift(
+                accChildContour,
+                cu.childUnit.contour,
+                cu.childUnit.rootLevel,
+                BRANCH_GAP_X,
+                BRANCH_GAP_X
+              );
+              const finalShift = Math.max(desired, minRequiredShift);
+              shiftUnitOffsets(cu.childUnit, finalShift);
+              mergeContourInto(accChildContour, cu.childUnit.contour, 0);
+              placedChildUnits[i] = {
+                unit: cu.childUnit,
+                desiredX: desired,
+                placedX: finalShift,
+              };
+            }
+          }
+
+          // Ganze Kinder-Schar so zentrieren, dass das Mittel über den Elternteil-Slots sitzt
           const avgDesired =
             childUnits.reduce((sum, c) => sum + c.parentSlotCenterX, 0) / childUnits.length;
           const firstChild = placedChildUnits[0];
@@ -710,7 +838,6 @@ export function computeSynchronizedContourLayout(
             (firstChild.unit.anchorCenterX + lastChild.unit.anchorCenterX) / 2;
           const centeringShift = avgDesired - actualChildSpanCenter;
 
-          // Nur zentrieren, wenn sich auf globalLevel nichts mit den eigenen Eltern-Slot beißt
           for (const pc of placedChildUnits) {
             shiftUnitOffsets(pc.unit, centeringShift);
             unit.groups.push(...pc.unit.groups);
@@ -817,8 +944,15 @@ export function computeSynchronizedContourLayout(
               parentAnchorLevel
             );
             const cgLevel = cg.level + levelOffsetFromParent;
-            for (let l = globalLevel + 1; l < cgLevel; l++) {
-              mergeContourInto(cgUnit.contour, new Map([[l, { minX: -12, maxX: 12 }]]), 0);
+            if (cgLevel > globalLevel + 1) {
+              const rcx = cgUnit.anchorCenterX;
+              for (let l = globalLevel + 1; l < cgLevel; l++) {
+                mergeContourInto(
+                  cgUnit.contour,
+                  new Map([[l, { minX: rcx - riserContourHalfW, maxX: rcx + riserContourHalfW }]]),
+                  0
+                );
+              }
             }
 
             if (idx > 0) {
@@ -1114,13 +1248,29 @@ export function computeSynchronizedContourLayout(
   // Relative Gruppen-Offsets & Andock-Cluster des Hauptdokuments auflösen (Sub-Baum-Layouts bleiben 1:1 unberührt)
   applyDocumentGroupOffsetsAndDocking(rootUnit, masterDoc);
 
-  // Alles so verschieben, dass minX bei +100 beginnt
-  let globalMinX = Infinity;
-  for (const span of rootUnit.contour.values()) {
-    if (span.minX < globalMinX) globalMinX = span.minX;
+  // Sofern kein gelöstes Welt-Anker-X vorliegt, Baum sauber auf minX = +100 setzen
+  const masterRootGrp = rootUnit.groups.find(
+    g => g.pg.doc.id === masterDoc.id && g.pg.node.memberIds.includes(masterDoc.rootPersonId)
+  );
+  const masterRootRule = masterRootGrp
+    ? masterDoc.groupRules[masterRootGrp.pg.node.groupKey]
+    : undefined;
+  const usesSolvedWorldAnchorX =
+    masterDoc.placementSettings?.solvedOriginX !== undefined &&
+    masterDoc.placementSettings?.solvedOriginX !== null &&
+    Boolean(masterRootRule && !masterRootRule.detachFromLevelBand && masterRootRule.autoTransform);
+
+  if (usesSolvedWorldAnchorX) {
+    const ox = masterDoc.placementSettings!.solvedOriginX || 0;
+    if (ox) shiftUnitOffsets(rootUnit, ox);
+  } else {
+    let globalMinX = Infinity;
+    for (const span of rootUnit.contour.values()) {
+      if (span.minX < globalMinX) globalMinX = span.minX;
+    }
+    const shiftOriginX = Number.isFinite(globalMinX) ? 100 - globalMinX : 100;
+    shiftUnitOffsets(rootUnit, shiftOriginX);
   }
-  const shiftOriginX = Number.isFinite(globalMinX) ? 100 - globalMinX : 100;
-  shiftUnitOffsets(rootUnit, shiftOriginX);
 
   // =========================================================================
   // Schritt 2: Globale Ebenen-Höhen-Synchronisation (Top-Aligned über Haupt- & Sub-Bäume!)
@@ -1152,7 +1302,11 @@ export function computeSynchronizedContourLayout(
   // Reihenfolge je nach Wuchsrichtung:
   // - bottom_up: Ebene maxLevel ganz oben (kleinstes Y), Ebene 1 ganz unten (größtes Y)
   // - top_down:  Ebene 1 ganz oben (kleinstes Y), Ebene maxLevel ganz unten (größtes Y)
-  let cursorY = 60;
+  let cursorY =
+    masterDoc.placementSettings?.solvedTopY !== undefined &&
+    masterDoc.placementSettings?.solvedTopY !== null
+      ? masterDoc.placementSettings.solvedTopY
+      : 60;
   const orderedLevelNums: number[] =
     direction === 'bottom_up'
       ? Array.from({ length: maxGlobalLevel }, (_, i) => maxGlobalLevel - i)

@@ -3,7 +3,14 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import D3BarChart from '../charts/D3BarChart.vue';
 import D3GroupedBarChart from '../charts/D3GroupedBarChart.vue';
-import type { FamilySummary, GroupedSeriesBucket, StatBucket } from '../../../composables/useStatistics';
+import D3LineChart from '../charts/D3LineChart.vue';
+import type {
+  FamilySummary,
+  GroupedSeriesBucket,
+  LineSeries,
+  MarriageDurationEntry,
+  StatBucket,
+} from '../../../composables/useStatistics';
 
 const props = defineProps<{
   families: {
@@ -30,6 +37,15 @@ const props = defineProps<{
     avgSiblingIntervalYears: number | null;
     medianSiblingIntervalYears: number | null;
     siblingIntervalN: number;
+    spouseAgeDiffAvg: number | null;
+    spouseAgeDiffMedian: number | null;
+    spouseAgeDiffN: number;
+    spouseAgeDiffBuckets: StatBucket[];
+    marriageDurationAvg: number | null;
+    marriageDurationMedian: number | null;
+    marriageDurationN: number;
+    longestMarriages: MarriageDurationEntry[];
+    generationGapByCentury: LineSeries[];
   };
   familyGrouping: 'couple' | 'person';
 }>();
@@ -63,8 +79,36 @@ const localizedMarriageMonths = computed(() =>
   }))
 );
 
+const localizedSpouseAgeDiff = computed(() => {
+  const map: Record<string, string> = {
+    f_5plus: t('stats_age_diff_f_5plus'),
+    f_2_4: t('stats_age_diff_f_2_4'),
+    equal: t('stats_age_diff_equal'),
+    m_2_4: t('stats_age_diff_m_2_4'),
+    m_5_9: t('stats_age_diff_m_5_9'),
+    m_10plus: t('stats_age_diff_m_10plus'),
+  };
+  return props.families.spouseAgeDiffBuckets.map((b) => ({
+    ...b,
+    label: map[b.key] ?? b.label,
+  }));
+});
+
+const localizedGenGapSeries = computed<LineSeries[]>(() =>
+  props.families.generationGapByCentury.map((s) => ({
+    ...s,
+    label: s.key === 'F' ? t('stats_mother') : t('stats_father'),
+  }))
+);
+
 function fmtNum(val: number | null, decimals = 1): string {
   return val === null ? '—' : val.toFixed(decimals);
+}
+
+function fmtSigned(val: number | null, decimals = 1): string {
+  if (val === null) return '—';
+  const sign = val > 0.05 ? '+' : '';
+  return `${sign}${val.toFixed(decimals)}`;
 }
 </script>
 
@@ -91,6 +135,16 @@ function fmtNum(val: number | null, decimals = 1): string {
         <span class="mini-kpi-label">{{ t('stats_sibling_interval') }}</span>
         <strong class="mini-kpi-val">{{ fmtNum(families.avgSiblingIntervalYears) }} {{ t('stats_years_unit') }}</strong>
         <span class="mini-kpi-sub">Median: {{ fmtNum(families.medianSiblingIntervalYears) }} · n = {{ families.siblingIntervalN }}</span>
+      </div>
+      <div class="mini-kpi">
+        <span class="mini-kpi-label">{{ t('stats_spouse_age_diff_kpi') }}</span>
+        <strong class="mini-kpi-val">{{ fmtSigned(families.spouseAgeDiffAvg) }} {{ t('stats_years_unit') }}</strong>
+        <span class="mini-kpi-sub">Median: {{ fmtSigned(families.spouseAgeDiffMedian) }} · n = {{ families.spouseAgeDiffN }}</span>
+      </div>
+      <div class="mini-kpi">
+        <span class="mini-kpi-label">{{ t('stats_marriage_duration_kpi') }}</span>
+        <strong class="mini-kpi-val">{{ fmtNum(families.marriageDurationAvg) }} {{ t('stats_years_unit') }}</strong>
+        <span class="mini-kpi-sub">Median: {{ fmtNum(families.marriageDurationMedian) }} · n = {{ families.marriageDurationN }}</span>
       </div>
     </div>
 
@@ -190,6 +244,35 @@ function fmtNum(val: number | null, decimals = 1): string {
       </table>
     </section>
 
+    <!-- Altersunterschied zwischen Ehepartnern -->
+    <section class="stat-card">
+      <div class="card-head">
+        <h3>{{ t('stats_spouse_age_diff_dist') }}</h3>
+        <span class="sample-badge">n = {{ families.spouseAgeDiffN }}</span>
+      </div>
+      <D3BarChart
+        :data="families.spouseAgeDiffN > 0 ? localizedSpouseAgeDiff : []"
+        orientation="horizontal"
+        color="#8b5cf6"
+        :empty-text="t('stats_no_data')"
+        @select="b => emit('drilldown', { title: `${t('stats_spouse_age_diff_dist')}: ${b.label}`, personIds: b.personIds })"
+      />
+    </section>
+
+    <!-- Generationsabstand im Zeitverlauf -->
+    <section class="stat-card">
+      <div class="card-head">
+        <h3>{{ t('stats_generation_gap_trend') }}</h3>
+      </div>
+      <D3LineChart
+        :series="localizedGenGapSeries"
+        :palette="['#ec4899', '#2563eb']"
+        :value-suffix="` ${t('stats_years_unit')}`"
+        :empty-text="t('stats_no_data')"
+        @select="p => emit('drilldown', { title: `${t('stats_generation_gap_trend')}: ${p.label}`, personIds: p.personIds })"
+      />
+    </section>
+
     <!-- Top-Liste größte Familien -->
     <section class="stat-card full-span">
       <div class="card-head">
@@ -214,6 +297,38 @@ function fmtNum(val: number | null, decimals = 1): string {
             <td>{{ idx + 1 }}</td>
             <td>{{ fam.label }}</td>
             <td><strong>{{ fam.childCount }}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Top-Liste längste Ehen -->
+    <section class="stat-card full-span">
+      <div class="card-head">
+        <h3>{{ t('stats_longest_marriages') }}</h3>
+        <span class="sample-badge">n = {{ families.marriageDurationN }}</span>
+      </div>
+      <div v-if="families.longestMarriages.length === 0" class="empty-inline">{{ t('stats_no_data') }}</div>
+      <table v-else class="compact-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>{{ t('stats_couple_label') }}</th>
+            <th>{{ t('stats_marriage_period') }}</th>
+            <th>{{ t('stats_duration_label') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(m, idx) in families.longestMarriages"
+            :key="m.key"
+            class="clickable-row"
+            @click="emit('drilldown', { title: m.label, personIds: m.personIds })"
+          >
+            <td>{{ idx + 1 }}</td>
+            <td>{{ m.label }}</td>
+            <td class="muted-cell">{{ m.startYear ?? '?' }} – {{ m.endYear ?? '?' }}</td>
+            <td><strong>{{ m.duration.toFixed(1) }} {{ t('stats_years_unit') }}</strong></td>
           </tr>
         </tbody>
       </table>
@@ -359,5 +474,9 @@ function fmtNum(val: number | null, decimals = 1): string {
   color: #94a3b8;
   font-size: 0.84rem;
   padding: 0.75rem 0;
+}
+
+.muted-cell {
+  color: #64748b;
 }
 </style>

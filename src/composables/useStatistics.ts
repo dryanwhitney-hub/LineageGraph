@@ -1,11 +1,13 @@
 import { computed, ref, type Ref } from 'vue';
-import type { Person, RootAncestorConfig } from './usePersons';
+import { readGedcomSub, type Person, type RootAncestorConfig } from './usePersons';
 import {
   computeAgeYears,
   computeIntervalYears,
+  computeSignedDiffYears,
   getCentury,
   isDateUsable,
   parseGedcomDate,
+  type DatePrecision,
   type ParsedGedcomDate,
 } from '../utils/gedcomDate';
 
@@ -52,11 +54,60 @@ export interface FamilySummary {
 export interface ImplexGenerationRow {
   generation: number;
   theoretical: number;
+  theoreticalExact: string;
   occupiedSlots: number;
   uniqueCount: number;
   duplicateCount: number;
   lossPercent: number;
+  completenessPercent: number;
   duplicatePersonIds: string[];
+  uniquePersonIds: string[];
+}
+
+export interface ImplexSummary {
+  maxGeneration: number;
+  totalTheoretical: number;
+  totalTheoreticalExact: string;
+  totalOccupiedSlots: number;
+  sumUniquePerGen: number;
+  globalUniqueCount: number;
+  crossGenDuplicates: number;
+  totalDuplicateSlots: number;
+  totalLossPercent: number;
+  totalCompletenessPercent: number;
+  globalDuplicatePersonIds: string[];
+}
+
+export interface DeathSpike {
+  year: number;
+  count: number;
+  baseline: number;
+  personIds: string[];
+}
+
+export interface OldestPersonEntry {
+  personId: string;
+  name: string;
+  age: number;
+  birthYear: number | null;
+  deathYear: number | null;
+}
+
+export interface MarriageDurationEntry {
+  key: string;
+  label: string;
+  duration: number;
+  startYear: number | null;
+  endYear: number | null;
+  endedBy: 'death' | 'divorce';
+  personIds: string[];
+}
+
+export interface ImplexCandidate {
+  id: string;
+  name: string;
+  birthDate: string | null;
+  deathDate: string | null;
 }
 
 export interface StatisticsFilterState {
@@ -66,6 +117,10 @@ export interface StatisticsFilterState {
   yearTo: number | null;
   onlyExactDates: boolean;
   familyGrouping: 'couple' | 'person';
+  birthDeathBinSize: 10 | 25 | 50;
+  givenNameSex: 'all' | 'M' | 'F';
+  implexPersonId: string | null;
+  datePrecisionField: 'birth' | 'death';
 }
 
 function normalizeSex(sex: string | null | undefined): 'M' | 'F' | 'U' {
@@ -93,6 +148,49 @@ function median(nums: number[]): number | null {
   return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+function stdDev(nums: number[], mean: number): number {
+  if (nums.length === 0) return 0;
+  const variance = nums.reduce((acc, v) => acc + (v - mean) ** 2, 0) / nums.length;
+  return Math.sqrt(variance);
+}
+
+function normalizePlaceCore(place: string | null | undefined): { key: string; display: string } | null {
+  const raw = (place ?? '').trim();
+  if (!raw) return null;
+  const core = raw.split(',')[0].trim().replace(/\s+/g, ' ');
+  if (!core) return null;
+  return { key: core.toLowerCase(), display: core };
+}
+
+function hasGedcomTagValue(extra: Record<string, any> | undefined, tag: string): boolean {
+  if (!extra || extra[tag] === undefined || extra[tag] === null) return false;
+  const entry = extra[tag];
+  if (typeof entry === 'string') return entry.trim() !== '';
+  if (Array.isArray(entry)) {
+    return entry.some((item) => {
+      if (typeof item === 'string') return item.trim() !== '';
+      if (item && typeof item === 'object') {
+        return Object.values(item).some((v) => String(v ?? '').trim() !== '');
+      }
+      return false;
+    });
+  }
+  if (typeof entry === 'object') {
+    return Object.values(entry).some((v) => String(v ?? '').trim() !== '');
+  }
+  return Boolean(readGedcomSub(extra, tag, '_val'));
+}
+
+function compareParsedDates(a: ParsedGedcomDate, b: ParsedGedcomDate): number {
+  const ya = a.year ?? 0;
+  const yb = b.year ?? 0;
+  if (ya !== yb) return ya - yb;
+  const ma = a.month ?? 6;
+  const mb = b.month ?? 6;
+  if (ma !== mb) return ma - mb;
+  return (a.day ?? 15) - (b.day ?? 15);
+}
+
 export function useStatistics(
   persons: Ref<Person[]>,
   rootAncestors: Ref<RootAncestorConfig[]>,
@@ -105,6 +203,10 @@ export function useStatistics(
     yearTo: null,
     onlyExactDates: false,
     familyGrouping: 'couple',
+    birthDeathBinSize: 10,
+    givenNameSex: 'all',
+    implexPersonId: null,
+    datePrecisionField: 'birth',
   });
 
   const personById = computed(() => {
@@ -160,6 +262,7 @@ export function useStatistics(
   // =========================================================================
   const demographics = computed(() => {
     const onlyExact = filters.value.onlyExactDates;
+    const binSize = filters.value.birthDeathBinSize;
     const ages: { personId: string; age: number; sex: 'M' | 'F' | 'U'; birthCentury: number | null }[] = [];
 
     const ageBucketsDef = [
@@ -182,6 +285,8 @@ export function useStatistics(
     const sexCounts: Record<'M' | 'F' | 'U', string[]> = { M: [], F: [], U: [] };
     const birthMonths: string[][] = Array.from({ length: 12 }, () => []);
     const deathMonths: string[][] = Array.from({ length: 12 }, () => []);
+    const birthYearsMap = new Map<number, string[]>();
+    const deathYearsMap = new Map<number, string[]>();
 
     const centuryMap = new Map<
       number,
@@ -200,6 +305,17 @@ export function useStatistics(
       }
       if (dates.death.month && dates.death.precision !== 'excluded' && (!onlyExact || dates.death.precision === 'exact')) {
         deathMonths[dates.death.month - 1].push(p.id);
+      }
+
+      if (isDateUsable(dates.birth, onlyExact) && dates.birth.year !== null) {
+        const by = dates.birth.year;
+        if (!birthYearsMap.has(by)) birthYearsMap.set(by, []);
+        birthYearsMap.get(by)!.push(p.id);
+      }
+      if (isDateUsable(dates.death, onlyExact) && dates.death.year !== null) {
+        const dy = dates.death.year;
+        if (!deathYearsMap.has(dy)) deathYearsMap.set(dy, []);
+        deathYearsMap.get(dy)!.push(p.id);
       }
 
       const age = computeAgeYears(dates.birth, dates.death, onlyExact);
@@ -227,9 +343,116 @@ export function useStatistics(
       }
     }
 
+    // Geburts- & Sterbejahre Zeitreihe
+    const birthBucketsMap = new Map<number, string[]>();
+    for (const [yr, ids] of birthYearsMap.entries()) {
+      const b = Math.floor(yr / binSize) * binSize;
+      if (!birthBucketsMap.has(b)) birthBucketsMap.set(b, []);
+      birthBucketsMap.get(b)!.push(...ids);
+    }
+    const deathBucketsMap = new Map<number, string[]>();
+    for (const [yr, ids] of deathYearsMap.entries()) {
+      const b = Math.floor(yr / binSize) * binSize;
+      if (!deathBucketsMap.has(b)) deathBucketsMap.set(b, []);
+      deathBucketsMap.get(b)!.push(...ids);
+    }
+
+    const populatedBins = Array.from(new Set([...birthBucketsMap.keys(), ...deathBucketsMap.keys()])).sort(
+      (a, b) => a - b
+    );
+    let timelineBins: number[] = [];
+    if (populatedBins.length > 0) {
+      const minB = populatedBins[0];
+      const maxB = populatedBins[populatedBins.length - 1];
+      if ((maxB - minB) / binSize <= 80) {
+        for (let b = minB; b <= maxB; b += binSize) {
+          timelineBins.push(b);
+        }
+      } else {
+        timelineBins = populatedBins;
+      }
+    }
+
+    const formatBinLabel = (b: number) => (binSize === 10 ? `${b}` : `${b}–${b + binSize - 1}`);
+    const birthTimelineSeries: LineSeries = {
+      key: 'births',
+      label: 'births',
+      points: timelineBins.map((b) => {
+        const ids = birthBucketsMap.get(b) ?? [];
+        return {
+          xKey: String(b),
+          xLabel: formatBinLabel(b),
+          value: ids.length,
+          n: ids.length,
+          personIds: ids,
+        };
+      }),
+    };
+    const deathTimelineSeries: LineSeries = {
+      key: 'deaths',
+      label: 'deaths',
+      points: timelineBins.map((b) => {
+        const ids = deathBucketsMap.get(b) ?? [];
+        return {
+          xKey: String(b),
+          xLabel: formatBinLabel(b),
+          value: ids.length,
+          n: ids.length,
+          personIds: ids,
+        };
+      }),
+    };
+
+    // Auffällige Sterbespitzen (Krisenjahre)
+    const activeDeathCounts = Array.from(deathYearsMap.values()).map((ids) => ids.length);
+    const deathYearMean = average(activeDeathCounts) ?? 0;
+    const deathYearStd = stdDev(activeDeathCounts, deathYearMean);
+    const deathSpikes: DeathSpike[] = [];
+
+    for (const [yr, ids] of deathYearsMap.entries()) {
+      if (ids.length < 3) continue;
+      const nearbyCounts: number[] = [];
+      for (const [otherYr, otherIds] of deathYearsMap.entries()) {
+        if (otherYr !== yr && Math.abs(otherYr - yr) <= 15) {
+          nearbyCounts.push(otherIds.length);
+        }
+      }
+      const localBaseline = nearbyCounts.length >= 2 ? (average(nearbyCounts) ?? deathYearMean) : deathYearMean;
+      const threshold = Math.max(3, deathYearMean + 1.5 * deathYearStd, localBaseline * 1.8);
+      if (ids.length >= threshold) {
+        deathSpikes.push({
+          year: yr,
+          count: ids.length,
+          baseline: localBaseline,
+          personIds: ids,
+        });
+      }
+    }
+    deathSpikes.sort((a, b) => b.count - b.baseline - (a.count - a.baseline) || b.count - a.count);
+
     const allAgeNums = ages.map((a) => a.age);
     const maleAgeNums = ages.filter((a) => a.sex === 'M').map((a) => a.age);
     const femaleAgeNums = ages.filter((a) => a.sex === 'F').map((a) => a.age);
+
+    const adultAges = ages.filter((a) => a.age >= 15);
+    const adultAllNums = adultAges.map((a) => a.age);
+    const adultMaleNums = adultAges.filter((a) => a.sex === 'M').map((a) => a.age);
+    const adultFemaleNums = adultAges.filter((a) => a.sex === 'F').map((a) => a.age);
+
+    const oldestPersons: OldestPersonEntry[] = [...ages]
+      .sort((a, b) => b.age - a.age)
+      .slice(0, 10)
+      .map((entry) => {
+        const p = personById.value.get(entry.personId);
+        const dates = parsedDatesById.value.get(entry.personId);
+        return {
+          personId: entry.personId,
+          name: formatPersonName(p),
+          age: entry.age,
+          birthYear: dates?.birth.year ?? null,
+          deathYear: dates?.death.year ?? null,
+        };
+      });
 
     const sortedCenturies = Array.from(centuryMap.keys()).sort((a, b) => a - b);
     const lifeExpectancyByCentury: GroupedSeriesBucket[] = sortedCenturies.map((c) => {
@@ -299,6 +522,18 @@ export function useStatistics(
       maleAgeN: maleAgeNums.length,
       avgAgeFemale: average(femaleAgeNums),
       femaleAgeN: femaleAgeNums.length,
+      adultAgeSampleSize: adultAges.length,
+      avgAdultAge: average(adultAllNums),
+      medianAdultAge: median(adultAllNums),
+      avgAdultAgeMale: average(adultMaleNums),
+      adultMaleAgeN: adultMaleNums.length,
+      avgAdultAgeFemale: average(adultFemaleNums),
+      adultFemaleAgeN: adultFemaleNums.length,
+      oldestPersons,
+      birthDeathSeries: timelineBins.length > 0 ? [birthTimelineSeries, deathTimelineSeries] : [],
+      birthYearN: Array.from(birthYearsMap.values()).reduce((acc, arr) => acc + arr.length, 0),
+      deathYearN: Array.from(deathYearsMap.values()).reduce((acc, arr) => acc + arr.length, 0),
+      deathSpikes: deathSpikes.slice(0, 8),
       ageBuckets,
       lifeExpectancyByCentury,
       infantMortalityRate: ages.length > 0 ? (infantTotalIds.length / ages.length) * 100 : null,
@@ -435,11 +670,30 @@ export function useStatistics(
       .sort((a, b) => b.childCount - a.childCount)
       .slice(0, 10);
 
-    // Marriage ages & marriage seasonality (deduplicated per spouse pair)
+    // Marriage ages, marriage seasonality, spouse age diff & marriage duration (deduplicated per spouse pair)
     const seenMarriages = new Set<string>();
     const marriageAgesMale: { age: number; id: string; century: number | null }[] = [];
     const marriageAgesFemale: { age: number; id: string; century: number | null }[] = [];
     const marriageMonths: string[][] = Array.from({ length: 12 }, () => []);
+
+    const spouseAgeDiffs: number[] = [];
+    const ageDiffBucketsDef = [
+      { key: 'f_5plus', label: 'f_5plus' },
+      { key: 'f_2_4', label: 'f_2_4' },
+      { key: 'equal', label: 'equal' },
+      { key: 'm_2_4', label: 'm_2_4' },
+      { key: 'm_5_9', label: 'm_5_9' },
+      { key: 'm_10plus', label: 'm_10plus' },
+    ];
+    const spouseAgeDiffBuckets: StatBucket[] = ageDiffBucketsDef.map((b) => ({
+      key: b.key,
+      label: b.label,
+      value: 0,
+      personIds: [],
+    }));
+
+    const marriageDurations: number[] = [];
+    const marriageDurationEntries: MarriageDurationEntry[] = [];
 
     for (const p of filteredPersons.value) {
       for (const sp of p.spouses ?? []) {
@@ -455,6 +709,81 @@ export function useStatistics(
           ) {
             marriageMonths[marriageDate.month - 1].push(p.id);
           }
+
+          const partner = personById.value.get(sp.id);
+          if (partner) {
+            // Spouse age difference (male age - female age)
+            const s1 = normalizeSex(p.sex);
+            const s2 = normalizeSex(partner.sex);
+            if ((s1 === 'M' && s2 === 'F') || (s1 === 'F' && s2 === 'M')) {
+              const maleId = s1 === 'M' ? p.id : partner.id;
+              const femaleId = s1 === 'F' ? p.id : partner.id;
+              const mBirth = parsedDatesById.value.get(maleId)?.birth;
+              const fBirth = parsedDatesById.value.get(femaleId)?.birth;
+              if (mBirth && fBirth) {
+                const diff = computeSignedDiffYears(mBirth, fBirth, onlyExact, -60, 60);
+                if (diff !== null) {
+                  spouseAgeDiffs.push(diff);
+                  const bIdx =
+                    diff <= -5
+                      ? 0
+                      : diff <= -1.5
+                        ? 1
+                        : diff < 1.5
+                          ? 2
+                          : diff < 5
+                            ? 3
+                            : diff < 10
+                              ? 4
+                              : 5;
+                  spouseAgeDiffBuckets[bIdx].value += 1;
+                  if (!spouseAgeDiffBuckets[bIdx].personIds.includes(maleId)) {
+                    spouseAgeDiffBuckets[bIdx].personIds.push(maleId);
+                  }
+                  if (!spouseAgeDiffBuckets[bIdx].personIds.includes(femaleId)) {
+                    spouseAgeDiffBuckets[bIdx].personIds.push(femaleId);
+                  }
+                }
+              }
+            }
+
+            // Marriage duration (ended by divorce date or earlier of both partners' death dates)
+            if (isDateUsable(marriageDate, onlyExact)) {
+              let endDate: ParsedGedcomDate | null = null;
+              let endedBy: 'death' | 'divorce' = 'death';
+
+              if (sp.is_divorced && sp.divorce_date) {
+                const divParsed = parseGedcomDate(sp.divorce_date);
+                if (isDateUsable(divParsed, onlyExact)) {
+                  endDate = divParsed;
+                  endedBy = 'divorce';
+                }
+              } else {
+                const d1 = parsedDatesById.value.get(p.id)?.death;
+                const d2 = parsedDatesById.value.get(partner.id)?.death;
+                if (d1 && isDateUsable(d1, onlyExact) && d2 && isDateUsable(d2, onlyExact)) {
+                  endDate = compareParsedDates(d1, d2) <= 0 ? d1 : d2;
+                  endedBy = 'death';
+                }
+              }
+
+              if (endDate) {
+                const dur = computeSignedDiffYears(marriageDate, endDate, onlyExact, 0, 85);
+                if (dur !== null) {
+                  marriageDurations.push(dur);
+                  marriageDurationEntries.push({
+                    key: pairKey,
+                    label: `${formatPersonName(p)} & ${formatPersonName(partner)}`,
+                    duration: dur,
+                    startYear: marriageDate.year,
+                    endYear: endDate.year,
+                    endedBy,
+                    personIds: [p.id, partner.id],
+                  });
+                }
+              }
+            }
+          }
         }
 
         const pBirth = parsedDatesById.value.get(p.id)?.birth;
@@ -469,6 +798,10 @@ export function useStatistics(
         }
       }
     }
+
+    const longestMarriages = [...marriageDurationEntries]
+      .sort((a, b) => b.duration - a.duration)
+      .slice(0, 10);
 
     const marriageAgeCenturySet = new Set<number>([
       ...marriageAgesMale.map((x) => x.century).filter((c): c is number => c !== null),
@@ -554,6 +887,59 @@ export function useStatistics(
       }
     }
 
+    // Generationsabstand (Eltern-Kind-Alter nach Jahrhundert)
+    const genGapMap = new Map<
+      number,
+      { M: { age: number; id: string }[]; F: { age: number; id: string }[] }
+    >();
+    for (const child of persons.value) {
+      const childBirth = parsedDatesById.value.get(child.id)?.birth;
+      if (!childBirth || !isDateUsable(childBirth, onlyExact) || childBirth.year === null) continue;
+      const cent = getCentury(childBirth.year);
+
+      const checkParent = (parentId: string | null | undefined, expectedSex: 'M' | 'F', maxAge: number) => {
+        if (!parentId) return;
+        if (!filteredIds.has(parentId) && !filteredIds.has(child.id)) return;
+        const parent = personById.value.get(parentId);
+        const pBirth = parsedDatesById.value.get(parentId)?.birth;
+        if (!parent || !pBirth) return;
+        if (filters.value.sex !== 'all' && !filteredIds.has(parentId)) return;
+        const pSex = normalizeSex(parent.sex);
+        const targetSex = pSex === 'M' || pSex === 'F' ? pSex : expectedSex;
+        const age = computeAgeYears(pBirth, childBirth, onlyExact);
+        if (age !== null && age >= 12 && age <= maxAge) {
+          if (!genGapMap.has(cent)) genGapMap.set(cent, { M: [], F: [] });
+          genGapMap.get(cent)![targetSex].push({ age, id: parent.id });
+        }
+      };
+
+      checkParent(child.father_id, 'M', 85);
+      checkParent(child.mother_id, 'F', 65);
+    }
+
+    const sortedGenGapCenturies = Array.from(genGapMap.keys()).sort((a, b) => a - b);
+    const buildGenGapSeries = (sexKey: 'F' | 'M'): LineSeries => ({
+      key: sexKey,
+      label: sexKey,
+      points: sortedGenGapCenturies
+        .filter((c) => (genGapMap.get(c)?.[sexKey].length ?? 0) > 0)
+        .map((c) => {
+          const list = genGapMap.get(c)![sexKey];
+          const uniqueIds = Array.from(new Set(list.map((x) => x.id)));
+          return {
+            xKey: String(c),
+            xLabel: `${c}.`,
+            value: average(list.map((x) => x.age)) ?? 0,
+            n: list.length,
+            personIds: uniqueIds,
+          };
+        }),
+    });
+    const generationGapByCentury: LineSeries[] = [
+      buildGenGapSeries('F'),
+      buildGenGapSeries('M'),
+    ].filter((s) => s.points.length > 0);
+
     return {
       totalFamilies: familyList.length,
       avgChildren: average(childCounts),
@@ -583,6 +969,15 @@ export function useStatistics(
       avgSiblingIntervalYears: average(siblingIntervalsYears),
       medianSiblingIntervalYears: median(siblingIntervalsYears),
       siblingIntervalN: siblingIntervalsYears.length,
+      spouseAgeDiffAvg: average(spouseAgeDiffs),
+      spouseAgeDiffMedian: median(spouseAgeDiffs),
+      spouseAgeDiffN: spouseAgeDiffs.length,
+      spouseAgeDiffBuckets,
+      marriageDurationAvg: average(marriageDurations),
+      marriageDurationMedian: median(marriageDurations),
+      marriageDurationN: marriageDurations.length,
+      longestMarriages,
+      generationGapByCentury,
     };
   });
 
@@ -591,12 +986,18 @@ export function useStatistics(
   // =========================================================================
   const namesPlaces = computed(() => {
     const onlyExact = filters.value.onlyExactDates;
+    const givenSexFilter = filters.value.givenNameSex;
     const surnameMap = new Map<string, string[]>();
-    const givenMap = new Map<string, string[]>();
+    const givenMapAll = new Map<string, string[]>();
+    const givenMapFiltered = new Map<string, string[]>();
     const birthPlaceMap = new Map<string, string[]>();
     const deathPlaceMap = new Map<string, string[]>();
     const marriagePlaceMap = new Map<string, string[]>();
     const occuMap = new Map<string, string[]>();
+
+    const stayedIds: string[] = [];
+    const movedIds: string[] = [];
+    const migrationRouteMap = new Map<string, { label: string; personIds: string[] }>();
 
     const surnameByCentury = new Map<string, Map<number, string[]>>();
     const givenByCentury = new Map<string, Map<number, string[]>>();
@@ -629,8 +1030,15 @@ export function useStatistics(
         // Count first given name as primary given name for cleaner genealogy trends
         const firstGiven = gnRaw.split(/\s+/)[0];
         if (firstGiven) {
-          if (!givenMap.has(firstGiven)) givenMap.set(firstGiven, []);
-          givenMap.get(firstGiven)!.push(p.id);
+          if (!givenMapAll.has(firstGiven)) givenMapAll.set(firstGiven, []);
+          givenMapAll.get(firstGiven)!.push(p.id);
+
+          const pSex = normalizeSex(p.sex);
+          if (givenSexFilter === 'all' || pSex === givenSexFilter) {
+            if (!givenMapFiltered.has(firstGiven)) givenMapFiltered.set(firstGiven, []);
+            givenMapFiltered.get(firstGiven)!.push(p.id);
+          }
+
           if (birthCent !== null) {
             if (!givenByCentury.has(firstGiven)) givenByCentury.set(firstGiven, new Map());
             const cMap = givenByCentury.get(firstGiven)!;
@@ -650,6 +1058,24 @@ export function useStatistics(
       if (dp) {
         if (!deathPlaceMap.has(dp)) deathPlaceMap.set(dp, []);
         deathPlaceMap.get(dp)!.push(p.id);
+      }
+
+      const bpCore = normalizePlaceCore(p.birth_place);
+      const dpCore = normalizePlaceCore(p.death_place);
+      if (bpCore && dpCore) {
+        if (bpCore.key === dpCore.key) {
+          stayedIds.push(p.id);
+        } else {
+          movedIds.push(p.id);
+          const routeKey = `${bpCore.key}__${dpCore.key}`;
+          if (!migrationRouteMap.has(routeKey)) {
+            migrationRouteMap.set(routeKey, {
+              label: `${bpCore.display} → ${dpCore.display}`,
+              personIds: [],
+            });
+          }
+          migrationRouteMap.get(routeKey)!.personIds.push(p.id);
+        }
       }
 
       for (const sp of p.spouses ?? []) {
@@ -707,20 +1133,42 @@ export function useStatistics(
       });
 
     const topSurnames = toTopBuckets(surnameMap, 12);
-    const topGivenNames = toTopBuckets(givenMap, 12);
+    const topGivenNamesAll = toTopBuckets(givenMapAll, 12);
+    const topGivenNames = toTopBuckets(givenMapFiltered, 12);
+
+    const mobilitySampleSize = stayedIds.length + movedIds.length;
+    const topMigrationRoutes: StatBucket[] = Array.from(migrationRouteMap.entries())
+      .sort((a, b) => b[1].personIds.length - a[1].personIds.length || a[1].label.localeCompare(b[1].label))
+      .slice(0, 10)
+      .map(([key, val]) => ({
+        key,
+        label: val.label,
+        value: val.personIds.length,
+        personIds: val.personIds,
+      }));
 
     return {
       uniqueSurnames: surnameMap.size,
-      uniqueGivenNames: givenMap.size,
+      uniqueGivenNames: givenMapFiltered.size,
       topSurnames,
       topGivenNames,
       surnameTrends: buildTrendSeries(topSurnames, surnameByCentury),
-      givenNameTrends: buildTrendSeries(topGivenNames, givenByCentury),
+      givenNameTrends: buildTrendSeries(topGivenNamesAll, givenByCentury),
       topBirthPlaces: toTopBuckets(birthPlaceMap, 10),
       topDeathPlaces: toTopBuckets(deathPlaceMap, 10),
       topMarriagePlaces: toTopBuckets(marriagePlaceMap, 10),
       topOccupations: toTopBuckets(occuMap, 12),
       occupationN: Array.from(occuMap.values()).reduce((a, b) => a + b.length, 0),
+      mobility: {
+        sampleSize: mobilitySampleSize,
+        stayedCount: stayedIds.length,
+        movedCount: movedIds.length,
+        stayedPct: mobilitySampleSize > 0 ? (stayedIds.length / mobilitySampleSize) * 100 : null,
+        movedPct: mobilitySampleSize > 0 ? (movedIds.length / mobilitySampleSize) * 100 : null,
+        stayedIds,
+        movedIds,
+        topRoutes: topMigrationRoutes,
+      },
     };
   });
 
@@ -749,17 +1197,54 @@ export function useStatistics(
 
     const generationBucketsMap = new Map<number, string[]>();
 
+    const precisionOrder: DatePrecision[] = ['exact', 'month_year', 'year_only', 'approx', 'excluded', 'empty'];
+    const birthPrecisionMap = new Map<DatePrecision, string[]>(precisionOrder.map((k) => [k, []]));
+    const deathPrecisionMap = new Map<DatePrecision, string[]>(precisionOrder.map((k) => [k, []]));
+
+    const sourceTagIds: Record<'SOUR' | 'NOTE' | 'CHR' | 'BURI' | 'OCCU' | 'RELI', string[]> = {
+      SOUR: [],
+      NOTE: [],
+      CHR: [],
+      BURI: [],
+      OCCU: [],
+      RELI: [],
+    };
+
+    const getRawParentCount = (person: Person): number => {
+      if (person.father_id || person.mother_id) {
+        return (person.father_id ? 1 : 0) + (person.mother_id ? 1 : 0);
+      }
+      return Math.min(2, person.parent_ids?.length ?? 0);
+    };
+
+    const centuryBrickWallsMap = new Map<number, { both: string[]; one: string[] }>();
+
     for (const p of filteredPersons.value) {
       if (!(p.birth_date ?? '').trim()) missingBirthDate.push(p.id);
       if (!(p.birth_place ?? '').trim()) missingBirthPlace.push(p.id);
       if (!(p.death_date ?? '').trim()) missingDeathDate.push(p.id);
       if (!(p.death_place ?? '').trim()) missingDeathPlace.push(p.id);
       if (normalizeSex(p.sex) === 'U') missingSex.push(p.id);
-      if (!p.father_id && !p.mother_id && (p.parent_ids?.length ?? 0) === 0) {
+      const rawParents = getRawParentCount(p);
+      if (rawParents === 0) {
         missingParents.push(p.id);
       }
 
+      if (hasGedcomTagValue(p.gedcom_extra, 'SOUR')) sourceTagIds.SOUR.push(p.id);
+      if (hasGedcomTagValue(p.gedcom_extra, 'NOTE')) sourceTagIds.NOTE.push(p.id);
+      if (hasGedcomTagValue(p.gedcom_extra, 'CHR') || hasGedcomTagValue(p.gedcom_extra, 'BAPM')) {
+        sourceTagIds.CHR.push(p.id);
+      }
+      if (hasGedcomTagValue(p.gedcom_extra, 'BURI')) sourceTagIds.BURI.push(p.id);
+      if (hasGedcomTagValue(p.gedcom_extra, 'OCCU')) sourceTagIds.OCCU.push(p.id);
+      if (hasGedcomTagValue(p.gedcom_extra, 'RELI')) sourceTagIds.RELI.push(p.id);
+
       const dates = parsedDatesById.value.get(p.id);
+      if (dates) {
+        birthPrecisionMap.get(dates.birth.precision)?.push(p.id);
+        deathPrecisionMap.get(dates.death.precision)?.push(p.id);
+      }
+
       const bYear = dates && isDateUsable(dates.birth, onlyExact) ? dates.birth.year : null;
       const dYear = dates && isDateUsable(dates.death, onlyExact) ? dates.death.year : null;
       const refYear = bYear ?? dYear;
@@ -768,6 +1253,12 @@ export function useStatistics(
         const c = getCentury(refYear);
         if (!centuryCounts.has(c)) centuryCounts.set(c, []);
         centuryCounts.get(c)!.push(p.id);
+
+        if (rawParents < 2) {
+          if (!centuryBrickWallsMap.has(c)) centuryBrickWallsMap.set(c, { both: [], one: [] });
+          if (rawParents === 0) centuryBrickWallsMap.get(c)!.both.push(p.id);
+          else centuryBrickWallsMap.get(c)!.one.push(p.id);
+        }
 
         if (!earliest || refYear < earliest.year) earliest = { year: refYear, person: p };
         if (!latest || refYear > latest.year) latest = { year: refYear, person: p };
@@ -779,6 +1270,36 @@ export function useStatistics(
         generationBucketsMap.get(gen)!.push(p.id);
       }
     }
+
+    const toPrecisionBuckets = (map: Map<DatePrecision, string[]>): StatBucket[] =>
+      precisionOrder.map((key) => {
+        const ids = map.get(key) ?? [];
+        return {
+          key,
+          label: key,
+          value: total > 0 ? (ids.length / total) * 100 : 0,
+          personIds: ids,
+          extra: { count: ids.length, total },
+        };
+      });
+
+    const datePrecision = {
+      birth: toPrecisionBuckets(birthPrecisionMap),
+      death: toPrecisionBuckets(deathPrecisionMap),
+    };
+
+    const sourceCoverageBuckets: StatBucket[] = (['SOUR', 'NOTE', 'CHR', 'BURI', 'OCCU', 'RELI'] as const).map(
+      (tag) => {
+        const ids = sourceTagIds[tag];
+        return {
+          key: tag,
+          label: tag,
+          value: total > 0 ? (ids.length / total) * 100 : 0,
+          personIds: ids,
+          extra: { present: ids.length, total },
+        };
+      }
+    );
 
     const completenessBuckets: StatBucket[] = [
       {
@@ -843,52 +1364,260 @@ export function useStatistics(
         personIds: ids,
       }));
 
-    // Implex (Ahnenverlust) calculation for targetProbandId (or first person with parents)
-    const implexRows: ImplexGenerationRow[] = [];
-    const implexRootId = targetProbandId;
-    if (implexRootId && personById.value.has(implexRootId)) {
-      let currentGenSlots: string[] = [implexRootId];
-      for (let g = 1; g <= 12; g++) {
-        const nextGenSlots: string[] = [];
-        for (const pid of currentGenSlots) {
-          const person = personById.value.get(pid);
-          if (!person) continue;
-          if (person.father_id) nextGenSlots.push(person.father_id);
-          if (person.mother_id) nextGenSlots.push(person.mother_id);
-          if (!person.father_id && !person.mother_id && person.parent_ids?.length) {
-            for (const parentId of person.parent_ids.slice(0, 2)) {
-              nextGenSlots.push(parentId);
-            }
+    // Helper for cycle-safe ancestor traversal
+    const getOrderedParentIds = (person: Person): string[] => {
+      const result: string[] = [];
+      if (person.father_id && personById.value.has(person.father_id)) {
+        result.push(person.father_id);
+      }
+      if (person.mother_id && personById.value.has(person.mother_id) && person.mother_id !== person.father_id) {
+        result.push(person.mother_id);
+      }
+      if (result.length === 0 && person.parent_ids?.length) {
+        for (const pid of person.parent_ids.slice(0, 2)) {
+          if (personById.value.has(pid) && !result.includes(pid)) {
+            result.push(pid);
           }
         }
-        if (nextGenSlots.length === 0) break;
+      }
+      return result;
+    };
 
-        const counts = new Map<string, number>();
-        for (const aid of nextGenSlots) {
-          counts.set(aid, (counts.get(aid) ?? 0) + 1);
+    // Implex (Ahnenverlust) calculation over ALL generations (frequency-map + iterative 3-color cycle guard)
+    const implexRootId =
+      filters.value.implexPersonId && personById.value.has(filters.value.implexPersonId)
+        ? filters.value.implexPersonId
+        : targetProbandId;
+
+    const implexRows: ImplexGenerationRow[] = [];
+    const safeParents = new Map<string, string[]>();
+    const globalAncestorCounts = new Map<string, number>();
+
+    if (implexRootId && personById.value.has(implexRootId)) {
+      const dfsState = new Map<string, 1 | 2>();
+      const rootPerson = personById.value.get(implexRootId)!;
+      dfsState.set(implexRootId, 1);
+      const dfsStack: { id: string; idx: number; parents: string[] }[] = [
+        { id: implexRootId, idx: 0, parents: getOrderedParentIds(rootPerson) },
+      ];
+
+      while (dfsStack.length > 0) {
+        const top = dfsStack[dfsStack.length - 1];
+        if (top.idx < top.parents.length) {
+          const parentId = top.parents[top.idx++];
+          const st = dfsState.get(parentId);
+          if (st === 1) continue; // skip back-edge to guarantee cycle-free DAG
+          const list = safeParents.get(top.id) ?? [];
+          list.push(parentId);
+          safeParents.set(top.id, list);
+          if (!st) {
+            const parentObj = personById.value.get(parentId);
+            if (parentObj) {
+              dfsState.set(parentId, 1);
+              dfsStack.push({ id: parentId, idx: 0, parents: getOrderedParentIds(parentObj) });
+            }
+          }
+        } else {
+          dfsState.set(top.id, 2);
+          dfsStack.pop();
         }
-        const duplicateIds = Array.from(counts.entries())
-          .filter(([, cnt]) => cnt > 1)
-          .map(([aid]) => aid);
+      }
 
-        const occupiedSlots = nextGenSlots.length;
-        const uniqueCount = counts.size;
+      let currentGenCounts = new Map<string, number>([[implexRootId, 1]]);
+      for (let g = 1; g <= 100; g++) {
+        const nextGenCounts = new Map<string, number>();
+        for (const [pid, slotCount] of currentGenCounts.entries()) {
+          const parents = safeParents.get(pid);
+          if (!parents) continue;
+          for (const parentId of parents) {
+            nextGenCounts.set(parentId, (nextGenCounts.get(parentId) ?? 0) + slotCount);
+          }
+        }
+        if (nextGenCounts.size === 0) break;
+
+        let occupiedSlots = 0;
+        const duplicateIds: string[] = [];
+        const uniqueIds: string[] = [];
+        for (const [aid, cnt] of nextGenCounts.entries()) {
+          occupiedSlots += cnt;
+          uniqueIds.push(aid);
+          if (cnt > 1) duplicateIds.push(aid);
+          globalAncestorCounts.set(aid, (globalAncestorCounts.get(aid) ?? 0) + cnt);
+        }
+
+        const theoretical = Math.pow(2, g);
+        const theoreticalExact = (1n << BigInt(g)).toString();
+        const uniqueCount = nextGenCounts.size;
         const duplicateCount = occupiedSlots - uniqueCount;
         const lossPercent = occupiedSlots > 0 ? (duplicateCount / occupiedSlots) * 100 : 0;
+        const completenessPercent = theoretical > 0 ? (occupiedSlots / theoretical) * 100 : 0;
 
         implexRows.push({
           generation: g,
-          theoretical: Math.pow(2, g),
+          theoretical,
+          theoreticalExact,
           occupiedSlots,
           uniqueCount,
           duplicateCount,
           lossPercent,
+          completenessPercent,
           duplicatePersonIds: duplicateIds,
+          uniquePersonIds: uniqueIds,
         });
 
-        currentGenSlots = nextGenSlots;
+        currentGenCounts = nextGenCounts;
       }
     }
+
+    const totalOccupiedSlots = implexRows.reduce((acc, r) => acc + r.occupiedSlots, 0);
+    const sumUniquePerGen = implexRows.reduce((acc, r) => acc + r.uniqueCount, 0);
+    const globalUniqueCount = globalAncestorCounts.size;
+    const crossGenDuplicates = Math.max(0, sumUniquePerGen - globalUniqueCount);
+    const totalDuplicateSlots = Math.max(0, totalOccupiedSlots - globalUniqueCount);
+    const maxImplexGen = implexRows.length;
+    const totalTheoretical = implexRows.reduce((acc, r) => acc + r.theoretical, 0);
+    const totalTheoreticalExact =
+      maxImplexGen > 0 ? ((1n << BigInt(maxImplexGen + 1)) - 2n).toString() : '0';
+    const globalDuplicatePersonIds = Array.from(globalAncestorCounts.entries())
+      .filter(([, cnt]) => cnt > 1)
+      .map(([aid]) => aid);
+
+    const implexSummary: ImplexSummary = {
+      maxGeneration: maxImplexGen,
+      totalTheoretical,
+      totalTheoreticalExact,
+      totalOccupiedSlots,
+      sumUniquePerGen,
+      globalUniqueCount,
+      crossGenDuplicates,
+      totalDuplicateSlots,
+      totalLossPercent: totalOccupiedSlots > 0 ? (totalDuplicateSlots / totalOccupiedSlots) * 100 : 0,
+      totalCompletenessPercent: totalTheoretical > 0 ? (totalOccupiedSlots / totalTheoretical) * 100 : 0,
+      globalDuplicatePersonIds,
+    };
+
+    const implexSeries: LineSeries[] =
+      implexRows.length > 0
+        ? [
+            {
+              key: 'loss',
+              label: 'loss',
+              points: implexRows.map((r) => ({
+                xKey: String(r.generation),
+                xLabel: `G${r.generation}`,
+                value: r.lossPercent,
+                n: r.occupiedSlots,
+                personIds: r.duplicatePersonIds.length > 0 ? r.duplicatePersonIds : r.uniquePersonIds,
+              })),
+            },
+            {
+              key: 'completeness',
+              label: 'completeness',
+              points: implexRows.map((r) => ({
+                xKey: String(r.generation),
+                xLabel: `G${r.generation}`,
+                value: r.completenessPercent,
+                n: r.occupiedSlots,
+                personIds: r.uniquePersonIds,
+              })),
+            },
+          ]
+        : [];
+
+    // Brick walls (Tote Punkte / Spitzenahnen)
+    const brickWallBothTotal = new Set<string>();
+    const brickWallOneTotal = new Set<string>();
+    const brickWallSeries: GroupedSeriesBucket[] = [];
+    let brickWallMode: 'generations' | 'centuries' = 'generations';
+
+    if (implexRootId && personById.value.has(implexRootId) && implexRows.length > 0) {
+      brickWallMode = 'generations';
+      let currentGenIds = new Set<string>([implexRootId]);
+      for (let g = 0; g <= implexRows.length; g++) {
+        if (currentGenIds.size === 0) break;
+        const bothIds: string[] = [];
+        const oneIds: string[] = [];
+        const nextGenIds = new Set<string>();
+
+        for (const pid of currentGenIds) {
+          const person = personById.value.get(pid);
+          if (!person) continue;
+          const pCount = getRawParentCount(person);
+          if (pCount === 0) {
+            bothIds.push(pid);
+            brickWallBothTotal.add(pid);
+          } else if (pCount === 1) {
+            oneIds.push(pid);
+            brickWallOneTotal.add(pid);
+          }
+          const parents = safeParents.get(pid);
+          if (parents) {
+            for (const parentId of parents) nextGenIds.add(parentId);
+          }
+        }
+
+        if (bothIds.length > 0 || oneIds.length > 0) {
+          brickWallSeries.push({
+            groupKey: String(g),
+            groupLabel: `G${g}`,
+            values: [
+              {
+                seriesKey: 'both',
+                seriesLabel: 'both',
+                value: bothIds.length,
+                n: bothIds.length,
+                personIds: bothIds,
+              },
+              {
+                seriesKey: 'one',
+                seriesLabel: 'one',
+                value: oneIds.length,
+                n: oneIds.length,
+                personIds: oneIds,
+              },
+            ],
+          });
+        }
+        currentGenIds = nextGenIds;
+      }
+    } else {
+      brickWallMode = 'centuries';
+      const sortedBrickCenturies = Array.from(centuryBrickWallsMap.keys()).sort((a, b) => a - b);
+      for (const c of sortedBrickCenturies) {
+        const entry = centuryBrickWallsMap.get(c)!;
+        for (const id of entry.both) brickWallBothTotal.add(id);
+        for (const id of entry.one) brickWallOneTotal.add(id);
+        brickWallSeries.push({
+          groupKey: String(c),
+          groupLabel: `${c}.`,
+          values: [
+            {
+              seriesKey: 'both',
+              seriesLabel: 'both',
+              value: entry.both.length,
+              n: entry.both.length,
+              personIds: entry.both,
+            },
+            {
+              seriesKey: 'one',
+              seriesLabel: 'one',
+              value: entry.one.length,
+              n: entry.one.length,
+              personIds: entry.one,
+            },
+          ],
+        });
+      }
+    }
+
+    const implexCandidates: ImplexCandidate[] = [...persons.value]
+      .sort((a, b) => formatPersonName(a).localeCompare(formatPersonName(b)))
+      .map((p) => ({
+        id: p.id,
+        name: formatPersonName(p),
+        birthDate: p.birth_date,
+        deathDate: p.death_date,
+      }));
 
     const totalCoreFields = total * 2;
     const presentCoreFields =
@@ -900,13 +1629,27 @@ export function useStatistics(
       total,
       coreCompletenessPct,
       completenessBuckets,
+      datePrecision,
+      sourceCoverageBuckets,
       generationBuckets,
       maxGeneration: generationBuckets.length > 0 ? Math.max(...generationBucketsMap.keys()) : 0,
       personsByCentury,
       earliest,
       latest,
+      implexRootId,
+      implexDefaultProbandId: targetProbandId,
       implexProbandName: implexRootId ? formatPersonName(personById.value.get(implexRootId)) : null,
       implexRows,
+      implexSummary,
+      implexSeries,
+      implexCandidates,
+      brickWalls: {
+        mode: brickWallMode,
+        probandName: implexRootId ? formatPersonName(personById.value.get(implexRootId)) : null,
+        bothMissingTotalIds: Array.from(brickWallBothTotal),
+        oneMissingTotalIds: Array.from(brickWallOneTotal),
+        series: brickWallSeries,
+      },
     };
   });
 
@@ -918,6 +1661,10 @@ export function useStatistics(
       yearTo: null,
       onlyExactDates: false,
       familyGrouping: 'couple',
+      birthDeathBinSize: 10,
+      givenNameSex: 'all',
+      implexPersonId: null,
+      datePrecisionField: 'birth',
     };
   }
 

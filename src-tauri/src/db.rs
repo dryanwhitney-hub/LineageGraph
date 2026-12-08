@@ -190,6 +190,21 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             config_data TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS latex_book_configs (
+            root_person_id TEXT PRIMARY KEY,
+            selected_branch_ids_json TEXT NOT NULL DEFAULT '[]',
+            lineage_policy TEXT NOT NULL DEFAULT 'patrilinear',
+            template_id TEXT NOT NULL DEFAULT 'builtin_book_classic',
+            template_config_json TEXT,
+            max_generations INTEGER NOT NULL DEFAULT 20,
+            include_ancestors_block INTEGER NOT NULL DEFAULT 0,
+            export_locale TEXT NOT NULL DEFAULT 'auto',
+            book_title TEXT NOT NULL DEFAULT '',
+            book_subtitle TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY(root_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE
+        );
+
         CREATE TABLE IF NOT EXISTS research_tasks (
             id TEXT PRIMARY KEY,
             person_id TEXT NOT NULL,
@@ -519,6 +534,14 @@ pub fn ensure_design_v3_schema(conn: &Connection) -> Result<()> {
         if !ew_cols.contains(col) {
             conn.execute(ddl, [])?;
         }
+    }
+
+    let lbc_cols = table_column_names(conn, "latex_book_configs")?;
+    if !lbc_cols.is_empty() && !lbc_cols.contains("template_config_json") {
+        conn.execute(
+            "ALTER TABLE latex_book_configs ADD COLUMN template_config_json TEXT",
+            [],
+        )?;
     }
 
     Ok(())

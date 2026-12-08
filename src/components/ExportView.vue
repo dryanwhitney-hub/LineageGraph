@@ -16,6 +16,7 @@ interface RootAncestorConfig {
 }
 
 const props = defineProps<{
+  activeTree?: string;
   persons: ExportPersonInput[];
   rootAncestors: RootAncestorConfig[];
   activeProbandId: string | null;
@@ -157,6 +158,7 @@ watch(
     <!-- Modul-Ansicht 3: Druckbares Format (LaTeX Export) -->
     <LatexExportPane
       v-else-if="activeExportModuleTab === 'pdf'"
+      :active-tree="activeTree || ''"
       :persons="persons"
       :root-ancestors="rootAncestors"
       :active-proband-id="activeProbandId"

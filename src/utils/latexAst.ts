@@ -46,6 +46,12 @@ export const KNOWN_LATEX_VAR_NAMES = new Set<string>([
   'wohnort',
   'notizen',
   'kinder_anzahl',
+  'eltern_hinweis',
+  'eltern_namen',
+  'vater_name',
+  'mutter_name',
+  'aus_mehrfachehe',
+  'eltern_unverheiratet',
   'unbekannter_elternteil',
   'ehe_nummer',
   'partner_name',
@@ -77,13 +83,41 @@ const LATEX_ESCAPE_MAP: Record<string, string> = {
   '\u26AD': '\\ensuremath{\\infty}',
   '\u26AE': '\\ensuremath{\\not\\infty}',
   '\u2192': '\\textrightarrow{}',
+  '\u2248': '\\ensuremath{\\approx}',
+  '\u2020': '\\textdagger{}',
+  '\u25AD': '{\\fboxsep0pt\\fbox{\\rule{0pt}{0.55em}\\hspace{0.38em}}}',
+  '\u2014': '---',
+  '\u2013': '--',
 };
 
-const LATEX_ESCAPE_RE = /[\\{}$&#^_~%\u26AD\u26AE\u2192]/g;
+const LATEX_ESCAPE_RE = /[\\{}$&#^_~%\u26AD\u26AE\u2192\u2248\u2020\u25AD\u2014\u2013]/g;
+
+const MASK_UNICODE_MAP: Record<string, string> = {
+  '\u26AD': '\\ensuremath{\\infty}',
+  '\u26AE': '\\ensuremath{\\not\\infty}',
+  '\u2192': '\\textrightarrow{}',
+  '\u2248': '\\ensuremath{\\approx}',
+  '\u2020': '\\textdagger{}',
+  '\u25AD': '{\\fboxsep0pt\\fbox{\\rule{0pt}{0.55em}\\hspace{0.38em}}}',
+  '\u2014': '---',
+  '\u2013': '--',
+};
+
+const MASK_UNICODE_RE = /[\u26AD\u26AE\u2192\u2248\u2020\u25AD\u2014\u2013]/g;
 
 export function escapeLatexText(input: string): string {
   if (!input) return '';
   return input.replace(LATEX_ESCAPE_RE, (ch) => LATEX_ESCAPE_MAP[ch]);
+}
+
+export function sanitizeMaskStaticLatex(input: string): string {
+  if (!input) return '';
+  return input.replace(MASK_UNICODE_RE, (ch) => MASK_UNICODE_MAP[ch]);
+}
+
+export function escapeMakeIndexArg(input: string): string {
+  if (!input) return '';
+  return escapeLatexText(input).replace(/([!@|"])/g, '"$1');
 }
 
 export function escapeHtmlText(input: string): string {
@@ -413,49 +447,88 @@ export function parseMaskAst(template: string): AstNode[] {
   return parseBlock(new Set());
 }
 
-/**
- * Konvertiert einfache LaTeX-Formatierung in statischem Maskentext direkt in sicheres Preview-HTML.
- */
-function staticLatexTextToPreviewHtml(raw: string): string {
-  if (!raw) return '';
-  let out = raw;
-  // Normalize explicit line breaks
-  out = out.replace(/\\newline\b/g, '[[LG_BR]]');
-  out = out.replace(/\\\\/g, '[[LG_BR]]');
-  out = out.replace(/\\par\b/g, '[[LG_BR]]');
+const PREVIEW_CMD_TAGS: Record<string, [string, string]> = {
+  textbf: ['<strong>', '</strong>'],
+  textit: ['<em>', '</em>'],
+  emph: ['<em>', '</em>'],
+  textsc: ['<span class="preview-sc">', '</span>'],
+  underline: ['<u>', '</u>'],
+  texttt: ['<code>', '</code>'],
+  textsf: ['<span class="preview-sf">', '</span>'],
+  textmd: ['<span class="preview-md">', '</span>'],
+  textnormal: ['<span class="preview-md">', '</span>'],
+  footnotesize: ['<span class="preview-small">', '</span>'],
+  small: ['<span class="preview-small">', '</span>'],
+  tiny: ['<span class="preview-small">', '</span>'],
+};
 
-  // Protect simple inline formatting tags inside mask text
-  const replacements: Array<[RegExp, (m: string, g1: string) => string]> = [
-    [/\\textbf\{([^{}]*)\}/g, (_m, g1) => `[[B_OPEN]]${g1}[[B_CLOSE]]`],
-    [/\\textit\{([^{}]*)\}/g, (_m, g1) => `[[I_OPEN]]${g1}[[I_CLOSE]]`],
-    [/\\emph\{([^{}]*)\}/g, (_m, g1) => `[[I_OPEN]]${g1}[[I_CLOSE]]`],
-    [/\\textsc\{([^{}]*)\}/g, (_m, g1) => `[[SC_OPEN]]${g1}[[SC_CLOSE]]`],
-    [/\\footnotesize\{([^{}]*)\}/g, (_m, g1) => `[[SM_OPEN]]${g1}[[SM_CLOSE]]`],
-    [/\\small\{([^{}]*)\}/g, (_m, g1) => `[[SM_OPEN]]${g1}[[SM_CLOSE]]`],
-  ];
+function transformBalancedLatexCommands(input: string): string {
+  let out = '';
+  let i = 0;
 
-  for (let pass = 0; pass < 2; pass++) {
-    for (const [rx, fn] of replacements) {
-      out = out.replace(rx, fn);
+  while (i < input.length) {
+    if (input[i] === '\\') {
+      const rest = input.slice(i + 1);
+      const cmdMatch = /^(textbf|textit|emph|textsc|underline|texttt|textsf|textmd|textnormal|footnotesize|small|tiny)\{/.exec(
+        rest
+      );
+      if (cmdMatch) {
+        const cmd = cmdMatch[1];
+        const contentStart = i + 1 + cmd.length + 1;
+        let depth = 1;
+        let j = contentStart;
+        while (j < input.length && depth > 0) {
+          if (input[j] === '{') depth++;
+          else if (input[j] === '}') depth--;
+          j++;
+        }
+        if (depth === 0) {
+          const inner = input.slice(contentStart, j - 1);
+          const [openTag, closeTag] = PREVIEW_CMD_TAGS[cmd];
+          out += openTag + transformBalancedLatexCommands(inner) + closeTag;
+          i = j;
+          continue;
+        }
+      }
     }
+    out += input[i];
+    i++;
   }
 
-  // Strip remaining bare latex commands like \footnotesize, \noindent, \space, ~
-  out = out.replace(/\\(footnotesize|small|tiny|normalsize|noindent|space|enspace|quad|qquad)\b/g, ' ');
-  out = out.replace(/~/g, ' ');
-  out = out.replace(/\\([&%$#_{}])/g, '$1');
+  return out;
+}
 
-  out = escapeHtmlText(out);
-  out = out
-    .replace(/\[\[LG_BR\]\]/g, '<br/>')
-    .replace(/\[\[B_OPEN\]\]/g, '<strong>')
-    .replace(/\[\[B_CLOSE\]\]/g, '</strong>')
-    .replace(/\[\[I_OPEN\]\]/g, '<em>')
-    .replace(/\[\[I_CLOSE\]\]/g, '</em>')
-    .replace(/\[\[SC_OPEN\]\]/g, '<span class="preview-sc">')
-    .replace(/\[\[SC_CLOSE\]\]/g, '</span>')
-    .replace(/\[\[SM_OPEN\]\]/g, '<span class="preview-small">')
-    .replace(/\[\[SM_CLOSE\]\]/g, '</span>');
+/**
+ * Konvertiert einfache LaTeX-Formatierung im ausgewerteten Masken-Puffer in sicheres Preview-HTML.
+ * Variablen-Inhalte stehen hinter Platzhaltern (\uE000...\uE001) und bleiben dadurch unberührt.
+ */
+function latexMarkupToPreviewHtml(rawBuffer: string, varSlots: string[]): string {
+  if (!rawBuffer) return '';
+  let out = rawBuffer;
+
+  // Normalize explicit line breaks
+  out = out.replace(/\\newline\b\s*/g, '<br/>');
+  out = out.replace(/\\\\\s*/g, '<br/>');
+  out = out.replace(/\\par\b\s*/g, '<br/>');
+
+  // Protect escaped braces so they don't disturb balanced command parsing
+  out = out.replace(/\\\{/g, '\uE002').replace(/\\\}/g, '\uE003');
+  out = out.replace(/\\([&%$#_])/g, '$1');
+
+  // Strip bare declaration commands not immediately followed by '{'
+  out = out.replace(
+    /\\(?:footnotesize|small|tiny|normalsize|noindent|space|mdseries|bfseries|upshape|rmfamily|sffamily|ttfamily)\b(?!\s*\{)\s*/g,
+    ''
+  );
+  out = out.replace(/\\(?:enspace|quad|qquad)\b/g, ' ');
+  out = out.replace(/~/g, ' ');
+
+  // Convert balanced LaTeX formatting commands (including wrapped variables)
+  out = transformBalancedLatexCommands(out);
+
+  // Restore literal escaped braces and variable slots
+  out = out.replace(/\uE002/g, '{').replace(/\uE003/g, '}');
+  out = out.replace(/\uE000(\d+)\uE001/g, (_m, idxStr) => varSlots[Number(idxStr)] ?? '');
 
   return out;
 }
@@ -470,38 +543,53 @@ export function evaluateMaskAst(
   nodes: AstNode[],
   ctx: EvaluateAstContext
 ): { latex: string; html: string } {
-  let latex = '';
-  let html = '';
+  const varSlots: string[] = [];
 
-  for (const node of nodes) {
-    if (node.type === 'text') {
-      latex += node.value;
-      html += staticLatexTextToPreviewHtml(node.value);
-    } else if (node.type === 'var') {
-      latex += ctx.latexVars[node.name] ?? '';
-      html += ctx.previewVars[node.name] ?? '';
-    } else if (node.type === 'shorthand') {
-      const rawVal = (ctx.rawVars[node.name] ?? '').trim();
-      if (rawVal.length > 0) {
-        latex += node.prefix + (ctx.latexVars[node.name] ?? '') + node.suffix;
-        html +=
-          staticLatexTextToPreviewHtml(node.prefix) +
-          (ctx.previewVars[node.name] ?? '') +
-          staticLatexTextToPreviewHtml(node.suffix);
-      }
-    } else if (node.type === 'if') {
-      for (const branch of node.branches) {
-        if (branch.condition === null || evaluateConditionExpr(branch.condition, ctx.rawVars)) {
-          const sub = evaluateMaskAst(branch.body, ctx);
-          latex += sub.latex;
-          html += sub.html;
-          break;
+  const evalToBuffers = (branchNodes: AstNode[]): { latex: string; htmlBuf: string } => {
+    let latex = '';
+    let htmlBuf = '';
+
+    for (const node of branchNodes) {
+      if (node.type === 'text') {
+        latex += sanitizeMaskStaticLatex(node.value);
+        htmlBuf += escapeHtmlText(node.value);
+      } else if (node.type === 'var') {
+        latex += ctx.latexVars[node.name] ?? '';
+        const slotIdx = varSlots.length;
+        varSlots.push(ctx.previewVars[node.name] ?? '');
+        htmlBuf += `\uE000${slotIdx}\uE001`;
+      } else if (node.type === 'shorthand') {
+        const rawVal = (ctx.rawVars[node.name] ?? '').trim();
+        if (rawVal.length > 0) {
+          latex +=
+            sanitizeMaskStaticLatex(node.prefix) +
+            (ctx.latexVars[node.name] ?? '') +
+            sanitizeMaskStaticLatex(node.suffix);
+          const slotIdx = varSlots.length;
+          varSlots.push(ctx.previewVars[node.name] ?? '');
+          htmlBuf +=
+            escapeHtmlText(node.prefix) + `\uE000${slotIdx}\uE001` + escapeHtmlText(node.suffix);
+        }
+      } else if (node.type === 'if') {
+        for (const branch of node.branches) {
+          if (branch.condition === null || evaluateConditionExpr(branch.condition, ctx.rawVars)) {
+            const sub = evalToBuffers(branch.body);
+            latex += sub.latex;
+            htmlBuf += sub.htmlBuf;
+            break;
+          }
         }
       }
     }
-  }
 
-  return { latex, html };
+    return { latex, htmlBuf };
+  };
+
+  const { latex, htmlBuf } = evalToBuffers(nodes);
+  return {
+    latex,
+    html: latexMarkupToPreviewHtml(htmlBuf, varSlots),
+  };
 }
 
 export function cleanupRenderedMaskOutput(latex: string, html: string): { latex: string; html: string } {

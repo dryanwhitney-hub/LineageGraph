@@ -19,6 +19,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 use chrono::{Datelike, Timelike};
 
 pub fn current_gedcom_chan() -> serde_json::Value {
@@ -138,6 +139,22 @@ pub struct LatexTemplateEntry {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct LatexBookConfigDto {
+    pub root_person_id: String,
+    pub selected_branch_ids_json: String,
+    pub lineage_policy: String,
+    pub template_id: String,
+    #[serde(default)]
+    pub template_config_json: Option<String>,
+    pub max_generations: i64,
+    pub include_ancestors_block: bool,
+    pub export_locale: String,
+    pub book_title: String,
+    pub book_subtitle: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct LatexExportFilePayload {
     pub file_name: String,
     pub content: String,
@@ -146,7 +163,7 @@ pub struct LatexExportFilePayload {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct LatexBookFileCheckRequest {
     pub file_name: String,
-    pub role: String, // "master" | "structure" | "data" | "intro"
+    pub role: String, // "format" | "structure" | "data"
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -154,7 +171,7 @@ pub struct LatexBookFileStatusDto {
     pub file_name: String,
     pub role: String,
     pub exists: bool,
-    pub action: String, // "create" | "update" | "protect"
+    pub action: String, // "create" | "update" | "delete"
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -162,22 +179,32 @@ pub struct LatexDirectoryInspectionDto {
     pub dir_path: String,
     pub dir_exists: bool,
     pub is_writable: bool,
+    pub main_tex_exists: bool,
     pub files: Vec<LatexBookFileStatusDto>,
+    pub obsolete_files: Vec<String>,
     pub existing_intro_files: Vec<String>,
     pub error: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct LatexBookSyncPayload {
-    pub file_name: String,
-    pub content: String,
-    pub protect_if_exists: bool,
+pub struct LatexDirectorySyncResultDto {
+    pub written_files: Vec<String>,
+    pub deleted_files: Vec<String>,
+    pub skipped_protected_files: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct LatexDirectorySyncResultDto {
-    pub written_files: Vec<String>,
-    pub skipped_protected_files: Vec<String>,
+pub struct LatexStarterProjectResultDto {
+    pub main_tex_path: String,
+    pub created_main: bool,
+    pub created_dirs: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct LatexIntroFileResultDto {
+    pub file_path: String,
+    pub rel_path: String,
+    pub created: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -4057,47 +4084,110 @@ fn delete_latex_template(state: State<'_, AppState>, id: String) -> Result<(), S
     Ok(())
 }
 
+fn get_latex_book_config_from_conn(
+    conn: &Connection,
+    root_person_id: &str,
+) -> Result<Option<LatexBookConfigDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT root_person_id, selected_branch_ids_json, lineage_policy, template_id, \
+             template_config_json, max_generations, include_ancestors_block, export_locale, \
+             book_title, book_subtitle, updated_at \
+             FROM latex_book_configs WHERE root_person_id = ?1 LIMIT 1",
+        )
+        .map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query_map([root_person_id], |r| {
+            let inc_anc: i64 = r.get(6)?;
+            Ok(LatexBookConfigDto {
+                root_person_id: r.get(0)?,
+                selected_branch_ids_json: r.get(1)?,
+                lineage_policy: r.get(2)?,
+                template_id: r.get(3)?,
+                template_config_json: r.get(4)?,
+                max_generations: r.get(5)?,
+                include_ancestors_block: inc_anc != 0,
+                export_locale: r.get(7)?,
+                book_title: r.get(8)?,
+                book_subtitle: r.get(9)?,
+                updated_at: r.get(10)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    if let Some(row) = rows.next() {
+        return row.map(Some).map_err(|e| e.to_string());
+    }
+    Ok(None)
+}
+
+fn save_latex_book_config_to_conn(
+    conn: &Connection,
+    config: &LatexBookConfigDto,
+) -> Result<LatexBookConfigDto, String> {
+    let root_id = config.root_person_id.trim();
+    if root_id.is_empty() {
+        return Err("root_person_id darf nicht leer sein.".into());
+    }
+    let inc_anc: i64 = if config.include_ancestors_block { 1 } else { 0 };
+    conn.execute(
+        "INSERT INTO latex_book_configs (
+            root_person_id, selected_branch_ids_json, lineage_policy, template_id,
+            template_config_json, max_generations, include_ancestors_block, export_locale,
+            book_title, book_subtitle, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+        ON CONFLICT(root_person_id) DO UPDATE SET
+            selected_branch_ids_json = excluded.selected_branch_ids_json,
+            lineage_policy = excluded.lineage_policy,
+            template_id = excluded.template_id,
+            template_config_json = excluded.template_config_json,
+            max_generations = excluded.max_generations,
+            include_ancestors_block = excluded.include_ancestors_block,
+            export_locale = excluded.export_locale,
+            book_title = excluded.book_title,
+            book_subtitle = excluded.book_subtitle,
+            updated_at = excluded.updated_at",
+        rusqlite::params![
+            root_id,
+            config.selected_branch_ids_json,
+            config.lineage_policy,
+            config.template_id,
+            config.template_config_json,
+            config.max_generations.clamp(1, 50),
+            inc_anc,
+            config.export_locale,
+            config.book_title,
+            config.book_subtitle,
+            config.updated_at,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(config.clone())
+}
+
+#[tauri::command]
+fn get_latex_book_config(
+    state: State<'_, AppState>,
+    root_person_id: String,
+) -> Result<Option<LatexBookConfigDto>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    get_latex_book_config_from_conn(&conn, root_person_id.trim())
+}
+
+#[tauri::command]
+fn save_latex_book_config(
+    state: State<'_, AppState>,
+    config: LatexBookConfigDto,
+) -> Result<LatexBookConfigDto, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    save_latex_book_config_to_conn(&conn, &config)
+}
+
 #[tauri::command]
 async fn save_design_file(file_path: String, content: String) -> Result<(), String> {
     validate_user_file_path(&file_path, &["json", "svg", "html", "htm", "tex"])?;
     tauri::async_runtime::spawn_blocking(move || {
         fs::write(&file_path, content).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-async fn save_latex_export_bundle(
-    base_file_path: String,
-    files: Vec<LatexExportFilePayload>,
-) -> Result<Vec<String>, String> {
-    let base_path = validate_user_file_path(&base_file_path, &["tex"])?.to_path_buf();
-    let parent_dir = base_path
-        .parent()
-        .ok_or_else(|| "Zielverzeichnis konnte nicht ermittelt werden.".to_string())?
-        .to_path_buf();
-
-    if files.is_empty() {
-        return Err("Keine Exportdateien übergeben.".into());
-    }
-
-    for item in &files {
-        validate_latex_relative_subpath(&item.file_name)?;
-    }
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut written_paths = Vec::with_capacity(files.len());
-        for item in files {
-            let rel_path = validate_latex_relative_subpath(&item.file_name)?;
-            let target = parent_dir.join(&rel_path);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            fs::write(&target, item.content).map_err(|e| e.to_string())?;
-            written_paths.push(target.to_string_lossy().into_owned());
-        }
-        Ok(written_paths)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -4134,6 +4224,291 @@ fn validate_latex_relative_subpath(rel_path: &str) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
+/// Strikte Pfadprüfung für den Alltags-Sync: erlaubt ausschließlich .tex-Dateien unterhalb von `export/`.
+fn validate_latex_export_subpath(rel_path: &str) -> Result<PathBuf, String> {
+    let trimmed = rel_path.trim();
+    let clean = validate_latex_relative_subpath(trimmed)?;
+    let segments: Vec<&str> = trimmed.split('/').collect();
+    if segments.len() < 2 || segments[0] != "export" {
+        return Err(format!(
+            "Alltags-Sync darf nur Dateien unter 'export/' schreiben ('{}').",
+            rel_path
+        ));
+    }
+    Ok(clean)
+}
+
+/// Strikte Pfadprüfung für optionale Intro-Fragmente: erlaubt ausschließlich `texte/intros/intro_*.tex`.
+fn validate_latex_intro_subpath(rel_path: &str) -> Result<PathBuf, String> {
+    let trimmed = rel_path.trim();
+    let clean = validate_latex_relative_subpath(trimmed)?;
+    let segments: Vec<&str> = trimmed.split('/').collect();
+    if segments.len() != 3
+        || segments[0] != "texte"
+        || segments[1] != "intros"
+        || !segments[2].starts_with("intro_")
+    {
+        return Err(format!(
+            "Intro-Dateien müssen unter 'texte/intros/intro_*.tex' liegen ('{}').",
+            rel_path
+        ));
+    }
+    Ok(clean)
+}
+
+fn inspect_latex_book_directory_impl(
+    dir: &Path,
+    expected_files: Vec<LatexBookFileCheckRequest>,
+) -> Result<LatexDirectoryInspectionDto, String> {
+    let dir_exists = dir.exists() && dir.is_dir();
+    let main_tex_exists = dir_exists && dir.join("main.tex").exists();
+    let (is_writable, error) = match probe_writable_without_creating(dir) {
+        Ok(()) => (true, None),
+        Err(err) => (false, Some(err)),
+    };
+
+    let mut expected_set: HashSet<String> = HashSet::with_capacity(expected_files.len());
+    let mut files = Vec::with_capacity(expected_files.len());
+
+    for req in expected_files {
+        let fname = req.file_name.trim().to_string();
+        let rel = validate_latex_export_subpath(&fname)?;
+        expected_set.insert(fname.clone());
+        let exists = dir_exists && dir.join(&rel).exists();
+        let action = if exists {
+            "update".to_string()
+        } else {
+            "create".to_string()
+        };
+        files.push(LatexBookFileStatusDto {
+            file_name: fname,
+            role: req.role,
+            exists,
+            action,
+        });
+    }
+
+    // Verwaiste stamm_*.tex unter export/stammbaum/ erkennen
+    let mut obsolete_files = Vec::new();
+    let stammbaum_dir = dir.join("export").join("stammbaum");
+    if dir_exists && stammbaum_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&stammbaum_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Some(name) = entry.file_name().to_str() {
+                        if name.starts_with("stamm_") && name.ends_with(".tex") {
+                            let rel_str = format!("export/stammbaum/{}", name);
+                            if !expected_set.contains(&rel_str) {
+                                obsolete_files.push(rel_str.clone());
+                                files.push(LatexBookFileStatusDto {
+                                    file_name: rel_str,
+                                    role: "data".to_string(),
+                                    exists: true,
+                                    action: "delete".to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    obsolete_files.sort();
+
+    // Bestehende Intro-Fragmente unter texte/intros/ scannen
+    let mut existing_intro_files = Vec::new();
+    let intros_dir = dir.join("texte").join("intros");
+    if dir_exists && intros_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&intros_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Some(name) = entry.file_name().to_str() {
+                        if name.starts_with("intro_") && name.ends_with(".tex") {
+                            existing_intro_files.push(format!("texte/intros/{}", name));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    existing_intro_files.sort();
+
+    Ok(LatexDirectoryInspectionDto {
+        dir_path: dir.to_string_lossy().into_owned(),
+        dir_exists,
+        is_writable,
+        main_tex_exists,
+        files,
+        obsolete_files,
+        existing_intro_files,
+        error,
+    })
+}
+
+fn sync_latex_export_directory_impl(
+    dir: &Path,
+    files: Vec<LatexExportFilePayload>,
+    prune_obsolete_stamm_files: bool,
+) -> Result<LatexDirectorySyncResultDto, String> {
+    if files.is_empty() {
+        return Err("Keine Exportdateien übergeben.".into());
+    }
+    for item in &files {
+        validate_latex_export_subpath(&item.file_name)?;
+    }
+
+    verify_directory_writable(dir)?;
+
+    let mut expected_set: HashSet<String> = HashSet::with_capacity(files.len());
+    let mut written_files = Vec::with_capacity(files.len());
+
+    for item in files {
+        let fname = item.file_name.trim().to_string();
+        let rel = validate_latex_export_subpath(&fname)?;
+        expected_set.insert(fname);
+        let target = dir.join(&rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
+                format!("Konnte Unterverzeichnis '{}' nicht anlegen: {}", parent.display(), e)
+            })?;
+        }
+        fs::write(&target, item.content).map_err(|e| {
+            format!("Konnte Datei '{}' nicht schreiben: {}", target.display(), e)
+        })?;
+        written_files.push(target.to_string_lossy().into_owned());
+    }
+
+    let mut deleted_files = Vec::new();
+    if prune_obsolete_stamm_files {
+        let stammbaum_dir = dir.join("export").join("stammbaum");
+        if stammbaum_dir.is_dir() {
+            if let Ok(entries) = fs::read_dir(&stammbaum_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        if let Some(name) = entry.file_name().to_str() {
+                            if name.starts_with("stamm_") && name.ends_with(".tex") {
+                                let rel_str = format!("export/stammbaum/{}", name);
+                                if !expected_set.contains(&rel_str) {
+                                    fs::remove_file(&path).map_err(|e| {
+                                        format!(
+                                            "Konnte veraltete Datei '{}' nicht entfernen: {}",
+                                            path.display(),
+                                            e
+                                        )
+                                    })?;
+                                    deleted_files.push(rel_str);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    deleted_files.sort();
+
+    Ok(LatexDirectorySyncResultDto {
+        written_files,
+        deleted_files,
+        skipped_protected_files: Vec::new(),
+    })
+}
+
+fn init_latex_starter_project_impl(
+    dir: &Path,
+    main_tex_content: &str,
+    overwrite_main: bool,
+) -> Result<LatexStarterProjectResultDto, String> {
+    verify_directory_writable(dir)?;
+
+    let main_path = dir.join("main.tex");
+    if main_path.exists() && !overwrite_main {
+        return Err("main.tex existiert bereits im Zielordner. Aktiviere die Überschreib-Option, um sie neu anzulegen.".into());
+    }
+
+    let mut created_dirs = Vec::new();
+    for rel_dir in ["export/stammbaum", "texte/intros"] {
+        let full = dir.join(rel_dir);
+        if !full.exists() {
+            fs::create_dir_all(&full).map_err(|e| {
+                format!("Konnte Ordner '{}' nicht anlegen: {}", full.display(), e)
+            })?;
+            created_dirs.push(rel_dir.to_string());
+        }
+    }
+
+    fs::write(&main_path, main_tex_content).map_err(|e| {
+        format!("Konnte main.tex nicht schreiben: {}", e)
+    })?;
+
+    Ok(LatexStarterProjectResultDto {
+        main_tex_path: main_path.to_string_lossy().into_owned(),
+        created_main: true,
+        created_dirs,
+    })
+}
+
+fn ensure_latex_intro_file_impl(
+    dir: &Path,
+    rel_intro_path: &str,
+    heading_comment: &str,
+) -> Result<LatexIntroFileResultDto, String> {
+    let trimmed_rel = rel_intro_path.trim().to_string();
+    let rel = validate_latex_intro_subpath(&trimmed_rel)?;
+    verify_directory_writable(dir)?;
+
+    let target = dir.join(&rel);
+    let mut created = false;
+    if !target.exists() {
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
+                format!("Konnte Intro-Ordner '{}' nicht anlegen: {}", parent.display(), e)
+            })?;
+        }
+        let initial_content = format!(
+            "% Einleitungstext: {}\n% Reines Inhaltsfragment (kein \\chapter, kein \\input).\n% Text und Bilder (\\includegraphics{{...}}) einfach direkt hier schreiben.\n\n",
+            heading_comment.replace('\n', " ")
+        );
+        fs::write(&target, initial_content).map_err(|e| {
+            format!("Konnte Intro-Datei '{}' nicht anlegen: {}", target.display(), e)
+        })?;
+        created = true;
+    }
+
+    Ok(LatexIntroFileResultDto {
+        file_path: target.to_string_lossy().into_owned(),
+        rel_path: trimmed_rel,
+        created,
+    })
+}
+
+fn export_latex_one_shot_bundle_impl(
+    dir: &Path,
+    export_files: Vec<LatexExportFilePayload>,
+    main_tex_content: &str,
+) -> Result<LatexDirectorySyncResultDto, String> {
+    let mut sync_res = sync_latex_export_directory_impl(dir, export_files, false)?;
+    let intros_dir = dir.join("texte").join("intros");
+    fs::create_dir_all(&intros_dir).map_err(|e| {
+        format!("Konnte Ordner '{}' nicht anlegen: {}", intros_dir.display(), e)
+    })?;
+
+    let main_path = dir.join("main.tex");
+    if main_path.exists() {
+        sync_res.skipped_protected_files.push("main.tex".to_string());
+    } else {
+        fs::write(&main_path, main_tex_content)
+            .map_err(|e| format!("Konnte main.tex nicht schreiben: {}", e))?;
+        sync_res
+            .written_files
+            .push(main_path.to_string_lossy().into_owned());
+    }
+    Ok(sync_res)
+}
+
 #[tauri::command]
 async fn inspect_latex_book_directory(
     dir_path: String,
@@ -4144,135 +4519,93 @@ async fn inspect_latex_book_directory(
         return Err("Ungültiger Verzeichnispfad.".into());
     }
     for item in &expected_files {
-        validate_latex_relative_subpath(&item.file_name)?;
+        validate_latex_export_subpath(&item.file_name)?;
     }
 
     tauri::async_runtime::spawn_blocking(move || {
         let dir = PathBuf::from(&trimmed_dir);
-        let dir_exists = dir.exists() && dir.is_dir();
-        let (is_writable, error) = match probe_writable_without_creating(&dir) {
-            Ok(()) => (true, None),
-            Err(err) => (false, Some(err)),
-        };
-
-        let mut files = Vec::with_capacity(expected_files.len());
-        for req in expected_files {
-            let fname = req.file_name.trim().to_string();
-            let rel = validate_latex_relative_subpath(&fname)?;
-            let exists = dir_exists && dir.join(&rel).exists();
-            let action = if (req.role == "master" || req.role == "format" || req.role == "intro") && exists {
-                "protect".to_string()
-            } else if exists {
-                "update".to_string()
-            } else {
-                "create".to_string()
-            };
-            files.push(LatexBookFileStatusDto {
-                file_name: fname,
-                role: req.role,
-                exists,
-                action,
-            });
-        }
-
-        let mut existing_intro_files = Vec::new();
-        if dir_exists {
-            if let Ok(entries) = fs::read_dir(&dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_dir() {
-                        if let Some(sub_name) = entry.file_name().to_str() {
-                            if let Ok(sub_entries) = fs::read_dir(&path) {
-                                for sub_entry in sub_entries.flatten() {
-                                    if let Some(name) = sub_entry.file_name().to_str() {
-                                        if name.ends_with("_intro.tex") {
-                                            existing_intro_files.push(format!("{}/{}", sub_name, name));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else if let Some(name) = entry.file_name().to_str() {
-                        if name.ends_with("_intro.tex") {
-                            existing_intro_files.push(name.to_string());
-                        }
-                    }
-                }
-            }
-            existing_intro_files.sort();
-        }
-
-        Ok(LatexDirectoryInspectionDto {
-            dir_path: trimmed_dir,
-            dir_exists,
-            is_writable,
-            files,
-            existing_intro_files,
-            error,
-        })
+        inspect_latex_book_directory_impl(&dir, expected_files)
     })
     .await
     .map_err(|e| format!("Hintergrund-Task fehlgeschlagen: {}", e))?
 }
 
 #[tauri::command]
-async fn sync_latex_book_directory(
+async fn sync_latex_export_directory(
     dir_path: String,
-    files: Vec<LatexBookSyncPayload>,
-    force_overwrite_master: bool,
-    force_overwrite_format: Option<bool>,
+    files: Vec<LatexExportFilePayload>,
+    prune_obsolete_stamm_files: Option<bool>,
 ) -> Result<LatexDirectorySyncResultDto, String> {
-    let force_format = force_overwrite_format.unwrap_or(false);
     let trimmed_dir = dir_path.trim().to_string();
     if trimmed_dir.is_empty() || trimmed_dir.contains('\0') {
         return Err("Ungültiger Verzeichnispfad.".into());
     }
-    if files.is_empty() {
-        return Err("Keine Exportdateien übergeben.".into());
-    }
-    for item in &files {
-        validate_latex_relative_subpath(&item.file_name)?;
-    }
-
+    let prune = prune_obsolete_stamm_files.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
         let dir = PathBuf::from(&trimmed_dir);
-        verify_directory_writable(&dir)?;
+        sync_latex_export_directory_impl(&dir, files, prune)
+    })
+    .await
+    .map_err(|e| format!("Hintergrund-Task fehlgeschlagen: {}", e))?
+}
 
-        let mut written_files = Vec::new();
-        let mut skipped_protected_files = Vec::new();
+#[tauri::command]
+async fn init_latex_starter_project(
+    dir_path: String,
+    main_tex_content: String,
+    overwrite_main: Option<bool>,
+) -> Result<LatexStarterProjectResultDto, String> {
+    let trimmed_dir = dir_path.trim().to_string();
+    if trimmed_dir.is_empty() || trimmed_dir.contains('\0') {
+        return Err("Ungültiger Verzeichnispfad.".into());
+    }
+    let overwrite = overwrite_main.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = PathBuf::from(&trimmed_dir);
+        init_latex_starter_project_impl(&dir, &main_tex_content, overwrite)
+    })
+    .await
+    .map_err(|e| format!("Hintergrund-Task fehlgeschlagen: {}", e))?
+}
 
-        for item in files {
-            let fname = item.file_name.trim().to_string();
-            let rel = validate_latex_relative_subpath(&fname)?;
-            let target = dir.join(&rel);
-            let is_master = fname.ends_with("_gesamt.tex");
-            let is_format = fname.eq_ignore_ascii_case("Buchformat.tex");
-            let should_skip = item.protect_if_exists
-                && target.exists()
-                && !(force_overwrite_master && is_master)
-                && !(force_format && is_format);
+#[tauri::command]
+async fn create_or_open_latex_intro_file(
+    app: tauri::AppHandle,
+    dir_path: String,
+    rel_intro_path: String,
+    heading_comment: String,
+) -> Result<LatexIntroFileResultDto, String> {
+    let trimmed_dir = dir_path.trim().to_string();
+    if trimmed_dir.is_empty() || trimmed_dir.contains('\0') {
+        return Err("Ungültiger Verzeichnispfad.".into());
+    }
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let dir = PathBuf::from(&trimmed_dir);
+        ensure_latex_intro_file_impl(&dir, &rel_intro_path, &heading_comment)
+    })
+    .await
+    .map_err(|e| format!("Hintergrund-Task fehlgeschlagen: {}", e))??;
 
-            if should_skip {
-                skipped_protected_files.push(fname);
-                continue;
-            }
+    app.opener()
+        .open_path(&res.file_path, None::<&str>)
+        .map_err(|e| format!("Datei wurde angelegt, konnte aber nicht geöffnet werden: {}", e))?;
 
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|e| {
-                    format!("Konnte Unterverzeichnis '{}' nicht anlegen: {}", parent.display(), e)
-                })?;
-            }
+    Ok(res)
+}
 
-            fs::write(&target, item.content).map_err(|e| {
-                format!("Konnte Datei '{}' nicht schreiben: {}", target.display(), e)
-            })?;
-            written_files.push(target.to_string_lossy().into_owned());
-        }
-
-        Ok(LatexDirectorySyncResultDto {
-            written_files,
-            skipped_protected_files,
-        })
+#[tauri::command]
+async fn export_latex_one_shot_bundle(
+    dir_path: String,
+    export_files: Vec<LatexExportFilePayload>,
+    main_tex_content: String,
+) -> Result<LatexDirectorySyncResultDto, String> {
+    let trimmed_dir = dir_path.trim().to_string();
+    if trimmed_dir.is_empty() || trimmed_dir.contains('\0') {
+        return Err("Ungültiger Verzeichnispfad.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = PathBuf::from(&trimmed_dir);
+        export_latex_one_shot_bundle_impl(&dir, export_files, &main_tex_content)
     })
     .await
     .map_err(|e| format!("Hintergrund-Task fehlgeschlagen: {}", e))?
@@ -4688,10 +5021,14 @@ pub fn run() {
             save_latex_template,
             get_latex_templates,
             delete_latex_template,
+            get_latex_book_config,
+            save_latex_book_config,
             save_design_file,
-            save_latex_export_bundle,
             inspect_latex_book_directory,
-            sync_latex_book_directory,
+            sync_latex_export_directory,
+            init_latex_starter_project,
+            create_or_open_latex_intro_file,
+            export_latex_one_shot_bundle,
             read_design_file,
             save_binary_file,
             preview_gedcom_export,
@@ -6507,18 +6844,221 @@ mod tests {
             PathBuf::from("Chronik_gesamt.tex")
         );
         assert_eq!(
-            validate_latex_relative_subpath("Stammbaum/Chronik-13.tex").unwrap(),
-            PathBuf::from("Stammbaum").join("Chronik-13.tex")
+            validate_latex_export_subpath("export/lineagegraph-format.tex").unwrap(),
+            PathBuf::from("export").join("lineagegraph-format.tex")
         );
         assert_eq!(
-            validate_latex_relative_subpath("Texte/Chronik-13_intro.tex").unwrap(),
-            PathBuf::from("Texte").join("Chronik-13_intro.tex")
+            validate_latex_export_subpath("export/stammbaum/stamm_12_Froning.tex").unwrap(),
+            PathBuf::from("export").join("stammbaum").join("stamm_12_Froning.tex")
         );
+        assert!(validate_latex_export_subpath("main.tex").is_err());
+        assert!(validate_latex_export_subpath("texte/intros/intro_I1_Froning.tex").is_err());
+        assert!(validate_latex_export_subpath("export/../main.tex").is_err());
+
+        assert_eq!(
+            validate_latex_intro_subpath("texte/intros/intro_I12_Froning.tex").unwrap(),
+            PathBuf::from("texte").join("intros").join("intro_I12_Froning.tex")
+        );
+        assert!(validate_latex_intro_subpath("texte/intros/other.tex").is_err());
+        assert!(validate_latex_intro_subpath("export/stammbaum/intro_I12.tex").is_err());
+
         assert!(validate_latex_relative_subpath("../evil.tex").is_err());
         assert!(validate_latex_relative_subpath("Stammbaum/../evil.tex").is_err());
         assert!(validate_latex_relative_subpath("/abs.tex").is_err());
         assert!(validate_latex_relative_subpath("C:/evil.tex").is_err());
         assert!(validate_latex_relative_subpath("Stammbaum\\evil.tex").is_err());
         assert!(validate_latex_relative_subpath("Stammbaum/evil.txt").is_err());
+    }
+
+    #[test]
+    fn test_latex_book_sync_prune_starter_and_intro() {
+        let base_temp = std::env::temp_dir().join(format!(
+            "lg_latex_2plus1_test_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&base_temp).unwrap();
+
+        // 1. Starter project creates main.tex & protects on second call
+        let starter1 = init_latex_starter_project_impl(&base_temp, "% main v1\n", false).unwrap();
+        assert!(starter1.created_main);
+        assert!(base_temp.join("main.tex").exists());
+        assert!(init_latex_starter_project_impl(&base_temp, "% main v2\n", false).is_err());
+        assert_eq!(fs::read_to_string(base_temp.join("main.tex")).unwrap(), "% main v1\n");
+
+        // 2. Intro file created once and never overwritten
+        let intro1 = ensure_latex_intro_file_impl(
+            &base_temp,
+            "texte/intros/intro_I12_Froning.tex",
+            "Stamm [12]",
+        )
+        .unwrap();
+        assert!(intro1.created);
+        fs::write(&intro1.file_path, "Mein eigener Text.\n").unwrap();
+        let intro2 = ensure_latex_intro_file_impl(
+            &base_temp,
+            "texte/intros/intro_I12_Froning.tex",
+            "Stamm [12]",
+        )
+        .unwrap();
+        assert!(!intro2.created);
+        assert_eq!(fs::read_to_string(&intro1.file_path).unwrap(), "Mein eigener Text.\n");
+
+        // 3. Initial sync writes export/ files
+        let sync1 = sync_latex_export_directory_impl(
+            &base_temp,
+            vec![
+                LatexExportFilePayload {
+                    file_name: "export/lineagegraph-format.tex".into(),
+                    content: "% fmt\n".into(),
+                },
+                LatexExportFilePayload {
+                    file_name: "export/stammfolge.tex".into(),
+                    content: "% seq\n".into(),
+                },
+                LatexExportFilePayload {
+                    file_name: "export/stammbaum/stamm_hauptstamm.tex".into(),
+                    content: "% main\n".into(),
+                },
+                LatexExportFilePayload {
+                    file_name: "export/stammbaum/stamm_12_Froning.tex".into(),
+                    content: "% 12\n".into(),
+                },
+            ],
+            true,
+        )
+        .unwrap();
+        assert_eq!(sync1.written_files.len(), 4);
+        assert!(sync1.deleted_files.is_empty());
+
+        // 4. Inspect detects obsolete stamm_12_Froning.tex and existing intro + main.tex
+        let insp = inspect_latex_book_directory_impl(
+            &base_temp,
+            vec![
+                LatexBookFileCheckRequest {
+                    file_name: "export/lineagegraph-format.tex".into(),
+                    role: "format".into(),
+                },
+                LatexBookFileCheckRequest {
+                    file_name: "export/stammfolge.tex".into(),
+                    role: "structure".into(),
+                },
+                LatexBookFileCheckRequest {
+                    file_name: "export/stammbaum/stamm_hauptstamm.tex".into(),
+                    role: "data".into(),
+                },
+            ],
+        )
+        .unwrap();
+        assert!(insp.main_tex_exists);
+        assert_eq!(insp.obsolete_files, vec!["export/stammbaum/stamm_12_Froning.tex"]);
+        assert_eq!(insp.existing_intro_files, vec!["texte/intros/intro_I12_Froning.tex"]);
+
+        // 5. Second sync prunes obsolete stamm_12_Froning.tex without touching main.tex or intro
+        let sync2 = sync_latex_export_directory_impl(
+            &base_temp,
+            vec![
+                LatexExportFilePayload {
+                    file_name: "export/lineagegraph-format.tex".into(),
+                    content: "% fmt2\n".into(),
+                },
+                LatexExportFilePayload {
+                    file_name: "export/stammfolge.tex".into(),
+                    content: "% seq2\n".into(),
+                },
+                LatexExportFilePayload {
+                    file_name: "export/stammbaum/stamm_hauptstamm.tex".into(),
+                    content: "% main2\n".into(),
+                },
+            ],
+            true,
+        )
+        .unwrap();
+        assert_eq!(sync2.deleted_files, vec!["export/stammbaum/stamm_12_Froning.tex"]);
+        assert!(!base_temp.join("export/stammbaum/stamm_12_Froning.tex").exists());
+        assert_eq!(fs::read_to_string(base_temp.join("main.tex")).unwrap(), "% main v1\n");
+        assert_eq!(fs::read_to_string(&intro1.file_path).unwrap(), "Mein eigener Text.\n");
+
+        let _ = fs::remove_dir_all(&base_temp);
+    }
+
+    #[test]
+    fn test_latex_book_config_sqlite_roundtrip() {
+        let conn = db::init_in_memory_database().unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}')",
+            [],
+        )
+        .unwrap();
+
+        assert!(get_latex_book_config_from_conn(&conn, "I1").unwrap().is_none());
+
+        let cfg = LatexBookConfigDto {
+            root_person_id: "I1".into(),
+            selected_branch_ids_json: "[\"I12\",\"I121\"]".into(),
+            lineage_policy: "patrilinear".into(),
+            template_id: "builtin_book_classic".into(),
+            template_config_json: Some("{\"indentStepEm\":1.4,\"showGenerationBadge\":false}".into()),
+            max_generations: 18,
+            include_ancestors_block: true,
+            export_locale: "de".into(),
+            book_title: "Chronik Froning".into(),
+            book_subtitle: "Familienbuch".into(),
+            updated_at: "2026-12-07T16:00:00Z".into(),
+        };
+        save_latex_book_config_to_conn(&conn, &cfg).unwrap();
+
+        let loaded = get_latex_book_config_from_conn(&conn, "I1").unwrap().unwrap();
+        assert_eq!(loaded.selected_branch_ids_json, "[\"I12\",\"I121\"]");
+        assert_eq!(
+            loaded.template_config_json.as_deref(),
+            Some("{\"indentStepEm\":1.4,\"showGenerationBadge\":false}")
+        );
+        assert_eq!(loaded.max_generations, 18);
+        assert!(loaded.include_ancestors_block);
+        assert_eq!(loaded.book_title, "Chronik Froning");
+    }
+
+    #[test]
+    fn test_latex_book_config_migration_adds_template_config_json() {
+        let tmp_db = std::env::temp_dir().join(format!(
+            "lg_latex_migrate_test_{}.db",
+            uuid::Uuid::new_v4().simple()
+        ));
+        {
+            let conn = rusqlite::Connection::open(&tmp_db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE individuals (id TEXT PRIMARY KEY, xref_id TEXT NOT NULL, given_name TEXT, surname TEXT, sex TEXT, henry_code TEXT, generation INTEGER DEFAULT 0, json_data TEXT NOT NULL);
+                 CREATE TABLE latex_book_configs (
+                    root_person_id TEXT PRIMARY KEY,
+                    selected_branch_ids_json TEXT NOT NULL DEFAULT '[]',
+                    lineage_policy TEXT NOT NULL DEFAULT 'patrilinear',
+                    template_id TEXT NOT NULL DEFAULT 'builtin_book_classic',
+                    max_generations INTEGER NOT NULL DEFAULT 20,
+                    include_ancestors_block INTEGER NOT NULL DEFAULT 0,
+                    export_locale TEXT NOT NULL DEFAULT 'auto',
+                    book_title TEXT NOT NULL DEFAULT '',
+                    book_subtitle TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                 );
+                 INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}');
+                 INSERT INTO latex_book_configs (root_person_id, updated_at) VALUES ('I1', '2026-01-01T00:00:00Z');",
+            )
+            .unwrap();
+        }
+
+        // Re-opening via init_database must migrate latex_book_configs cleanly
+        let conn = db::init_database(&tmp_db).unwrap();
+        let loaded = get_latex_book_config_from_conn(&conn, "I1").unwrap().unwrap();
+        assert!(loaded.template_config_json.is_none());
+        let mut updated = loaded;
+        updated.template_config_json = Some("{\"entrySpacingEm\":0.8}".into());
+        save_latex_book_config_to_conn(&conn, &updated).unwrap();
+        let reloaded = get_latex_book_config_from_conn(&conn, "I1").unwrap().unwrap();
+        assert_eq!(reloaded.template_config_json.as_deref(), Some("{\"entrySpacingEm\":0.8}"));
+
+        drop(conn);
+        let _ = fs::remove_file(&tmp_db);
+        let _ = fs::remove_file(format!("{}-wal", tmp_db.to_string_lossy()));
+        let _ = fs::remove_file(format!("{}-shm", tmp_db.to_string_lossy()));
     }
 }

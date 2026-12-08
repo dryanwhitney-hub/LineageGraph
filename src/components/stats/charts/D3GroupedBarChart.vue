@@ -67,9 +67,21 @@ function renderChart() {
   const y = d3.scaleLinear().domain([0, maxVal]).nice().range([innerH, 0]);
 
   const groupLabelMap = new Map(props.data.map((d) => [d.groupKey, d.groupLabel]));
+  const maxTicks = Math.max(5, Math.floor(innerW / 54));
+  const tickStep = groups.length > maxTicks ? Math.ceil(groups.length / maxTicks) : 1;
+  const visibleTicks =
+    tickStep > 1
+      ? groups.filter((_, idx) => idx % tickStep === 0 || idx === groups.length - 1)
+      : groups;
+
   g.append('g')
     .attr('transform', `translate(0,${innerH})`)
-    .call(d3.axisBottom(x0).tickFormat((k) => groupLabelMap.get(String(k)) ?? String(k)))
+    .call(
+      d3
+        .axisBottom(x0)
+        .tickValues(visibleTicks)
+        .tickFormat((k) => groupLabelMap.get(String(k)) ?? String(k))
+    )
     .selectAll('text')
     .style('font-size', '11px')
     .style('fill', '#475569');

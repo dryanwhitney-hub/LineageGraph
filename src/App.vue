@@ -1154,6 +1154,7 @@ onUnmounted(() => {
       <!-- 4. Export-Hub -->
       <ExportView
         v-if="currentView === 'export'"
+        :active-tree="activeTree"
         :persons="persons"
         :root-ancestors="rootAncestors"
         :active-proband-id="activeProbandTab"

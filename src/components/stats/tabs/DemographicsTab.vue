@@ -4,7 +4,13 @@ import { useI18n } from 'vue-i18n';
 import D3BarChart from '../charts/D3BarChart.vue';
 import D3GroupedBarChart from '../charts/D3GroupedBarChart.vue';
 import D3LineChart from '../charts/D3LineChart.vue';
-import type { StatBucket, GroupedSeriesBucket, LineSeries } from '../../../composables/useStatistics';
+import type {
+  DeathSpike,
+  GroupedSeriesBucket,
+  LineSeries,
+  OldestPersonEntry,
+  StatBucket,
+} from '../../../composables/useStatistics';
 
 const props = defineProps<{
   demographics: {
@@ -15,6 +21,18 @@ const props = defineProps<{
     maleAgeN: number;
     avgAgeFemale: number | null;
     femaleAgeN: number;
+    adultAgeSampleSize: number;
+    avgAdultAge: number | null;
+    medianAdultAge: number | null;
+    avgAdultAgeMale: number | null;
+    adultMaleAgeN: number;
+    avgAdultAgeFemale: number | null;
+    adultFemaleAgeN: number;
+    oldestPersons: OldestPersonEntry[];
+    birthDeathSeries: LineSeries[];
+    birthYearN: number;
+    deathYearN: number;
+    deathSpikes: DeathSpike[];
     ageBuckets: StatBucket[];
     lifeExpectancyByCentury: GroupedSeriesBucket[];
     infantMortalityRate: number | null;
@@ -28,9 +46,11 @@ const props = defineProps<{
     deathMonths: StatBucket[];
     deathMonthN: number;
   };
+  birthDeathBinSize: 10 | 25 | 50;
 }>();
 
 const emit = defineEmits<{
+  (e: 'update:birthDeathBinSize', binSize: 10 | 25 | 50): void;
   (e: 'drilldown', payload: { title: string; personIds: string[] }): void;
 }>();
 
@@ -87,6 +107,13 @@ const localizedMortalitySeries = computed<LineSeries[]>(() =>
   }))
 );
 
+const localizedBirthDeathSeries = computed<LineSeries[]>(() =>
+  props.demographics.birthDeathSeries.map((s) => ({
+    ...s,
+    label: s.key === 'births' ? t('stats_births_label') : t('stats_deaths_label'),
+  }))
+);
+
 function fmtNum(val: number | null, decimals = 1): string {
   return val === null ? '—' : val.toFixed(decimals);
 }
@@ -100,6 +127,13 @@ function fmtNum(val: number | null, decimals = 1): string {
         <span class="mini-kpi-label">{{ t('stats_avg_lifespan') }}</span>
         <strong class="mini-kpi-val">{{ fmtNum(demographics.avgAge) }} {{ t('stats_years_unit') }}</strong>
         <span class="mini-kpi-sub">Median: {{ fmtNum(demographics.medianAge) }} · n = {{ demographics.ageSampleSize }}</span>
+      </div>
+      <div class="mini-kpi">
+        <span class="mini-kpi-label">{{ t('stats_adult_lifespan') }}</span>
+        <strong class="mini-kpi-val">{{ fmtNum(demographics.avgAdultAge) }} {{ t('stats_years_unit') }}</strong>
+        <span class="mini-kpi-sub">
+          Median: {{ fmtNum(demographics.medianAdultAge) }} · ♂ {{ fmtNum(demographics.avgAdultAgeMale) }} · ♀ {{ fmtNum(demographics.avgAdultAgeFemale) }} (n = {{ demographics.adultAgeSampleSize }})
+        </span>
       </div>
       <div class="mini-kpi">
         <span class="mini-kpi-label">{{ t('stats_lifespan_male') }}</span>
@@ -128,6 +162,47 @@ function fmtNum(val: number | null, decimals = 1): string {
         <span class="mini-kpi-sub">{{ demographics.childTotalIds.length }} / {{ demographics.ageSampleSize }}</span>
       </div>
     </div>
+
+    <!-- Geburts- & Sterbejahre im Zeitverlauf -->
+    <section class="stat-card full-span">
+      <div class="card-head">
+        <div class="head-left">
+          <h3>{{ t('stats_birth_death_timeline') }}</h3>
+          <span class="sample-badge">
+            {{ t('stats_births_label') }}: {{ demographics.birthYearN }} · {{ t('stats_deaths_label') }}: {{ demographics.deathYearN }}
+          </span>
+        </div>
+        <div class="bin-toggle">
+          <button
+            v-for="bin in ([10, 25, 50] as const)"
+            :key="bin"
+            :class="{ active: birthDeathBinSize === bin }"
+            @click="emit('update:birthDeathBinSize', bin)"
+          >
+            {{ bin }} {{ t('stats_years_unit') }}
+          </button>
+        </div>
+      </div>
+      <D3LineChart
+        :series="localizedBirthDeathSeries"
+        :palette="['#0ea5e9', '#64748b']"
+        :height="250"
+        :empty-text="t('stats_no_data')"
+        @select="p => emit('drilldown', { title: `${t('stats_birth_death_timeline')}: ${p.label}`, personIds: p.personIds })"
+      />
+      <div v-if="demographics.deathSpikes.length > 0" class="spikes-bar">
+        <span class="spikes-title">{{ t('stats_death_spikes_label') }}:</span>
+        <button
+          v-for="spike in demographics.deathSpikes"
+          :key="spike.year"
+          class="spike-chip"
+          :title="t('stats_death_spike_tooltip', { count: spike.count, baseline: spike.baseline.toFixed(1) })"
+          @click="emit('drilldown', { title: `${t('stats_death_spikes_label')}: ${spike.year}`, personIds: spike.personIds })"
+        >
+          {{ spike.year }} <strong>({{ spike.count }})</strong>
+        </button>
+      </div>
+    </section>
 
     <!-- Altersverteilung -->
     <section class="stat-card">
@@ -213,6 +288,38 @@ function fmtNum(val: number | null, decimals = 1): string {
         @select="b => emit('drilldown', { title: `${t('stats_death_months')}: ${b.label}`, personIds: b.personIds })"
       />
     </section>
+
+    <!-- Top-10 älteste Personen -->
+    <section class="stat-card full-span">
+      <div class="card-head">
+        <h3>{{ t('stats_oldest_persons') }}</h3>
+        <span class="sample-badge">n = {{ demographics.ageSampleSize }}</span>
+      </div>
+      <div v-if="demographics.oldestPersons.length === 0" class="empty-inline">{{ t('stats_no_data') }}</div>
+      <table v-else class="compact-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>{{ t('stats_person_name') }}</th>
+            <th>{{ t('stats_lifespan_dates') }}</th>
+            <th>{{ t('stats_age_reached') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(entry, idx) in demographics.oldestPersons"
+            :key="entry.personId"
+            class="clickable-row"
+            @click="emit('drilldown', { title: entry.name, personIds: [entry.personId] })"
+          >
+            <td>{{ idx + 1 }}</td>
+            <td>{{ entry.name }}</td>
+            <td class="muted-cell">{{ entry.birthYear ?? '?' }} – {{ entry.deathYear ?? '?' }}</td>
+            <td><strong>{{ entry.age.toFixed(1) }} {{ t('stats_years_unit') }}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
   </div>
 </template>
 
@@ -283,6 +390,14 @@ function fmtNum(val: number | null, decimals = 1): string {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
 }
 
 .card-head h3 {
@@ -299,5 +414,96 @@ function fmtNum(val: number | null, decimals = 1): string {
   background: #f1f5f9;
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
+}
+
+.bin-toggle {
+  display: inline-flex;
+  background: #f1f5f9;
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.bin-toggle button {
+  border: none;
+  background: transparent;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #64748b;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.bin-toggle button.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.spikes-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.spikes-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #b91c1c;
+}
+
+.spike-chip {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+  border-radius: 999px;
+  padding: 0.16rem 0.55rem;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.spike-chip:hover {
+  background: #fee2e2;
+}
+
+.compact-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.compact-table th,
+.compact-table td {
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid #f1f5f9;
+  text-align: left;
+}
+
+.compact-table th {
+  color: #64748b;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.clickable-row {
+  cursor: pointer;
+}
+
+.clickable-row:hover {
+  background: #f8fafc;
+}
+
+.muted-cell {
+  color: #64748b;
+}
+
+.empty-inline {
+  color: #94a3b8;
+  font-size: 0.84rem;
+  padding: 0.75rem 0;
 }
 </style>

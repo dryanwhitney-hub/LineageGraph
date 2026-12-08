@@ -9,6 +9,7 @@ const props = withDefaults(
     height?: number;
     palette?: string[];
     valueSuffix?: string;
+    maxValue?: number;
     emptyText?: string;
   }>(),
   {
@@ -63,14 +64,27 @@ function renderChart() {
   }
 
   const maxVal =
-    d3.max(props.series, (s) => d3.max(s.points, (p) => p.value) ?? 0) || 1;
+    props.maxValue ??
+    (d3.max(props.series, (s) => d3.max(s.points, (p) => p.value) ?? 0) || 1);
 
   const x = d3.scalePoint().domain(xKeys).range([0, innerW]).padding(0.3);
   const y = d3.scaleLinear().domain([0, maxVal]).nice().range([innerH, 0]);
 
+  const maxTicks = Math.max(5, Math.floor(innerW / 68));
+  const tickStep = xKeys.length > maxTicks ? Math.ceil(xKeys.length / maxTicks) : 1;
+  const visibleTicks =
+    tickStep > 1
+      ? xKeys.filter((_, idx) => idx % tickStep === 0 || idx === xKeys.length - 1)
+      : xKeys;
+
   g.append('g')
     .attr('transform', `translate(0,${innerH})`)
-    .call(d3.axisBottom(x).tickFormat((k) => xLabelMap.get(String(k)) ?? String(k)))
+    .call(
+      d3
+        .axisBottom(x)
+        .tickValues(visibleTicks)
+        .tickFormat((k) => xLabelMap.get(String(k)) ?? String(k))
+    )
     .selectAll('text')
     .style('font-size', '11px')
     .style('fill', '#475569');
@@ -111,7 +125,10 @@ function renderChart() {
       .style('cursor', 'pointer')
       .on('mouseenter', function (event, d) {
         d3.select(this).attr('r', 6);
-        const valStr = props.valueSuffix === '%' ? d.value.toFixed(1) : String(Math.round(d.value));
+        const valStr =
+          props.valueSuffix === '%' || !Number.isInteger(d.value)
+            ? d.value.toFixed(1)
+            : String(d.value);
         tooltip.value = {
           visible: true,
           x: event.offsetX + 12,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { open } from '@tauri-apps/plugin-dialog';
 import { useI18n } from 'vue-i18n';
 import ExportLanguageSelect, { type ExportLocaleSelection } from '../common/ExportLanguageSelect.vue';
 import { FALLBACK_LOCALE, resolveLocale } from '../../locales/registry';
@@ -11,20 +11,18 @@ import {
   type DesignDocumentSummaryDto,
   type DesignTreeBundleDto,
 } from '../../composables/useDesignStudioStore';
-import type { DesignTreeBundle, LineagePolicy } from '../../domain/design/sceneTypes';
+import type { LineagePolicy } from '../../domain/design/sceneTypes';
 import {
   DEFAULT_LATEX_TEMPLATES,
   generateLatexExport,
+  generateStarterMainTex,
   normalizeLatexTemplateConfig,
-  sanitizeLatexFileSlug,
-  type AncestorSortPattern,
-  type LatexExportDirection,
   type LatexExportResult,
-  type LatexSourceMode,
   type LatexTemplateConfig,
   type LatexTemplateEntry,
 } from '../../utils/latexExport';
 import LatexConfigModal from './LatexConfigModal.vue';
+import LatexStarterProjectModal from './LatexStarterProjectModal.vue';
 
 interface RootAncestorConfig {
   person_id: string;
@@ -33,28 +31,58 @@ interface RootAncestorConfig {
   surname: string | null;
 }
 
+interface LatexBookConfigDto {
+  root_person_id: string;
+  selected_branch_ids_json: string;
+  lineage_policy: string;
+  template_id: string;
+  template_config_json: string | null;
+  max_generations: number;
+  include_ancestors_block: boolean;
+  export_locale: string;
+  book_title: string;
+  book_subtitle: string;
+  updated_at: string;
+}
+
 interface LatexBookFileStatusDto {
   file_name: string;
   role: string;
   exists: boolean;
-  action: 'create' | 'update' | 'protect' | string;
+  action: 'create' | 'update' | 'delete' | string;
 }
 
 interface LatexDirectoryInspectionDto {
   dir_path: string;
   dir_exists: boolean;
   is_writable: boolean;
+  main_tex_exists: boolean;
   files: LatexBookFileStatusDto[];
+  obsolete_files: string[];
   existing_intro_files: string[];
   error: string | null;
 }
 
 interface LatexDirectorySyncResultDto {
   written_files: string[];
+  deleted_files: string[];
   skipped_protected_files: string[];
 }
 
+interface LatexStarterProjectResultDto {
+  main_tex_path: string;
+  created_main: boolean;
+  created_dirs: string[];
+}
+
+interface LatexIntroFileResultDto {
+  file_path: string;
+  rel_path: string;
+  created: boolean;
+}
+
 const props = defineProps<{
+  activeTree: string;
   persons: ExportPersonInput[];
   rootAncestors: RootAncestorConfig[];
   activeProbandId: string | null;
@@ -82,54 +110,67 @@ const effectiveExportLocale = computed(
       : exportLangOverride.value
 );
 
-// Source & Genealogy State
-const sourceMode = ref<LatexSourceMode>('root_ancestor');
+// Stammahn- & Buch-Einstellungen (persistiert in SQLite pro root_person_id)
 const lineagePolicy = ref<LineagePolicy>('patrilinear');
-const latexDirection = ref<LatexExportDirection>('descendants');
-const latexMaxGenerations = ref<number>(12);
-const ancestorSortPattern = ref<AncestorSortPattern>('kekule_patrilineal');
-const customPersonSearch = ref('');
-
-// Design Studio Bundle State
-const savedDesignLayouts = ref<DesignDocumentSummaryDto[]>([]);
-const isLoadingDesignLayouts = ref(false);
-const selectedDesignLayoutId = ref('');
-const selectedDesignBundle = ref<DesignTreeBundle | null>(null);
-
-// Branch Splitting & Book Project State
-const enableBranchSplit = ref(true);
-const branchSplitGeneration = ref(3);
+const latexMaxGenerations = ref<number>(20);
+const includeAncestorsBlock = ref<boolean>(false);
 const selectedBranchIds = ref<string[]>([]);
+const useManualBranchSelection = ref<boolean>(true);
+const branchSplitGeneration = ref<number>(3);
 const branchFilterQuery = ref('');
-const baseFileName = ref('');
-const treeSubdir = ref('Stammbaum');
-const textsSubdir = ref('Texte');
-const customDocumentTitle = ref('');
-const customDocumentSubtitle = ref('');
+const bookTitle = ref('');
+const bookSubtitle = ref('');
 
-// Target Book Directory Sync State
-const BOOK_DIR_STORAGE_KEY = 'lg_latex_book_target_dir';
-const bookTargetDir = ref<string>(localStorage.getItem(BOOK_DIR_STORAGE_KEY) || '');
+// Optionale Design-Studio-Teilbäume für den aktuellen Stammahn (nur Einmal-Übernahme)
+const designSubtreeAnchorIds = ref<string[]>([]);
+
+// Lokaler Buch-Projektordner (localStorage pro activeTree + rootPersonId)
+const LEGACY_BOOK_DIR_KEY = 'lg_latex_book_target_dir';
+const bookTargetDir = ref<string>('');
 const directoryInspection = ref<LatexDirectoryInspectionDto | null>(null);
 const isInspectingDir = ref(false);
 const isSyncingDir = ref(false);
-const forceOverwriteFormat = ref(false);
-const forceOverwriteMaster = ref(false);
+const isOpeningIntroPath = ref<string | null>(null);
 
-// Templates & Config Modal
+// Vorlagen & Modals
 const savedLatexTemplates = ref<LatexTemplateEntry[]>([]);
 const selectedLatexTemplateId = ref<string>(DEFAULT_LATEX_TEMPLATES[0].id);
 const activeLatexTemplate = ref<LatexTemplateConfig>(
   normalizeLatexTemplateConfig(structuredClone(DEFAULT_LATEX_TEMPLATES[0]))
 );
 const showLatexConfigModal = ref(false);
+const showStarterModal = ref(false);
+const isInitializingStarter = ref(false);
 
-// Preview State
+// Vorschau-Zustand
 const activeLatexFileIndex = ref(0);
 const latexViewMode = ref<'visual' | 'source'>('visual');
 const latexCopySuccess = ref(false);
 
-const sortedPersons = computed(() =>
+// Persistenz-Guards
+let isHydratingConfig = false;
+let configSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let inspectRequestSeq = 0;
+let inspectDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+const effectiveRootPersonId = computed(() => {
+  if (props.rootAncestors.some(r => r.person_id === props.selectedExportRootId)) {
+    return props.selectedExportRootId;
+  }
+  return (
+    props.rootAncestors[0]?.person_id ||
+    props.selectedExportRootId ||
+    props.persons[0]?.id ||
+    ''
+  );
+});
+
+const effectiveStartCode = computed(() => {
+  const found = props.rootAncestors.find(r => r.person_id === effectiveRootPersonId.value);
+  return found?.starting_code || props.exportStartCode || '1';
+});
+
+const sortedPersonsFallback = computed(() =>
   [...props.persons].sort((a, b) => {
     const sa = (a.surname || '').toLowerCase();
     const sb = (b.surname || '').toLowerCase();
@@ -138,171 +179,61 @@ const sortedPersons = computed(() =>
   })
 );
 
-const filteredCustomPersons = computed(() => {
-  const q = customPersonSearch.value.trim().toLowerCase();
-  if (!q) return sortedPersons.value.slice(0, 60);
-  return sortedPersons.value
-    .filter(p => {
-      const full = `${p.given_name || ''} ${p.surname || ''} ${p.birth_date || ''}`.toLowerCase();
-      return full.includes(q);
-    })
-    .slice(0, 60);
-});
-
-function formatPersonLabel(p: ExportPersonInput): string {
-  const name = [p.given_name, p.surname].filter(Boolean).join(' ') || 'N.N.';
-  const dates = [p.birth_date ? `*${p.birth_date}` : '', p.death_date ? `†${p.death_date}` : '']
-    .filter(Boolean)
-    .join(' ');
-  return dates ? `${name} (${dates})` : name;
+function getTargetDirStorageKey(rootId: string): string {
+  const treeKey = (props.activeTree || 'default').trim() || 'default';
+  return `lg_latex_book_dir::${treeKey}::${rootId}`;
 }
 
-// Effective root person ID depending on sourceMode
-const effectiveRootPersonId = computed(() => {
-  if (sourceMode.value === 'design_document' && selectedDesignBundle.value) {
-    return selectedDesignBundle.value.rootDocument.rootPersonId;
-  }
-  if (sourceMode.value === 'root_ancestor') {
-    if (props.rootAncestors.some(r => r.person_id === props.selectedExportRootId)) {
-      return props.selectedExportRootId;
-    }
-    return props.rootAncestors[0]?.person_id || props.selectedExportRootId || props.persons[0]?.id || '';
-  }
-  return props.selectedExportRootId || props.persons[0]?.id || '';
-});
-
-const effectiveStartCode = computed(() => {
-  if (sourceMode.value === 'root_ancestor') {
-    const found = props.rootAncestors.find(r => r.person_id === effectiveRootPersonId.value);
-    return found?.starting_code || props.exportStartCode || '1';
-  }
-  return '1';
-});
-
-const effectivePolicy = computed<LineagePolicy>(() => {
-  if (sourceMode.value === 'design_document' && selectedDesignBundle.value) {
-    return selectedDesignBundle.value.rootDocument.lineagePolicy || 'patrilinear';
-  }
-  return lineagePolicy.value;
-});
-
-// Auto-suggest baseFileName when root changes and user hasn't typed a custom one
-watch(
-  [effectiveRootPersonId, sourceMode],
-  () => {
-    const p = props.persons.find(x => x.id === effectiveRootPersonId.value);
-    const slug = sanitizeLatexFileSlug(p?.surname || p?.given_name || 'Chronik');
-    if (!baseFileName.value.trim() || baseFileName.value.startsWith('Chronik_')) {
-      baseFileName.value = `Chronik_${slug}`;
-    }
-  },
-  { immediate: true }
-);
-
-function formatLineagePolicyLabel(policy: LineagePolicy | string): string {
-  if (policy === 'patrilinear') return t('export_latex_policy_short_patri');
-  if (policy === 'matrilinear') return t('export_latex_policy_short_matri');
-  if (policy === 'oldest_branch') return t('export_latex_policy_short_oldest');
-  return policy;
-}
-
-// Load Design Studio Documents
-async function fetchDesignDocuments() {
-  isLoadingDesignLayouts.value = true;
-  try {
-    const list = await invoke<DesignDocumentSummaryDto[]>('list_design_documents', {
-      rootPersonId: null,
-      documentKind: null,
-    });
-    savedDesignLayouts.value = list || [];
-
-    if (savedDesignLayouts.value.length === 0) {
-      selectedDesignLayoutId.value = '';
-      selectedDesignBundle.value = null;
-      return;
-    }
-
-    const stillExists =
-      Boolean(selectedDesignLayoutId.value) &&
-      savedDesignLayouts.value.some(d => d.id === selectedDesignLayoutId.value);
-
-    if (stillExists) {
-      if (
-        !selectedDesignBundle.value ||
-        selectedDesignBundle.value.rootDocument.id !== selectedDesignLayoutId.value
-      ) {
-        await loadDesignBundle(selectedDesignLayoutId.value);
-      }
-      return;
-    }
-
-    selectedDesignLayoutId.value = '';
-    selectedDesignBundle.value = null;
-
-    const preferred =
-      savedDesignLayouts.value.find(
-        d => d.root_person_id === props.activeProbandId && d.document_kind === 'master'
-      ) ||
-      savedDesignLayouts.value.find(d => d.document_kind === 'master') ||
-      savedDesignLayouts.value[0];
-    if (preferred) {
-      await loadDesignBundle(preferred.id);
-    }
-  } catch (err) {
-    console.warn('Could not load design documents:', err);
-    savedDesignLayouts.value = [];
-    selectedDesignLayoutId.value = '';
-    selectedDesignBundle.value = null;
-  } finally {
-    isLoadingDesignLayouts.value = false;
-  }
-}
-
-async function loadDesignBundle(docId: string) {
-  if (!docId) {
-    selectedDesignBundle.value = null;
+function loadLocalBookTargetDir(rootId: string) {
+  if (!rootId) {
+    bookTargetDir.value = '';
     return;
   }
-  selectedDesignLayoutId.value = docId;
+  const scoped = localStorage.getItem(getTargetDirStorageKey(rootId));
+  if (scoped !== null) {
+    bookTargetDir.value = scoped;
+    return;
+  }
+  // Einmaliger Fallback auf den bisherigen globalen Key
+  const legacy = localStorage.getItem(LEGACY_BOOK_DIR_KEY) || '';
+  bookTargetDir.value = legacy;
+}
+
+function persistLocalBookTargetDir(rootId: string, dirPath: string) {
+  if (!rootId) return;
+  localStorage.setItem(getTargetDirStorageKey(rootId), dirPath);
+}
+
+// Design-Studio-Teilbäume für den aktuellen Stammahn prüfen (für optionalen Button)
+async function loadDesignSubtreesForRoot(rootId: string) {
+  if (!rootId) {
+    designSubtreeAnchorIds.value = [];
+    return;
+  }
   try {
+    const docs = await invoke<DesignDocumentSummaryDto[]>('list_design_documents', {
+      rootPersonId: rootId,
+      documentKind: 'master',
+    });
+    const masterDoc = docs?.[0];
+    if (!masterDoc) {
+      designSubtreeAnchorIds.value = [];
+      return;
+    }
     const dto = await invoke<DesignTreeBundleDto>('load_design_tree_bundle', {
-      documentId: docId,
+      documentId: masterDoc.id,
     });
     const model = bundleDtoToModel(dto);
-    selectedDesignBundle.value = model;
-    // Automatically adopt design subtrees as initial branch split anchors
-    const mountAnchors = Object.values(model.rootDocument.subtreeMounts || {}).map(
+    const anchors = Object.values(model.rootDocument.subtreeMounts || {}).map(
       m => m.anchorPersonId
     );
-    if (sourceMode.value === 'design_document' && mountAnchors.length > 0) {
-      selectedBranchIds.value = mountAnchors;
-      enableBranchSplit.value = true;
-    }
-  } catch (err) {
-    saveErrorMsg.value = `${t('export_latex_design_load_err')}: ${err}`;
+    designSubtreeAnchorIds.value = Array.from(new Set(anchors));
+  } catch {
+    designSubtreeAnchorIds.value = [];
   }
 }
 
-watch(selectedDesignLayoutId, newId => {
-  if (newId && sourceMode.value === 'design_document') {
-    loadDesignBundle(newId);
-  }
-});
-
-watch(sourceMode, mode => {
-  if (mode === 'design_document') {
-    void fetchDesignDocuments();
-  }
-});
-
-watch(
-  [() => props.persons, () => props.rootAncestors, () => props.activeProbandId],
-  () => {
-    void fetchDesignDocuments();
-  }
-);
-
-// Load saved LaTeX templates
+// Vorlagen laden & auswählen
 async function loadLatexTemplates() {
   try {
     const list = await invoke<LatexTemplateEntry[]>('get_latex_templates');
@@ -314,12 +245,12 @@ async function loadLatexTemplates() {
 
 function selectLatexTemplate(id: string) {
   selectedLatexTemplateId.value = id;
-  const builtin = DEFAULT_LATEX_TEMPLATES.find(t => t.id === id);
+  const builtin = DEFAULT_LATEX_TEMPLATES.find(tpl => tpl.id === id);
   if (builtin) {
     activeLatexTemplate.value = normalizeLatexTemplateConfig(structuredClone(builtin));
     return;
   }
-  const saved = savedLatexTemplates.value.find(t => t.id === id);
+  const saved = savedLatexTemplates.value.find(tpl => tpl.id === id);
   if (saved) {
     try {
       const parsed = JSON.parse(saved.config_data) as Partial<LatexTemplateConfig>;
@@ -328,10 +259,15 @@ function selectLatexTemplate(id: string) {
         id: saved.id,
         name: saved.name,
       });
+      return;
     } catch {
       // Fallback
     }
   }
+  selectedLatexTemplateId.value = DEFAULT_LATEX_TEMPLATES[0].id;
+  activeLatexTemplate.value = normalizeLatexTemplateConfig(
+    structuredClone(DEFAULT_LATEX_TEMPLATES[0])
+  );
 }
 
 async function handleSaveLatexTemplate(asNew: boolean, name: string) {
@@ -351,6 +287,7 @@ async function handleSaveLatexTemplate(asNew: boolean, name: string) {
     await loadLatexTemplates();
     selectLatexTemplate(saved.id);
     saveStatusMsg.value = t('export_latex_template_saved');
+    scheduleSaveBookConfig();
   } catch (err) {
     saveErrorMsg.value = String(err);
   }
@@ -362,43 +299,228 @@ async function handleDeleteLatexTemplate() {
     await invoke('delete_latex_template', { id: selectedLatexTemplateId.value });
     await loadLatexTemplates();
     selectLatexTemplate(DEFAULT_LATEX_TEMPLATES[0].id);
+    scheduleSaveBookConfig();
   } catch (err) {
     saveErrorMsg.value = String(err);
   }
 }
 
-// Compute LaTeX Export Result
+// SQLite-Buchkonfiguration pro Stammahn laden & speichern
+async function loadBookConfigForRoot(rootId: string) {
+  if (!rootId) return;
+  isHydratingConfig = true;
+  try {
+    loadLocalBookTargetDir(rootId);
+    const cfg = await invoke<LatexBookConfigDto | null>('get_latex_book_config', {
+      rootPersonId: rootId,
+    });
+    if (cfg) {
+      try {
+        const parsed = JSON.parse(cfg.selected_branch_ids_json);
+        selectedBranchIds.value = Array.isArray(parsed)
+          ? parsed.filter((x): x is string => typeof x === 'string')
+          : [];
+      } catch {
+        selectedBranchIds.value = [];
+      }
+      useManualBranchSelection.value = true;
+      lineagePolicy.value =
+        cfg.lineage_policy === 'matrilinear' || cfg.lineage_policy === 'oldest_branch'
+          ? cfg.lineage_policy
+          : 'patrilinear';
+      latexMaxGenerations.value = Math.max(1, Math.min(50, cfg.max_generations || 20));
+      includeAncestorsBlock.value = Boolean(cfg.include_ancestors_block);
+      exportLangOverride.value = (cfg.export_locale as ExportLocaleSelection) || 'auto';
+      bookTitle.value = cfg.book_title || '';
+      bookSubtitle.value = cfg.book_subtitle || '';
+      selectLatexTemplate(cfg.template_id || DEFAULT_LATEX_TEMPLATES[0].id);
+      if (cfg.template_config_json) {
+        try {
+          const parsedTpl = JSON.parse(cfg.template_config_json) as Partial<LatexTemplateConfig>;
+          if (parsedTpl && typeof parsedTpl === 'object') {
+            activeLatexTemplate.value = normalizeLatexTemplateConfig({
+              ...parsedTpl,
+              id: selectedLatexTemplateId.value,
+              name: parsedTpl.name || activeLatexTemplate.value.name,
+            });
+          }
+        } catch {
+          // Fallback auf Basis-Vorlage
+        }
+      }
+    } else {
+      // Standard-Initialzustand für einen neuen Stammahn (keine Vor-Selektion überschreiben)
+      selectedBranchIds.value = [];
+      useManualBranchSelection.value = true;
+      lineagePolicy.value = 'patrilinear';
+      latexMaxGenerations.value = 20;
+      includeAncestorsBlock.value = false;
+      exportLangOverride.value = 'auto';
+      bookTitle.value = '';
+      bookSubtitle.value = '';
+      selectLatexTemplate(DEFAULT_LATEX_TEMPLATES[0].id);
+    }
+  } catch (err) {
+    console.warn('Could not load latex book config:', err);
+  } finally {
+    isHydratingConfig = false;
+  }
+}
+
+async function persistBookConfigNow(explicitRootId?: string) {
+  const rootId = explicitRootId || effectiveRootPersonId.value;
+  if (!rootId || isHydratingConfig) return;
+  try {
+    await invoke<LatexBookConfigDto>('save_latex_book_config', {
+      config: {
+        root_person_id: rootId,
+        selected_branch_ids_json: JSON.stringify(selectedBranchIds.value),
+        lineage_policy: lineagePolicy.value,
+        template_id: selectedLatexTemplateId.value,
+        template_config_json: JSON.stringify(activeLatexTemplate.value),
+        max_generations: Math.max(1, Math.min(50, Number(latexMaxGenerations.value) || 20)),
+        include_ancestors_block: includeAncestorsBlock.value,
+        export_locale: exportLangOverride.value,
+        book_title: bookTitle.value,
+        book_subtitle: bookSubtitle.value,
+        updated_at: new Date().toISOString(),
+      } satisfies LatexBookConfigDto,
+    });
+  } catch (err) {
+    console.warn('Could not persist latex book config:', err);
+  }
+}
+
+function flushPendingBookConfigSave(explicitRootId?: string) {
+  if (configSaveTimer) {
+    clearTimeout(configSaveTimer);
+    configSaveTimer = null;
+    void persistBookConfigNow(explicitRootId);
+  }
+}
+
+function handleCloseConfigModal() {
+  showLatexConfigModal.value = false;
+  flushPendingBookConfigSave();
+}
+
+function scheduleSaveBookConfig() {
+  if (isHydratingConfig) return;
+  if (configSaveTimer) clearTimeout(configSaveTimer);
+  configSaveTimer = setTimeout(() => {
+    configSaveTimer = null;
+    void persistBookConfigNow();
+  }, 350);
+}
+
+watch(
+  [
+    selectedBranchIds,
+    lineagePolicy,
+    selectedLatexTemplateId,
+    activeLatexTemplate,
+    latexMaxGenerations,
+    includeAncestorsBlock,
+    exportLangOverride,
+    bookTitle,
+    bookSubtitle,
+  ],
+  () => {
+    scheduleSaveBookConfig();
+  },
+  { deep: true }
+);
+
+let hydrateRequestSeq = 0;
+let lastHydratedContextKey = '';
+
+async function hydrateForCurrentTreeAndRoot(rootId: string, treeName: string, force = false) {
+  if (!rootId) return;
+  const contextKey = `${treeName}::${rootId}`;
+  if (!force && contextKey === lastHydratedContextKey) return;
+  const reqId = ++hydrateRequestSeq;
+  lastHydratedContextKey = contextKey;
+
+  await loadLatexTemplates();
+  if (reqId !== hydrateRequestSeq) return;
+  await Promise.all([loadBookConfigForRoot(rootId), loadDesignSubtreesForRoot(rootId)]);
+  if (reqId !== hydrateRequestSeq) return;
+
+  if (bookTargetDir.value.trim()) {
+    void inspectBookDirectory();
+  } else {
+    directoryInspection.value = null;
+  }
+}
+
+watch(
+  () => props.activeTree,
+  (newTree, prevTree) => {
+    if (prevTree && newTree !== prevTree) {
+      // Modals beim Baumwechsel schließen, damit keine veralteten Zustände mitwandern
+      showLatexConfigModal.value = false;
+      showStarterModal.value = false;
+      lastHydratedContextKey = '';
+      if (configSaveTimer) {
+        clearTimeout(configSaveTimer);
+        configSaveTimer = null;
+      }
+    }
+  }
+);
+
+watch(
+  [effectiveRootPersonId, () => props.activeTree, () => props.persons],
+  async ([rootId, treeName, personsList], [prevRootId, prevTree]) => {
+    if (prevRootId && prevRootId !== rootId && prevTree === treeName) {
+      flushPendingBookConfigSave(prevRootId);
+    }
+    if (!rootId || personsList.length === 0) return;
+    // Warten bis persons tatsächlich zum aktuellen Baum / Root passen (nach switch_tree + loadPersons)
+    if (!personsList.some(p => p.id === rootId)) return;
+    await hydrateForCurrentTreeAndRoot(rootId, treeName);
+  }
+);
+
+// Export-Ergebnis live berechnen (abgesichert, damit ein Daten-Fehler niemals das UI/Modals blockiert)
 const latexExportResult = computed<LatexExportResult | null>(() => {
   if (!effectiveRootPersonId.value || props.persons.length === 0) return null;
-  return generateLatexExport(props.persons, {
-    sourceMode: sourceMode.value,
-    rootPersonId: effectiveRootPersonId.value,
-    startCode: effectiveStartCode.value,
-    lineagePolicy: effectivePolicy.value,
-    designBundle: sourceMode.value === 'design_document' ? selectedDesignBundle.value : null,
-    rootAncestors: props.rootAncestors,
-    direction: sourceMode.value === 'custom_person' ? latexDirection.value : 'descendants',
-    maxGenerations: latexMaxGenerations.value,
-    ancestorSortPattern: ancestorSortPattern.value,
-    unknownParentPreset: 'classic',
-    customUnknownFatherText: 'N.N.',
-    customUnknownMotherText: 'N.N.',
-    enableBranchSplit:
-      enableBranchSplit.value &&
-      !(sourceMode.value === 'custom_person' && latexDirection.value === 'ancestors'),
-    branchSplitGeneration: branchSplitGeneration.value,
-    selectedBranchIds: selectedBranchIds.value,
-    baseFileName: baseFileName.value.trim() || 'Chronik',
-    treeSubdir: treeSubdir.value.trim() || 'Stammbaum',
-    textsSubdir: textsSubdir.value.trim() || 'Texte',
-    customDocumentTitle: customDocumentTitle.value,
-    customDocumentSubtitle: customDocumentSubtitle.value,
-    template: activeLatexTemplate.value,
-    locale: effectiveExportLocale.value,
-  });
+  if (!props.persons.some(p => p.id === effectiveRootPersonId.value)) return null;
+  try {
+    return generateLatexExport(props.persons, {
+      rootPersonId: effectiveRootPersonId.value,
+      startCode: effectiveStartCode.value,
+      lineagePolicy: lineagePolicy.value,
+      rootAncestors: props.rootAncestors,
+      designSubtreeAnchorIds: designSubtreeAnchorIds.value,
+      maxGenerations: Math.max(1, Math.min(50, Number(latexMaxGenerations.value) || 20)),
+      includeAncestorsBlock: includeAncestorsBlock.value,
+      selectedBranchIds: selectedBranchIds.value,
+      useManualBranchSelection: useManualBranchSelection.value,
+      branchSplitGeneration: branchSplitGeneration.value,
+      existingIntroFiles: directoryInspection.value?.existing_intro_files || [],
+      template: activeLatexTemplate.value,
+      locale: effectiveExportLocale.value,
+    });
+  } catch (err) {
+    console.error('LaTeX export generation failed:', err);
+    return null;
+  }
 });
 
-// Active preview file
+const defaultStarterTitle = computed(() => {
+  if (bookTitle.value.trim()) return bookTitle.value.trim();
+  const rootName = latexExportResult.value?.rootFullName || '';
+  return rootName ? `Familienchronik ${rootName}` : 'Familienchronik';
+});
+
+const defaultStarterSubtitle = computed(() => {
+  if (bookSubtitle.value.trim()) return bookSubtitle.value.trim();
+  return effectiveExportLocale.value === 'en'
+    ? 'Genealogical Family Book'
+    : 'Genealogisches Familienbuch';
+});
+
 const activeLatexFile = computed(() => {
   const files = latexExportResult.value?.files || [];
   if (files.length === 0) return null;
@@ -414,18 +536,14 @@ watch(
   }
 );
 
-const previewSheetStyle = computed(() => {
-  const tpl = activeLatexTemplate.value;
-  const fontPt = parseInt(tpl.fontSize || '11pt', 10) || 11;
-  return {
-    '--sheet-margin-mm': `${Math.max(12, Math.min(45, tpl.marginMm || 22))}px`,
-    '--sheet-font-pt': `${fontPt}pt`,
-    '--entry-indent-em': `${tpl.indentStepEm ?? 1.15}em`,
-    '--entry-spacing-em': `${tpl.entrySpacingEm ?? 0.45}em`,
-  };
-});
+const previewSheetStyle = computed(() => ({
+  '--sheet-margin-mm': '22px',
+  '--sheet-font-pt': '11pt',
+  '--entry-indent-em': `${activeLatexTemplate.value.indentStepEm ?? 1.15}em`,
+  '--entry-spacing-em': `${activeLatexTemplate.value.entrySpacingEm ?? 0.45}em`,
+}));
 
-// Branch splitting helpers
+// Hierarchische Stamm-Auswahl
 const filteredAvailableBranches = computed(() => {
   const all = latexExportResult.value?.allAvailableBranches || [];
   const q = branchFilterQuery.value.trim().toLowerCase();
@@ -438,21 +556,30 @@ const filteredAvailableBranches = computed(() => {
   );
 });
 
+const activeBranchIdSet = computed(
+  () => new Set((latexExportResult.value?.activeSplitBranches || []).map(b => b.personId))
+);
+
 function preselectBranchesByGeneration(gen: number) {
   branchSplitGeneration.value = gen;
+  useManualBranchSelection.value = true;
   const all = latexExportResult.value?.allAvailableBranches || [];
   selectedBranchIds.value = all.filter(b => b.generation === gen).map(b => b.personId);
 }
 
 function adoptDesignSubtreesAsBranches() {
-  if (!selectedDesignBundle.value) return;
-  const ids = Object.values(selectedDesignBundle.value.rootDocument.subtreeMounts || {}).map(
-    m => m.anchorPersonId
-  );
-  selectedBranchIds.value = ids;
+  if (designSubtreeAnchorIds.value.length === 0) return;
+  useManualBranchSelection.value = true;
+  selectedBranchIds.value = [...designSubtreeAnchorIds.value];
+}
+
+function clearAllBranchSelections() {
+  useManualBranchSelection.value = true;
+  selectedBranchIds.value = [];
 }
 
 function toggleBranchSelection(personId: string) {
+  useManualBranchSelection.value = true;
   if (selectedBranchIds.value.includes(personId)) {
     selectedBranchIds.value = selectedBranchIds.value.filter(id => id !== personId);
   } else {
@@ -460,44 +587,62 @@ function toggleBranchSelection(personId: string) {
   }
 }
 
-// Inspect Target Book Directory
+// Verzeichnis-Inspektion (debounced & race-safe)
+const expectedExportFileKey = computed(() => {
+  const files = latexExportResult.value?.files || [];
+  return files.map(f => `${f.role}:${f.fileName}`).join('|');
+});
+
 async function inspectBookDirectory() {
   const dir = bookTargetDir.value.trim();
   const res = latexExportResult.value;
   if (!dir || !res) {
+    inspectRequestSeq++;
     directoryInspection.value = null;
+    isInspectingDir.value = false;
     return;
   }
+  const reqId = ++inspectRequestSeq;
   isInspectingDir.value = true;
   try {
     const expectedFiles = res.files.map(f => ({
       file_name: f.fileName,
       role: f.role,
     }));
-    directoryInspection.value = await invoke<LatexDirectoryInspectionDto>(
-      'inspect_latex_book_directory',
-      {
-        dirPath: dir,
-        expectedFiles,
-      }
-    );
+    const dto = await invoke<LatexDirectoryInspectionDto>('inspect_latex_book_directory', {
+      dirPath: dir,
+      expectedFiles,
+    });
+    if (reqId !== inspectRequestSeq) return;
+    directoryInspection.value = dto;
   } catch (err) {
+    if (reqId !== inspectRequestSeq) return;
     directoryInspection.value = null;
     saveErrorMsg.value = String(err);
   } finally {
-    isInspectingDir.value = false;
+    if (reqId === inspectRequestSeq) {
+      isInspectingDir.value = false;
+    }
   }
 }
 
-watch([bookTargetDir, latexExportResult], () => {
+watch([bookTargetDir, expectedExportFileKey], () => {
+  if (inspectDebounceTimer) {
+    clearTimeout(inspectDebounceTimer);
+    inspectDebounceTimer = null;
+  }
   if (bookTargetDir.value.trim()) {
-    inspectBookDirectory();
+    inspectDebounceTimer = setTimeout(() => {
+      inspectDebounceTimer = null;
+      void inspectBookDirectory();
+    }, 250);
   } else {
+    inspectRequestSeq++;
     directoryInspection.value = null;
   }
 });
 
-async function pickBookTargetDirectory() {
+async function pickBookTargetDirectory(): Promise<string | null> {
   try {
     const picked = await open({
       directory: true,
@@ -505,49 +650,45 @@ async function pickBookTargetDirectory() {
       defaultPath: bookTargetDir.value || undefined,
     });
     if (typeof picked === 'string' && picked.trim()) {
-      bookTargetDir.value = picked.trim();
-      localStorage.setItem(BOOK_DIR_STORAGE_KEY, bookTargetDir.value);
+      const clean = picked.trim();
+      bookTargetDir.value = clean;
+      persistLocalBookTargetDir(effectiveRootPersonId.value, clean);
       saveErrorMsg.value = '';
+      return clean;
     }
+    return null;
   } catch (err) {
     saveErrorMsg.value = String(err);
+    return null;
   }
 }
 
-async function syncToBookDirectory() {
+// 1. Primärer Alltags-Sync: aktualisiert ausschließlich export/ + bereinigt verwaiste stamm_*.tex
+async function syncExportDirectory() {
   const res = latexExportResult.value;
   if (!res) return;
   if (!bookTargetDir.value.trim()) {
-    await pickBookTargetDirectory();
-    if (!bookTargetDir.value.trim()) return;
+    const picked = await pickBookTargetDirectory();
+    if (!picked) return;
   }
 
   isSyncingDir.value = true;
   saveStatusMsg.value = '';
   saveErrorMsg.value = '';
-
   try {
-    const payload: Array<{ file_name: string; content: string; protect_if_exists: boolean }> =
-      res.files.map(f => ({
-        file_name: f.fileName,
-        content: f.texContent,
-        protect_if_exists: f.role === 'master' || f.role === 'format' || f.role === 'intro',
-      }));
-
-    const syncRes = await invoke<LatexDirectorySyncResultDto>('sync_latex_book_directory', {
+    const payload = res.files.map(f => ({
+      file_name: f.fileName,
+      content: f.texContent,
+    }));
+    const syncRes = await invoke<LatexDirectorySyncResultDto>('sync_latex_export_directory', {
       dirPath: bookTargetDir.value.trim(),
       files: payload,
-      forceOverwriteMaster: forceOverwriteMaster.value,
-      forceOverwriteFormat: forceOverwriteFormat.value,
+      pruneObsoleteStammFiles: true,
     });
-
-    forceOverwriteMaster.value = false;
-    forceOverwriteFormat.value = false;
     await inspectBookDirectory();
-
-    saveStatusMsg.value = t('export_latex_sync_success', {
+    saveStatusMsg.value = t('export_latex_sync_export_success', {
       written: syncRes.written_files.length,
-      protected: syncRes.skipped_protected_files.length,
+      deleted: syncRes.deleted_files.length,
     });
   } catch (err) {
     saveErrorMsg.value = `${t('export_latex_sync_err')}: ${err}`;
@@ -556,28 +697,113 @@ async function syncToBookDirectory() {
   }
 }
 
-async function saveSingleOrBundleAs() {
+// 2. Sekundär: Einmal-Aktion Starter-Projekt (main.tex) initialisieren
+async function handleInitializeStarterProject(
+  mainTexContent: string,
+  overwriteMain: boolean,
+  title: string,
+  subtitle: string
+) {
+  if (!bookTargetDir.value.trim()) {
+    const picked = await pickBookTargetDirectory();
+    if (!picked) return;
+  }
+
+  isInitializingStarter.value = true;
+  saveStatusMsg.value = '';
+  saveErrorMsg.value = '';
+  try {
+    bookTitle.value = title;
+    bookSubtitle.value = subtitle;
+    await invoke<LatexStarterProjectResultDto>('init_latex_starter_project', {
+      dirPath: bookTargetDir.value.trim(),
+      mainTexContent,
+      overwriteMain,
+    });
+    // Direkt export/ mit synchronisieren, damit main.tex sofort kompilierbar ist
+    const res = latexExportResult.value;
+    if (res && res.files.length > 0) {
+      await invoke<LatexDirectorySyncResultDto>('sync_latex_export_directory', {
+        dirPath: bookTargetDir.value.trim(),
+        files: res.files.map(f => ({ file_name: f.fileName, content: f.texContent })),
+        pruneObsoleteStammFiles: true,
+      });
+    }
+    showStarterModal.value = false;
+    await inspectBookDirectory();
+    saveStatusMsg.value = t('export_latex_starter_init_success');
+  } catch (err) {
+    saveErrorMsg.value = String(err);
+  } finally {
+    isInitializingStarter.value = false;
+  }
+}
+
+// 3. Tertiär: Einmal-Export (Komplettpaket in frei gewählten Ordner)
+async function exportOneShotBundleToFolder() {
   const res = latexExportResult.value;
   if (!res || res.files.length === 0) return;
   saveStatusMsg.value = '';
   saveErrorMsg.value = '';
   try {
-    const pickedPath = await save({
-      defaultPath: res.masterFileName,
-      filters: [{ name: 'LaTeX', extensions: ['tex'] }],
+    const picked = await open({
+      directory: true,
+      multiple: false,
+      defaultPath: bookTargetDir.value || undefined,
     });
-    if (!pickedPath) return;
+    if (typeof picked !== 'string' || !picked.trim()) return;
 
-    await invoke('save_latex_export_bundle', {
-      baseFilePath: pickedPath,
-      files: res.files.map(f => ({
+    const starterMain = generateStarterMainTex({
+      engine: 'pdflatex',
+      documentClass: 'scrbook',
+      paperSize: 'a4paper',
+      fontSize: '11pt',
+      marginMm: 22,
+      title: defaultStarterTitle.value,
+      subtitle: defaultStarterSubtitle.value,
+      locale: effectiveExportLocale.value,
+      enableIndexGeneration: activeLatexTemplate.value.enableIndexGeneration,
+    });
+
+    const out = await invoke<LatexDirectorySyncResultDto>('export_latex_one_shot_bundle', {
+      dirPath: picked.trim(),
+      exportFiles: res.files.map(f => ({
         file_name: f.fileName,
         content: f.texContent,
       })),
+      mainTexContent: starterMain,
     });
-    saveStatusMsg.value = t('export_latex_save_bundle_success', { count: res.files.length });
+    saveStatusMsg.value = t('export_latex_save_bundle_success', {
+      count: out.written_files.length,
+    });
   } catch (err) {
     saveErrorMsg.value = String(err);
+  }
+}
+
+// Optionale Intro-Datei anlegen & im System-Editor öffnen
+async function createOrOpenIntroFile(relIntroPath: string, headingComment: string) {
+  saveErrorMsg.value = '';
+  if (!bookTargetDir.value.trim()) {
+    const picked = await pickBookTargetDirectory();
+    if (!picked) return;
+  }
+
+  isOpeningIntroPath.value = relIntroPath;
+  try {
+    const res = await invoke<LatexIntroFileResultDto>('create_or_open_latex_intro_file', {
+      dirPath: bookTargetDir.value.trim(),
+      relIntroPath,
+      headingComment,
+    });
+    if (res.created) {
+      saveStatusMsg.value = t('export_latex_intro_created_msg', { file: res.rel_path });
+    }
+    await inspectBookDirectory();
+  } catch (err) {
+    saveErrorMsg.value = String(err);
+  } finally {
+    isOpeningIntroPath.value = null;
   }
 }
 
@@ -605,12 +831,19 @@ function handlePreviewClick(evt: MouseEvent) {
 }
 
 onMounted(async () => {
-  if (props.rootAncestors.length > 0) {
-    sourceMode.value = 'root_ancestor';
+  const rootId = effectiveRootPersonId.value;
+  if (rootId && props.persons.some(p => p.id === rootId)) {
+    await hydrateForCurrentTreeAndRoot(rootId, props.activeTree, true);
+  } else {
+    await loadLatexTemplates();
   }
-  await Promise.all([fetchDesignDocuments(), loadLatexTemplates()]);
-  if (bookTargetDir.value.trim()) {
-    await inspectBookDirectory();
+});
+
+onUnmounted(() => {
+  if (inspectDebounceTimer) clearTimeout(inspectDebounceTimer);
+  if (configSaveTimer) {
+    clearTimeout(configSaveTimer);
+    void persistBookConfigNow();
   }
 });
 </script>
@@ -632,215 +865,206 @@ onMounted(async () => {
       </div>
 
       <div v-if="!isLeftPanelCollapsed" class="sidebar-scroll-content">
-        <!-- Karte 1: Datenquelle & Linienführung -->
+        <!-- Karte 1: Stammahn & Genealogie -->
         <section class="export-card">
           <h4 class="card-title">1. {{ t('export_latex_source_title') }}</h4>
 
-          <div class="source-mode-tabs">
-            <button
-              type="button"
-              class="source-tab-btn"
-              :class="{ active: sourceMode === 'design_document' }"
-              @click="sourceMode = 'design_document'"
+          <div class="field-row">
+            <label class="field-lbl">{{ t('export_latex_proband_lbl') }}</label>
+            <select
+              v-if="rootAncestors.length > 0"
+              :value="effectiveRootPersonId"
+              @change="e => emit('update:selectedExportRootId', (e.target as HTMLSelectElement).value)"
+              class="export-select"
             >
-              🎨 {{ t('export_latex_src_design') }}
-            </button>
-            <button
-              type="button"
-              class="source-tab-btn"
-              :class="{ active: sourceMode === 'root_ancestor' }"
-              @click="sourceMode = 'root_ancestor'"
+              <option v-for="ra in rootAncestors" :key="ra.person_id" :value="ra.person_id">
+                [{{ ra.starting_code }}] {{ [ra.given_name, ra.surname].filter(Boolean).join(' ') }}
+              </option>
+            </select>
+            <select
+              v-else
+              :value="effectiveRootPersonId"
+              @change="e => emit('update:selectedExportRootId', (e.target as HTMLSelectElement).value)"
+              class="export-select"
             >
-              👑 {{ t('export_latex_src_proband') }}
-            </button>
-            <button
-              type="button"
-              class="source-tab-btn"
-              :class="{ active: sourceMode === 'custom_person' }"
-              @click="sourceMode = 'custom_person'"
-            >
-              🌿 {{ t('export_latex_src_other') }}
-            </button>
+              <option v-for="p in sortedPersonsFallback.slice(0, 120)" :key="p.id" :value="p.id">
+                {{ [p.given_name, p.surname].filter(Boolean).join(' ') || 'N.N.' }}
+              </option>
+            </select>
           </div>
-
-          <!-- Quelle A: Design Studio Arbeitsstand -->
-          <div v-if="sourceMode === 'design_document'" class="source-panel">
-            <div class="field-row">
-              <label class="field-lbl">{{ t('export_latex_design_doc_lbl') }}</label>
-              <select v-model="selectedDesignLayoutId" class="export-select">
-                <option value="" disabled>{{ t('export_latex_design_doc_placeholder') }}</option>
-                <option v-for="doc in savedDesignLayouts" :key="doc.id" :value="doc.id">
-                  {{ doc.name }} ({{ doc.document_kind === 'master' ? t('export_latex_doc_kind_master') : t('export_latex_doc_kind_subtree') }})
-                </option>
-              </select>
-            </div>
-            <div v-if="selectedDesignBundle" class="info-pill-row">
-              <span class="info-pill">{{ t('export_latex_chip_policy') }}: <strong>{{ formatLineagePolicyLabel(selectedDesignBundle.rootDocument.lineagePolicy) }}</strong></span>
-              <span class="info-pill">{{ t('export_latex_chip_subtrees') }}: <strong>{{ Object.keys(selectedDesignBundle.rootDocument.subtreeMounts || {}).length }}</strong></span>
-            </div>
-            <p v-else-if="!isLoadingDesignLayouts" class="hint-text">
-              {{ t('export_latex_design_empty_hint') }}
-            </p>
-          </div>
-
-          <!-- Quelle B: Definierter Stammahn -->
-          <div v-else-if="sourceMode === 'root_ancestor'" class="source-panel">
-            <div class="field-row">
-              <label class="field-lbl">{{ t('export_latex_proband_lbl') }}</label>
-              <select
-                :value="effectiveRootPersonId"
-                @change="e => emit('update:selectedExportRootId', (e.target as HTMLSelectElement).value)"
-                class="export-select"
-              >
-                <option v-for="ra in rootAncestors" :key="ra.person_id" :value="ra.person_id">
-                  [{{ ra.starting_code }}] {{ [ra.given_name, ra.surname].filter(Boolean).join(' ') }}
-                </option>
-              </select>
-            </div>
-            <div class="field-row">
-              <label class="field-lbl">{{ t('export_latex_policy_lbl') }}</label>
-              <select v-model="lineagePolicy" class="export-select">
-                <option value="patrilinear">{{ t('export_latex_policy_patri') }}</option>
-                <option value="matrilinear">{{ t('export_latex_policy_matri') }}</option>
-                <option value="oldest_branch">{{ t('export_latex_policy_oldest') }}</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- Quelle C: Andere Linie / Beliebige Person -->
-          <div v-else class="source-panel">
-            <div class="field-row">
-              <label class="field-lbl">{{ t('export_latex_person_search_lbl') }}</label>
-              <input
-                type="text"
-                v-model="customPersonSearch"
-                class="export-input"
-                :placeholder="t('export_latex_person_search_ph')"
-              />
-              <select
-                :value="effectiveRootPersonId"
-                @change="e => emit('update:selectedExportRootId', (e.target as HTMLSelectElement).value)"
-                class="export-select"
-              >
-                <option v-for="p in filteredCustomPersons" :key="p.id" :value="p.id">
-                  {{ formatPersonLabel(p) }}
-                </option>
-              </select>
-            </div>
-            <div class="two-col-row">
-              <div>
-                <label class="field-lbl">{{ t('export_latex_direction_lbl') }}</label>
-                <select v-model="latexDirection" class="export-select">
-                  <option value="descendants">{{ t('export_latex_dir_descendants') }}</option>
-                  <option value="ancestors">{{ t('export_latex_dir_ancestors') }}</option>
-                </select>
-              </div>
-              <div>
-                <label class="field-lbl">{{ t('export_latex_max_gen_lbl') }}</label>
-                <input type="number" v-model.number="latexMaxGenerations" min="1" max="30" class="export-input" />
-              </div>
-            </div>
-            <div class="bridge-info-box">
-              🔗 {{ t('export_latex_bridge_info') }}
-              <strong v-if="latexExportResult">({{ latexExportResult.bridgeRefsCount }})</strong>
-            </div>
-          </div>
-
-          <div class="field-row mt-sm">
-            <label class="field-lbl">{{ t('export_language_label') }}</label>
-            <ExportLanguageSelect v-model="exportLangOverride" />
-          </div>
-        </section>
-
-        <!-- Karte 2: Stämme-Zuschnitt & Buchgliederung -->
-        <section
-          v-if="!(sourceMode === 'custom_person' && latexDirection === 'ancestors')"
-          class="export-card"
-        >
-          <div class="card-header-row">
-            <h4 class="card-title">2. {{ t('export_latex_branch_split_title') }}</h4>
-            <label class="switch-inline">
-              <input type="checkbox" v-model="enableBranchSplit" />
-              <span>{{ t('export_latex_split_active') }}</span>
-            </label>
-          </div>
-
-          <div v-if="enableBranchSplit && latexExportResult" class="branch-split-body">
-            <div class="branch-quick-actions">
-              <button
-                v-if="sourceMode === 'design_document' && selectedDesignBundle"
-                type="button"
-                class="btn-mini-action"
-                @click="adoptDesignSubtreesAsBranches"
-              >
-                🎨 {{ t('export_latex_adopt_design_subtrees') }}
-              </button>
-              <div class="gen-preselect-row">
-                <span class="mini-lbl">{{ t('export_latex_preselect_gen') }}:</span>
-                <button
-                  v-for="g in latexExportResult.detectedGenerations.filter(x => x.generation >= 2 && x.branchesWithChildrenCount > 0)"
-                  :key="g.generation"
-                  type="button"
-                  class="gen-chip-btn"
-                  :class="{ active: branchSplitGeneration === g.generation && selectedBranchIds.length === 0 }"
-                  @click="preselectBranchesByGeneration(g.generation)"
-                >
-                  Gen. {{ g.generation }} ({{ g.branchesWithChildrenCount }})
-                </button>
-              </div>
-            </div>
-
-            <input
-              type="text"
-              v-model="branchFilterQuery"
-              class="export-input compact mt-xs"
-              :placeholder="t('export_latex_branch_filter_ph')"
-            />
-
-            <div class="branch-checklist">
-              <label
-                v-for="b in filteredAvailableBranches"
-                :key="b.personId"
-                class="branch-check-item"
-              >
-                <input
-                  type="checkbox"
-                  :checked="
-                    selectedBranchIds.length > 0
-                      ? selectedBranchIds.includes(b.personId)
-                      : b.isDesignSubtree || b.generation === branchSplitGeneration
-                  "
-                  @change="toggleBranchSelection(b.personId)"
-                />
-                <span class="branch-code-badge">[{{ b.code }}]</span>
-                <span class="branch-name-txt">{{ b.name }}</span>
-                <span class="branch-meta-txt">G{{ b.generation }} · {{ b.descendantCount }}</span>
-              </label>
-              <div v-if="filteredAvailableBranches.length === 0" class="hint-text">
-                {{ t('export_latex_no_branches') }}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Karte 3: Buchverzeichnis-Sync ("Living Book") -->
-        <section class="export-card">
-          <h4 class="card-title">3. {{ t('export_latex_book_sync_title') }}</h4>
 
           <div class="field-row">
-            <label class="field-lbl">{{ t('export_latex_base_filename_lbl') }}</label>
-            <input type="text" v-model="baseFileName" class="export-input" placeholder="Chronik_Froning" />
+            <label class="field-lbl">{{ t('export_latex_policy_lbl') }}</label>
+            <select v-model="lineagePolicy" class="export-select">
+              <option value="patrilinear">{{ t('export_latex_policy_patri') }}</option>
+              <option value="matrilinear">{{ t('export_latex_policy_matri') }}</option>
+              <option value="oldest_branch">{{ t('export_latex_policy_oldest') }}</option>
+            </select>
           </div>
 
-          <div class="two-col-row equal-cols">
+          <div class="two-col-row">
             <div class="field-row">
-              <label class="field-lbl">{{ t('export_latex_tree_subdir_lbl') }}</label>
-              <input type="text" v-model="treeSubdir" class="export-input" placeholder="Stammbaum" />
+              <label class="field-lbl">{{ t('export_language_label') }}</label>
+              <ExportLanguageSelect v-model="exportLangOverride" />
             </div>
             <div class="field-row">
-              <label class="field-lbl">{{ t('export_latex_texts_subdir_lbl') }}</label>
-              <input type="text" v-model="textsSubdir" class="export-input" placeholder="Texte" />
+              <label class="field-lbl">{{ t('export_latex_max_gen_lbl') }}</label>
+              <input type="number" v-model.number="latexMaxGenerations" min="1" max="50" class="export-input" />
             </div>
+          </div>
+
+          <label
+            class="check-row"
+            :class="{ disabled: !latexExportResult?.hasKnownAncestors }"
+            :title="!latexExportResult?.hasKnownAncestors ? t('export_latex_no_ancestors_hint') : ''"
+          >
+            <input
+              type="checkbox"
+              v-model="includeAncestorsBlock"
+              :disabled="!latexExportResult?.hasKnownAncestors"
+            />
+            <span>{{ t('export_latex_opt_include_ancestors') }}</span>
+          </label>
+        </section>
+
+        <!-- Karte 2: Hierarchischer Stamm-Zuschnitt & Intros -->
+        <section v-if="latexExportResult" class="export-card">
+          <div class="card-header-row">
+            <h4 class="card-title">2. {{ t('export_latex_branch_split_title') }}</h4>
+            <span class="mini-count-badge">
+              {{ latexExportResult.activeSplitBranches.length }} {{ t('export_latex_branches_lbl') }}
+            </span>
+          </div>
+
+          <div class="branch-quick-actions">
+            <div class="gen-preselect-row">
+              <span class="mini-lbl">{{ t('export_latex_preselect_gen') }}:</span>
+              <button
+                v-for="g in latexExportResult.detectedGenerations.filter(x => x.generation >= 2 && x.branchesWithChildrenCount > 0)"
+                :key="g.generation"
+                type="button"
+                class="gen-chip-btn"
+                @click="preselectBranchesByGeneration(g.generation)"
+              >
+                Gen. {{ g.generation }} ({{ g.branchesWithChildrenCount }})
+              </button>
+              <button
+                v-if="selectedBranchIds.length > 0"
+                type="button"
+                class="gen-chip-btn clear-chip"
+                @click="clearAllBranchSelections"
+              >
+                ✕ {{ t('export_latex_clear_branches_btn') }}
+              </button>
+            </div>
+            <button
+              v-if="designSubtreeAnchorIds.length > 0"
+              type="button"
+              class="btn-mini-action"
+              @click="adoptDesignSubtreesAsBranches"
+            >
+              🎨 {{ t('export_latex_adopt_design_subtrees') }} ({{ designSubtreeAnchorIds.length }})
+            </button>
+          </div>
+
+          <input
+            type="text"
+            v-model="branchFilterQuery"
+            class="export-input compact"
+            :placeholder="t('export_latex_branch_filter_ph')"
+          />
+
+          <div class="branch-checklist">
+            <!-- Hauptkapitel (Ebene 1) mit Intro-Aktion -->
+            <div class="branch-check-row root-chapter-row">
+              <div class="branch-main-info">
+                <span class="level-badge level-1">E1</span>
+                <span class="branch-code-badge">[{{ latexExportResult.rootCode }}]</span>
+                <span class="branch-name-txt">{{ latexExportResult.rootFullName }}</span>
+              </div>
+              <button
+                type="button"
+                class="btn-intro-inline"
+                :class="{ exists: latexExportResult.rootIntroExists }"
+                :disabled="isOpeningIntroPath === latexExportResult.rootIntroRelPath"
+                :title="latexExportResult.rootIntroRelPath"
+                @click="createOrOpenIntroFile(latexExportResult.rootIntroRelPath, `Hauptstamm [${latexExportResult.rootCode}] — ${latexExportResult.rootFullName}`)"
+              >
+                {{ latexExportResult.rootIntroExists ? '✍️ ' + t('export_latex_intro_open_short') : '➕ ' + t('export_latex_intro_create_short') }}
+              </button>
+            </div>
+
+            <!-- Hierarchische Stamm-Kandidaten -->
+            <div
+              v-for="b in filteredAvailableBranches"
+              :key="b.personId"
+              class="branch-check-row"
+              :class="{ selected: activeBranchIdSet.has(b.personId) }"
+              :style="{ paddingLeft: `${8 + Math.min(b.treeDepth, 5) * 14}px` }"
+            >
+              <label class="branch-check-label">
+                <input
+                  type="checkbox"
+                  :checked="activeBranchIdSet.has(b.personId)"
+                  @change="toggleBranchSelection(b.personId)"
+                />
+                <span
+                  v-if="activeBranchIdSet.has(b.personId)"
+                  class="level-badge"
+                  :class="`level-${Math.min(b.headingLevel, 4)}`"
+                >
+                  E{{ b.headingLevel }}
+                </span>
+                <span class="branch-code-badge">[{{ b.code }}]</span>
+                <span class="branch-name-txt" :title="b.name">{{ b.name }}</span>
+                <span class="branch-meta-txt">G{{ b.generation }} · {{ b.totalDescendantCount }}</span>
+              </label>
+              <button
+                v-if="activeBranchIdSet.has(b.personId)"
+                type="button"
+                class="btn-intro-inline"
+                :class="{ exists: b.introExists }"
+                :disabled="isOpeningIntroPath === b.introRelPath"
+                :title="b.introRelPath"
+                @click.stop="createOrOpenIntroFile(b.introRelPath, `Stamm [${b.code}] — ${b.name}`)"
+              >
+                {{ b.introExists ? '✍️' : '➕' }}
+              </button>
+            </div>
+
+            <div v-if="filteredAvailableBranches.length === 0" class="hint-text pad-xs">
+              {{ t('export_latex_no_branches') }}
+            </div>
+          </div>
+        </section>
+
+        <!-- Karte 3: Familienbuch-Sync & Vorlage -->
+        <section class="export-card">
+          <div class="card-header-row">
+            <h4 class="card-title">3. {{ t('export_latex_book_sync_title') }}</h4>
+            <button type="button" class="btn-mini-action" @click="showLatexConfigModal = true">
+              ⚙️ {{ t('export_latex_open_config_btn') }}
+            </button>
+          </div>
+
+          <div class="field-row">
+            <label class="field-lbl">{{ t('export_latex_template_select') }}</label>
+            <select
+              :value="selectedLatexTemplateId"
+              @change="e => selectLatexTemplate((e.target as HTMLSelectElement).value)"
+              class="export-select"
+            >
+              <optgroup :label="t('export_latex_builtin_templates')">
+                <option v-for="tpl in DEFAULT_LATEX_TEMPLATES" :key="tpl.id" :value="tpl.id">
+                  {{ tpl.name }}
+                </option>
+              </optgroup>
+              <optgroup v-if="savedLatexTemplates.length > 0" :label="t('export_latex_saved_templates')">
+                <option v-for="st in savedLatexTemplates" :key="st.id" :value="st.id">
+                  {{ st.name }}
+                </option>
+              </optgroup>
+            </select>
           </div>
 
           <div class="field-row">
@@ -859,14 +1083,25 @@ onMounted(async () => {
             </div>
           </div>
 
+          <!-- Status-Zeile zu main.tex & export/ Sync-Plan -->
           <div v-if="directoryInspection" class="sync-status-box">
-            <div class="sync-status-title">{{ t('export_latex_sync_plan_title') }}:</div>
+            <div
+              class="main-tex-pill"
+              :class="directoryInspection.main_tex_exists ? 'ok' : 'missing'"
+            >
+              {{
+                directoryInspection.main_tex_exists
+                  ? '✓ ' + t('export_latex_main_tex_found')
+                  : '⚠️ ' + t('export_latex_main_tex_missing')
+              }}
+            </div>
+            <div class="sync-status-title">{{ t('export_latex_sync_plan_title') }} (<code>export/</code>):</div>
             <ul class="sync-file-list">
               <li v-for="f in directoryInspection.files" :key="f.file_name" class="sync-file-row">
                 <span class="sync-badge" :class="`badge-${f.action}`">
                   {{
-                    f.action === 'protect'
-                      ? '🛡️ ' + t('export_latex_act_protect')
+                    f.action === 'delete'
+                      ? '🗑️ ' + t('export_latex_act_delete')
                       : f.action === 'update'
                         ? '🔄 ' + t('export_latex_act_update')
                         : '✨ ' + t('export_latex_act_create')
@@ -877,78 +1112,36 @@ onMounted(async () => {
             </ul>
           </div>
 
-          <div class="sync-options-checks">
-            <label class="check-row warn-check">
-              <input type="checkbox" v-model="forceOverwriteFormat" />
-              <span>{{ t('export_latex_opt_force_format') }}</span>
-            </label>
-            <label class="check-row warn-check">
-              <input type="checkbox" v-model="forceOverwriteMaster" />
-              <span>{{ t('export_latex_opt_force_master') }}</span>
-            </label>
-          </div>
-
+          <!-- 3 klare Export-Aktionen -->
           <div class="export-actions-stack">
             <button
               type="button"
               class="btn-primary-sync"
               :disabled="!latexExportResult || isSyncingDir"
-              @click="syncToBookDirectory"
+              @click="syncExportDirectory"
             >
-              {{ isSyncingDir ? '⏳ ...' : '🔄 ' + t('export_latex_sync_btn') }}
+              {{ isSyncingDir ? '⏳ ...' : '🔄 ' + t('export_latex_sync_export_btn') }}
             </button>
             <button
               type="button"
-              class="btn-secondary-save"
+              class="btn-secondary-action"
               :disabled="!latexExportResult"
-              @click="saveSingleOrBundleAs"
+              @click="showStarterModal = true"
             >
-              💾 {{ t('export_latex_save_bundle_btn', { count: latexExportResult?.files.length || 0 }) }}
+              📘 {{ t('export_latex_starter_init_btn') }}
+            </button>
+            <button
+              type="button"
+              class="btn-tertiary-action"
+              :disabled="!latexExportResult"
+              @click="exportOneShotBundleToFolder"
+            >
+              📦 {{ t('export_latex_oneshot_export_btn') }}
             </button>
           </div>
 
           <div v-if="saveStatusMsg" class="status-banner ok">{{ saveStatusMsg }}</div>
           <div v-if="saveErrorMsg" class="status-banner err">{{ saveErrorMsg }}</div>
-        </section>
-
-        <!-- Karte 4: Vorlage & Buchtitel -->
-        <section class="export-card">
-          <div class="card-header-row">
-            <h4 class="card-title">4. {{ t('export_latex_template_title') }}</h4>
-            <button type="button" class="btn-mini-action" @click="showLatexConfigModal = true">
-              ⚙️ {{ t('export_latex_open_config_btn') }}
-            </button>
-          </div>
-          <select
-            :value="selectedLatexTemplateId"
-            @change="e => selectLatexTemplate((e.target as HTMLSelectElement).value)"
-            class="export-select"
-          >
-            <optgroup :label="t('export_latex_builtin_templates')">
-              <option v-for="tpl in DEFAULT_LATEX_TEMPLATES" :key="tpl.id" :value="tpl.id">
-                {{ tpl.name }}
-              </option>
-            </optgroup>
-            <optgroup v-if="savedLatexTemplates.length > 0" :label="t('export_latex_saved_templates')">
-              <option v-for="st in savedLatexTemplates" :key="st.id" :value="st.id">
-                {{ st.name }}
-              </option>
-            </optgroup>
-          </select>
-          <div class="field-row mt-xs">
-            <input
-              type="text"
-              v-model="customDocumentTitle"
-              class="export-input compact"
-              :placeholder="t('export_latex_doc_title_ph')"
-            />
-            <input
-              type="text"
-              v-model="customDocumentSubtitle"
-              class="export-input compact mt-xs"
-              :placeholder="t('export_latex_doc_subtitle_ph')"
-            />
-          </div>
         </section>
       </div>
     </aside>
@@ -959,11 +1152,9 @@ onMounted(async () => {
         <div class="preview-stats">
           <span class="stat-pill">👥 {{ latexExportResult.totalEntries }} {{ t('export_latex_entries_lbl') }}</span>
           <span class="stat-pill">🧬 {{ latexExportResult.maxGenerationReached }} {{ t('export_latex_gens_lbl') }}</span>
-          <span v-if="latexExportResult.activeSplitBranches.length > 0" class="stat-pill">
-            🌿 {{ latexExportResult.activeSplitBranches.length }} {{ t('export_latex_branches_lbl') }}
-          </span>
-          <span v-if="latexExportResult.bridgeRefsCount > 0" class="stat-pill bridge">
-            🔗 {{ latexExportResult.bridgeRefsCount }} {{ t('export_latex_bridges_lbl') }}
+          <span class="stat-pill">🌿 {{ latexExportResult.activeSplitBranches.length }} {{ t('export_latex_branches_lbl') }}</span>
+          <span v-if="latexExportResult.ancestorsEntryCount > 0" class="stat-pill anc">
+            ⬆️ {{ latexExportResult.ancestorsEntryCount }} {{ t('export_latex_ancestors_pill') }}
           </span>
         </div>
 
@@ -990,7 +1181,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Datei-Tabs (Master, Gliederung, Vorlauf, Stämme) -->
+      <!-- Datei-Tabs (Format, Gliederung, Vorfahren, Hauptstamm, hierarchische Stämme) -->
       <div v-if="latexExportResult && latexExportResult.files.length > 0" class="file-tabs-strip">
         <button
           v-for="(f, idx) in latexExportResult.files"
@@ -999,11 +1190,10 @@ onMounted(async () => {
           class="file-tab-btn"
           :class="{ active: activeLatexFileIndex === idx, [`role-${f.role}`]: true }"
           @click="activeLatexFileIndex = idx"
+          :title="f.fileName"
         >
-          <span v-if="f.role === 'master'">📘</span>
-          <span v-else-if="f.role === 'format'">🎨</span>
+          <span v-if="f.role === 'format'">🎨</span>
           <span v-else-if="f.role === 'structure'">📑</span>
-          <span v-else-if="f.role === 'intro'">✍️</span>
           <span v-else-if="f.isMainFile">🌳</span>
           <span v-else>🌿</span>
           <span>{{ f.label }}</span>
@@ -1028,17 +1218,32 @@ onMounted(async () => {
       </div>
     </main>
 
-    <!-- Konfigurations-Modal -->
+    <!-- Erscheinungsbild- & Textmasken-Modal (Standard + Experten-Modus) -->
     <LatexConfigModal
       :show="showLatexConfigModal"
       :template="activeLatexTemplate"
       :selected-template-id="selectedLatexTemplateId"
       :saved-templates="savedLatexTemplates"
       :builtin-templates="DEFAULT_LATEX_TEMPLATES"
-      @close="showLatexConfigModal = false"
+      @close="handleCloseConfigModal"
       @select-template="selectLatexTemplate"
       @save-template="handleSaveLatexTemplate"
       @delete-template="handleDeleteLatexTemplate"
+    />
+
+    <!-- Einmal-Dialog: Starter-Projekt (main.tex) initialisieren -->
+    <LatexStarterProjectModal
+      :show="showStarterModal"
+      :book-target-dir="bookTargetDir"
+      :main-tex-exists="Boolean(directoryInspection?.main_tex_exists)"
+      :default-title="defaultStarterTitle"
+      :default-subtitle="defaultStarterSubtitle"
+      :locale="effectiveExportLocale"
+      :enable-index-generation="activeLatexTemplate.enableIndexGeneration"
+      :is-busy="isInitializingStarter"
+      @close="showStarterModal = false"
+      @pick-dir="pickBookTargetDirectory"
+      @initialize="handleInitializeStarterProject"
     />
   </div>
 </template>
@@ -1052,8 +1257,8 @@ onMounted(async () => {
 }
 
 .latex-sidebar {
-  width: 380px;
-  min-width: 340px;
+  width: 400px;
+  min-width: 350px;
   background: #ffffff;
   border-right: 1px solid #cbd5e1;
   display: flex;
@@ -1124,30 +1329,14 @@ onMounted(async () => {
   color: #1e293b;
 }
 
-.source-mode-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  background: #f1f5f9;
-  padding: 3px;
-  border-radius: 6px;
-}
-
-.source-tab-btn {
-  border: none;
-  background: transparent;
-  padding: 6px 4px;
-  border-radius: 4px;
+.mini-count-badge {
   font-size: 0.72rem;
-  font-weight: 600;
-  color: #475569;
-  cursor: pointer;
-}
-
-.source-tab-btn.active {
-  background: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 1px 7px;
+  border-radius: 999px;
 }
 
 .field-row {
@@ -1175,46 +1364,35 @@ onMounted(async () => {
   box-sizing: border-box;
 }
 
+.export-input.compact {
+  padding: 5px 8px;
+  font-size: 0.76rem;
+}
+
 .two-col-row {
   display: grid;
-  grid-template-columns: 1fr 80px;
+  grid-template-columns: 1fr 88px;
   gap: 8px;
 }
 
-.two-col-row.equal-cols {
-  grid-template-columns: 1fr 1fr;
-}
-
-.info-pill-row {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.info-pill {
-  font-size: 0.72rem;
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
-  padding: 2px 7px;
-  border-radius: 999px;
-}
-
-.bridge-info-box {
-  font-size: 0.74rem;
-  color: #0369a1;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  padding: 6px 8px;
-  border-radius: 5px;
-}
-
-.switch-inline {
+.check-row {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 0.75rem;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: #334155;
   cursor: pointer;
+}
+
+.check-row.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.branch-quick-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .gen-preselect-row {
@@ -1227,59 +1405,136 @@ onMounted(async () => {
 .gen-chip-btn {
   border: 1px solid #cbd5e1;
   background: #f8fafc;
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-size: 0.71rem;
+  color: #334155;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.gen-chip-btn.active {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #1d4ed8;
+.gen-chip-btn:hover {
+  background: #e2e8f0;
 }
 
-.branch-checklist {
-  max-height: 165px;
-  overflow-y: auto;
-  border: 1px solid #e2e8f0;
-  border-radius: 5px;
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.gen-chip-btn.clear-chip {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
 }
 
-.branch-check-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.74rem;
-  padding: 3px 5px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.branch-check-item:hover {
-  background: #f1f5f9;
-}
-
-.branch-code-badge {
-  font-family: ui-monospace, monospace;
-  font-weight: 700;
+.btn-mini-action {
+  padding: 4px 8px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
   color: #1d4ed8;
-}
-
-.branch-name-txt {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
   white-space: nowrap;
 }
 
+.btn-mini-action:hover {
+  background: #dbeafe;
+}
+
+.branch-checklist {
+  max-height: 250px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.branch-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.75rem;
+}
+
+.branch-check-row:last-child {
+  border-bottom: none;
+}
+
+.branch-check-row.root-chapter-row {
+  background: #eff6ff;
+  font-weight: 600;
+}
+
+.branch-check-row.selected {
+  background: #ffffff;
+}
+
+.branch-main-info,
+.branch-check-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.level-badge {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.level-badge.level-1 { background: #1d4ed8; color: #ffffff; }
+.level-badge.level-2 { background: #0f766e; color: #ffffff; }
+.level-badge.level-3 { background: #7c3aed; color: #ffffff; }
+.level-badge.level-4 { background: #b45309; color: #ffffff; }
+
+.branch-code-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #1e293b;
+  flex-shrink: 0;
+}
+
+.branch-name-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #0f172a;
+}
+
 .branch-meta-txt {
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   color: #64748b;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.btn-intro-inline {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-intro-inline.exists {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.btn-intro-inline:hover:not(:disabled) {
+  background: #e2e8f0;
 }
 
 .dir-picker-row {
@@ -1288,47 +1543,62 @@ onMounted(async () => {
 }
 
 .dir-readonly {
-  flex: 1;
   background: #f8fafc;
-  font-size: 0.73rem;
+  color: #475569;
+  font-size: 0.74rem;
 }
 
-.btn-pick-dir,
-.btn-mini-action {
+.btn-pick-dir {
   border: 1px solid #cbd5e1;
-  background: #f8fafc;
+  background: #ffffff;
   border-radius: 5px;
   padding: 5px 9px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-}
-
-.btn-pick-dir:hover,
-.btn-mini-action:hover {
-  background: #e2e8f0;
 }
 
 .sync-status-box {
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
-  padding: 7px 9px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.main-tex-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+
+.main-tex-pill.ok {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.main-tex-pill.missing {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
 }
 
 .sync-status-title {
   font-size: 0.72rem;
   font-weight: 700;
   color: #334155;
-  margin-bottom: 4px;
 }
 
 .sync-file-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 130px;
+  max-height: 140px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1339,58 +1609,26 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
 }
 
 .sync-badge {
   padding: 1px 6px;
   border-radius: 4px;
-  font-weight: 600;
-  font-size: 0.68rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.badge-protect {
-  background: #ecfdf5;
-  color: #047857;
-  border: 1px solid #a7f3d0;
-}
-
-.badge-update {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
-}
-
-.badge-create {
-  background: #fefce8;
-  color: #a16207;
-  border: 1px solid #fde047;
-}
+.sync-badge.badge-create { background: #dbeafe; color: #1d4ed8; }
+.sync-badge.badge-update { background: #ecfdf5; color: #047857; }
+.sync-badge.badge-delete { background: #fee2e2; color: #b91c1c; }
 
 .sync-fname {
-  font-family: ui-monospace, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #334155;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.sync-options-checks {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.check-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.73rem;
-  color: #334155;
-  cursor: pointer;
-}
-
-.check-row.warn-check {
-  color: #9a3412;
+  white-space: nowrap;
 }
 
 .export-actions-stack {
@@ -1400,12 +1638,12 @@ onMounted(async () => {
 }
 
 .btn-primary-sync {
-  padding: 9px 12px;
+  padding: 8px 12px;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
   background: #2563eb;
   color: #ffffff;
-  border: none;
-  border-radius: 6px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -1414,38 +1652,47 @@ onMounted(async () => {
   background: #1d4ed8;
 }
 
-.btn-primary-sync:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.btn-secondary-save {
+.btn-secondary-action,
+.btn-tertiary-action {
   padding: 7px 10px;
-  background: #f1f5f9;
-  color: #1e293b;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
-  font-size: 0.77rem;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
 }
 
+.btn-secondary-action:hover:not(:disabled),
+.btn-tertiary-action:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.btn-primary-sync:disabled,
+.btn-secondary-action:disabled,
+.btn-tertiary-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .status-banner {
-  font-size: 0.75rem;
-  padding: 6px 8px;
-  border-radius: 5px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  line-height: 1.35;
 }
 
 .status-banner.ok {
   background: #ecfdf5;
+  border: 1px solid #6ee7b7;
   color: #065f46;
-  border: 1px solid #a7f3d0;
 }
 
 .status-banner.err {
   background: #fef2f2;
+  border: 1px solid #fca5a5;
   color: #991b1b;
-  border: 1px solid #fecaca;
 }
 
 .latex-preview-main {
@@ -1482,9 +1729,9 @@ onMounted(async () => {
   border-radius: 999px;
 }
 
-.stat-pill.bridge {
-  background: #f0f9ff;
-  color: #0369a1;
+.stat-pill.anc {
+  background: #f5f3ff;
+  color: #6d28d9;
 }
 
 .preview-mode-controls {
@@ -1595,6 +1842,14 @@ onMounted(async () => {
   font-variant: small-caps;
 }
 
+.latex-sheet-paper :deep(.preview-sf) {
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.latex-sheet-paper :deep(.preview-md) {
+  font-weight: 400;
+}
+
 .latex-sheet-paper :deep(.preview-branch-link) {
   color: #2563eb;
   text-decoration: underline;
@@ -1623,12 +1878,6 @@ onMounted(async () => {
   font-size: 0.85rem;
 }
 
-.latex-sheet-paper :deep(.intro-hook) {
-  margin-left: 8px;
-  color: #047857;
-  font-size: 0.78rem;
-}
-
 .latex-source-container {
   width: 100%;
   max-width: 960px;
@@ -1655,12 +1904,8 @@ onMounted(async () => {
   margin: 0;
 }
 
-.mt-xs {
-  margin-top: 4px;
-}
-
-.mt-sm {
-  margin-top: 8px;
+.pad-xs {
+  padding: 8px;
 }
 
 .preview-empty-state {

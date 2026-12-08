@@ -175,6 +175,19 @@ export function isDateUsable(parsed: ParsedGedcomDate, onlyExactDates: boolean):
   return true;
 }
 
+function rawDiffYears(d1: ParsedGedcomDate, d2: ParsedGedcomDate): number | null {
+  if (d1.year === null || d2.year === null) return null;
+  if (d1.month && d1.day && d2.month && d2.day) {
+    const t1 = Date.UTC(d1.year, d1.month - 1, d1.day);
+    const t2 = Date.UTC(d2.year, d2.month - 1, d2.day);
+    return (t2 - t1) / (365.2425 * 24 * 60 * 60 * 1000);
+  }
+  if (d1.month && d2.month) {
+    return d2.year - d1.year + (d2.month - d1.month) / 12;
+  }
+  return d2.year - d1.year;
+}
+
 /**
  * Computes fractional age in years between two parsed dates.
  * Returns null if dates are unusable or result is outside plausible human bounds [0, 115].
@@ -187,20 +200,8 @@ export function computeAgeYears(
   if (!isDateUsable(birth, onlyExactDates) || !isDateUsable(event, onlyExactDates)) {
     return null;
   }
-  if (birth.year === null || event.year === null) return null;
-
-  let years: number;
-  if (birth.month && birth.day && event.month && event.day) {
-    const bTime = Date.UTC(birth.year, birth.month - 1, birth.day);
-    const eTime = Date.UTC(event.year, event.month - 1, event.day);
-    years = (eTime - bTime) / (365.2425 * 24 * 60 * 60 * 1000);
-  } else if (birth.month && event.month) {
-    years = event.year - birth.year + (event.month - birth.month) / 12;
-  } else {
-    years = event.year - birth.year;
-  }
-
-  if (years < 0 || years > 115) return null;
+  const years = rawDiffYears(birth, event);
+  if (years === null || years < 0 || years > 115) return null;
   return years;
 }
 
@@ -215,20 +216,27 @@ export function computeIntervalYears(
   if (!isDateUsable(earlier, onlyExactDates) || !isDateUsable(later, onlyExactDates)) {
     return null;
   }
-  if (earlier.year === null || later.year === null) return null;
+  const years = rawDiffYears(earlier, later);
+  if (years === null || years < 0 || years > 50) return null;
+  return years;
+}
 
-  let years: number;
-  if (earlier.month && earlier.day && later.month && later.day) {
-    const t1 = Date.UTC(earlier.year, earlier.month - 1, earlier.day);
-    const t2 = Date.UTC(later.year, later.month - 1, later.day);
-    years = (t2 - t1) / (365.2425 * 24 * 60 * 60 * 1000);
-  } else if (earlier.month && later.month) {
-    years = later.year - earlier.year + (later.month - earlier.month) / 12;
-  } else {
-    years = later.year - earlier.year;
+/**
+ * Computes signed fractional difference in years (later - earlier) between two parsed dates.
+ * Returns null if dates are unusable or outside [minDiff, maxDiff].
+ */
+export function computeSignedDiffYears(
+  earlier: ParsedGedcomDate,
+  later: ParsedGedcomDate,
+  onlyExactDates: boolean,
+  minDiff = -70,
+  maxDiff = 70
+): number | null {
+  if (!isDateUsable(earlier, onlyExactDates) || !isDateUsable(later, onlyExactDates)) {
+    return null;
   }
-
-  if (years < 0 || years > 50) return null;
+  const years = rawDiffYears(earlier, later);
+  if (years === null || years < minDiff || years > maxDiff) return null;
   return years;
 }
 

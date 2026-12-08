@@ -1,7 +1,7 @@
 use petgraph::graph::{DiGraph, NodeIndex};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 use crate::design_repo::{
@@ -64,16 +64,20 @@ pub struct CardLocalGeometryHint {
     pub children_ids: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct ContourGroupHint {
     pub group_key: String,
     #[serde(default)]
     pub anchor_parent_id: Option<String>,
     pub level: usize,
     #[serde(default)]
+    pub base_generation: usize,
+    #[serde(default)]
     pub topo_order: usize,
     #[serde(default)]
     pub member_ids: Vec<String>,
+    #[serde(default)]
+    pub member_local_centers_x: Vec<f64>,
     pub block_w: f64,
     pub block_h: f64,
     #[serde(default)]
@@ -2362,78 +2366,166 @@ fn build_contour_sibling_groups(
     out
 }
 
-/// Teilt eine nach Eltern-X sortierte Liste von Geschwistergruppen per **Klammer-/Schalen-Prinzip**
-/// in Sub-Zeilen auf: Schale 0 enthält den innersten zusammenhängenden Kern (elternnah),
-/// Schale 1, 2, ... enthalten die linken/rechten äußeren Zweige, die außen an den inneren
-/// Sub-Zeilen vorbeigeführt werden (minimale Linienkreuzungen & Brücken).
-fn partition_level_into_nested_shells(
-    ordered_indices: &[usize],
-    grps: &[ContourGroupItem],
-    avail_w: f64,
-    group_gap_x: f64,
-) -> Vec<(Vec<usize>, bool)> {
-    if ordered_indices.is_empty() {
-        return Vec::new();
-    }
-    let total_w: f64 = ordered_indices.iter().map(|&i| grps[i].block_w).sum::<f64>()
-        + (ordered_indices.len().saturating_sub(1) as f64) * group_gap_x;
-    if total_w <= avail_w + 1.0 {
-        return vec![(ordered_indices.to_vec(), false)];
-    }
-
-    let mut rem: Vec<usize> = ordered_indices.to_vec();
-    let mut shells: Vec<(Vec<usize>, bool)> = Vec::new();
-
-    while !rem.is_empty() {
-        let mid = rem.len() / 2;
-        let mut left = mid;
-        let mut right = mid;
-        let mut used_w = grps[rem[mid]].block_w;
-        let is_oversized = used_w > avail_w + 1.0;
-
-        if !is_oversized {
-            loop {
-                let can_left = left > 0
-                    && used_w + group_gap_x + grps[rem[left - 1]].block_w <= avail_w + 1.0;
-                let can_right = right + 1 < rem.len()
-                    && used_w + group_gap_x + grps[rem[right + 1]].block_w <= avail_w + 1.0;
-                if !can_left && !can_right {
-                    break;
-                }
-                let rem_left_cnt = left;
-                let rem_right_cnt = rem.len().saturating_sub(right + 1);
-                if can_left && (!can_right || rem_left_cnt >= rem_right_cnt) {
-                    left -= 1;
-                    used_w += group_gap_x + grps[rem[left]].block_w;
-                } else {
-                    right += 1;
-                    used_w += group_gap_x + grps[rem[right]].block_w;
-                }
-            }
-        }
-
-        let shell_row: Vec<usize> = rem[left..=right].to_vec();
-        shells.push((shell_row, is_oversized));
-
-        let mut next_rem = Vec::with_capacity(rem.len().saturating_sub(right - left + 1));
-        next_rem.extend_from_slice(&rem[..left]);
-        if right + 1 < rem.len() {
-            next_rem.extend_from_slice(&rem[(right + 1)..]);
-        }
-        rem = next_rem;
-    }
-
-    shells
+/// Horizontales Kontur-Profil eines Teilbaums über alle globalen Ebenen (relativ zum lokalen Ursprung X = 0)
+#[derive(Debug, Clone)]
+struct SubtreeContourProfile {
+    /// Echte Kachel-Belegung je Ebene
+    spans_by_level: BTreeMap<usize, (f64, f64)>,
+    /// Virtuelle Riser-Korridore auf übersprungenen Ebenen (exakte Netto-Breite inkl. Padding)
+    risers_by_level: BTreeMap<usize, (f64, f64, usize)>,
+    max_level: usize,
+    anchor_center_rel: f64,
 }
 
-/// Ordnet Geschwistergruppen eines Dokuments (Subbaum oder Master) aufrecht (0°) innerhalb seiner
-/// Umriss-Zielzone an:
-/// - **Single Source of Truth:** Nutzt `group_hints` aus dem Frontend (falls vorhanden), sonst `build_contour_sibling_groups`.
-/// - **Klammer-/Schalen-Sub-Zeilen:** Innere Zweige nah an den Eltern, äußere Zweige in tieferen Sub-Zeilen außen herum.
-/// - **Elternnahe X-Ausrichtung (Barycenter-Clamping)** innerhalb der Zonen-Sehne.
-/// - **Dynamische Ganghöhen** aus `edge_line_spacing_px` für überlagerungsfreie 90°-Spuren.
-/// - **Feste Form-Verankerung:** Hält die gezeichnete Form bei `zone_reference_rect` fix und skaliert nur sanft hoch, wenn der Inhalt sonst nicht passt.
-/// - **Geschwister-Schutz:** Bestehende Verbände bleiben untrennbar; manuell getrennte Kacheln sind eigenständig; Gepinnte bleiben fix.
+impl SubtreeContourProfile {
+    fn merge_from(&mut self, other: &SubtreeContourProfile, shift_x: f64) {
+        for (&lvl, &(smin, smax)) in &other.spans_by_level {
+            let a = smin + shift_x;
+            let b = smax + shift_x;
+            self.spans_by_level
+                .entry(lvl)
+                .and_modify(|cur| {
+                    cur.0 = cur.0.min(a);
+                    cur.1 = cur.1.max(b);
+                })
+                .or_insert((a, b));
+        }
+        for (&lvl, &(rmin, rmax, cnt)) in &other.risers_by_level {
+            let a = rmin + shift_x;
+            let b = rmax + shift_x;
+            self.risers_by_level
+                .entry(lvl)
+                .and_modify(|cur| {
+                    cur.0 = cur.0.min(a);
+                    cur.1 = cur.1.max(b);
+                    cur.2 += cnt;
+                })
+                .or_insert((a, b, cnt));
+        }
+        self.max_level = self.max_level.max(other.max_level);
+    }
+
+    fn required_right_shift_after(
+        acc_cards: &BTreeMap<usize, (f64, f64)>,
+        acc_risers: &BTreeMap<usize, (f64, f64, usize)>,
+        cand: &SubtreeContourProfile,
+        gap_x: f64,
+    ) -> Option<f64> {
+        let mut req = f64::NEG_INFINITY;
+        let mut shared = false;
+        // Kachel gegen Kachel: Standard-Gruppenabstand gap_x
+        for (&lvl, &(cmin, _)) in &cand.spans_by_level {
+            if let Some(&(_, amax)) = acc_cards.get(&lvl) {
+                shared = true;
+                req = req.max(amax + gap_x - cmin);
+            }
+            // Kachel rechts eines bestehenden Riser-Korridors: Riser-Band enthält bereits obs_pad!
+            if let Some(&(_, rmax, _)) = acc_risers.get(&lvl) {
+                shared = true;
+                req = req.max(rmax - cmin);
+            }
+        }
+        // Riser des Kandidaten rechts eines bestehenden Kachel-Blocks
+        for (&lvl, &(rmin, _, _)) in &cand.risers_by_level {
+            if let Some(&(_, amax)) = acc_cards.get(&lvl) {
+                shared = true;
+                req = req.max(amax - rmin);
+            }
+            if let Some(&(_, armx, _)) = acc_risers.get(&lvl) {
+                shared = true;
+                req = req.max(armx - rmin);
+            }
+        }
+        if shared && req.is_finite() {
+            Some(req)
+        } else {
+            None
+        }
+    }
+
+    fn required_left_shift_before(
+        acc_cards: &BTreeMap<usize, (f64, f64)>,
+        acc_risers: &BTreeMap<usize, (f64, f64, usize)>,
+        cand: &SubtreeContourProfile,
+        gap_x: f64,
+    ) -> Option<f64> {
+        let mut req = f64::INFINITY;
+        let mut shared = false;
+        for (&lvl, &(_, cmax)) in &cand.spans_by_level {
+            if let Some(&(amin, _)) = acc_cards.get(&lvl) {
+                shared = true;
+                req = req.min(amin - gap_x - cmax);
+            }
+            if let Some(&(rmin, _, _)) = acc_risers.get(&lvl) {
+                shared = true;
+                req = req.min(rmin - cmax);
+            }
+        }
+        for (&lvl, &(_, rmax, _)) in &cand.risers_by_level {
+            if let Some(&(amin, _)) = acc_cards.get(&lvl) {
+                shared = true;
+                req = req.min(amin - rmax);
+            }
+            if let Some(&(armin, _, _)) = acc_risers.get(&lvl) {
+                shared = true;
+                req = req.min(armin - rmax);
+            }
+        }
+        if shared && req.is_finite() {
+            Some(req)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct SolverGroupNode {
+    group_idx: usize,
+    group_key: String,
+    anchor_parent_id: Option<String>,
+    parent_group_idx: Option<usize>,
+    parent_member_slot_dx: f64,
+    base_generation: usize,
+    pinned_level: usize,
+    member_ids: Vec<String>,
+    member_local_centers_x: Vec<f64>,
+    block_w: f64,
+    block_h: f64,
+    is_pinned: bool,
+    pinned_rect: Option<Rect2D>,
+    child_group_indices: Vec<usize>,
+    descendant_group_count: usize,
+    max_subtree_crown_w: f64,
+    placed_x: f64,
+    placed_y: f64,
+}
+
+#[derive(Debug, Clone)]
+struct BandLevelMetric {
+    level: usize,
+    avail_w: f64,
+    overflow_px: f64,
+}
+
+#[derive(Debug, Clone)]
+struct EvalPassResult {
+    zone: ZoneWorldGeom,
+    bands: BTreeMap<usize, BandLevelMetric>,
+    placed_xs: Vec<f64>,
+    placed_ys: Vec<f64>,
+    effective_levels: Vec<usize>,
+    total_overflow: f64,
+    total_used_h: f64,
+    usable_h: f64,
+    start_top_y: f64,
+}
+
+/// 3-stufiger, brückenfreier Teilbaum-Kontur-Solver für Dokumente mit Zielzonen:
+/// - **Stufe 1:** Bottom-Up Reingold-Tilford / Buchheim Kontur-Compaction über *alle* Folgegenerationen.
+/// - **Stufe 2:** Teilbaum-Teleskopierung (Bogen-/Kronen-Prinzip) + Sugiyama-Dummy-Gassen um vertikale Stämme.
+/// - **Stufe 3:** Blatt-Terrassen-Fallback bei knapper Zielform-Höhe.
+/// - **Band- & `level_offset`-Treue:** Nutzt reguläre `SceneLevelBand`s + `person_rules[].level_offset` statt pauschalem `detach_from_level_band = true`.
 #[allow(clippy::too_many_arguments)]
 fn solve_document_contour_groups<F>(
     doc: &mut DesignDocumentDto,
@@ -2452,47 +2544,217 @@ fn solve_document_contour_groups<F>(
 where
     F: Fn(DesignSolveProgressPayload),
 {
-    let mut groups: Vec<ContourGroupItem> = if !group_hints.is_empty() {
+    let raw_items: Vec<(ContourGroupHint, Option<&GroupDesignRuleDto>)> = if !group_hints.is_empty() {
         group_hints
             .iter()
             .enumerate()
-            .map(|(idx, h)| ContourGroupItem {
-                group_key: h.group_key.clone(),
-                anchor_parent_id: h.anchor_parent_id.clone(),
-                level: h.level.max(1),
-                topo_order: if h.topo_order > 0 || idx == 0 { h.topo_order } else { idx },
-                member_ids: h.member_ids.clone(),
-                block_w: h.block_w.max(80.0),
-                block_h: h.block_h.max(48.0),
-                is_pinned: h.is_pinned,
-                placed_x: h.current_x,
-                placed_y: h.current_y,
+            .map(|(idx, h)| {
+                let mut cloned = h.clone();
+                if cloned.topo_order == 0 && idx > 0 {
+                    cloned.topo_order = idx;
+                }
+                let rule = doc.group_rules.iter().find(|r| r.group_key == cloned.group_key);
+                (cloned, rule)
             })
             .collect()
     } else {
-        build_contour_sibling_groups(doc, graph, person_by_id, sub_documents)
+        let built = build_contour_sibling_groups(doc, graph, person_by_id, sub_documents);
+        built
+            .into_iter()
+            .map(|g| {
+                let rule = doc.group_rules.iter().find(|r| r.group_key == g.group_key);
+                let hint = ContourGroupHint {
+                    group_key: g.group_key,
+                    anchor_parent_id: g.anchor_parent_id,
+                    level: g.level,
+                    base_generation: g.level,
+                    topo_order: g.topo_order,
+                    member_ids: g.member_ids,
+                    member_local_centers_x: Vec::new(),
+                    block_w: g.block_w,
+                    block_h: g.block_h,
+                    is_pinned: g.is_pinned,
+                    current_x: g.placed_x,
+                    current_y: g.placed_y,
+                    has_capsule: false,
+                };
+                (hint, rule)
+            })
+            .collect()
     };
 
-    if groups.is_empty() {
+    if raw_items.is_empty() {
         return (initial_world_scale, 0);
     }
 
+    let pinned_person_ids: HashSet<String> = doc
+        .person_rules
+        .iter()
+        .filter(|pr| pr.layout_override.is_pinned)
+        .map(|pr| pr.person_id.clone())
+        .collect();
+
+    // Person -> Gruppenindex aufbauen
+    let mut person_to_group_idx: HashMap<String, usize> = HashMap::new();
+    for (idx, (h, _)) in raw_items.iter().enumerate() {
+        for mid in &h.member_ids {
+            person_to_group_idx.entry(mid.clone()).or_insert(idx);
+        }
+    }
+
+    let n = raw_items.len();
+    let mut nodes: Vec<SolverGroupNode> = Vec::with_capacity(n);
+    for (idx, (h, rule)) in raw_items.iter().enumerate() {
+        let n_members = h.member_ids.len().max(1);
+        let block_w = h.block_w.max(80.0);
+        let block_h = h.block_h.max(48.0);
+        let local_centers: Vec<f64> = if h.member_local_centers_x.len() == h.member_ids.len()
+            && !h.member_local_centers_x.is_empty()
+        {
+            h.member_local_centers_x.clone()
+        } else {
+            let step = block_w / n_members as f64;
+            (0..n_members).map(|mi| (mi as f64 + 0.5) * step).collect()
+        };
+
+        let grp_rule_pinned = rule.map(|r| r.layout_override.is_pinned).unwrap_or(false);
+        let any_member_pinned = h.member_ids.iter().any(|m| pinned_person_ids.contains(m));
+        let is_pinned = h.is_pinned || grp_rule_pinned || any_member_pinned;
+
+        let parent_group_idx = h
+            .anchor_parent_id
+            .as_ref()
+            .and_then(|pid| person_to_group_idx.get(pid).copied())
+            .filter(|&p_idx| p_idx != idx);
+
+        nodes.push(SolverGroupNode {
+            group_idx: idx,
+            group_key: h.group_key.clone(),
+            anchor_parent_id: h.anchor_parent_id.clone(),
+            parent_group_idx,
+            parent_member_slot_dx: 0.0,
+            base_generation: if h.base_generation > 0 {
+                h.base_generation
+            } else {
+                h.level.max(1)
+            },
+            pinned_level: h.level.max(1),
+            member_ids: h.member_ids.clone(),
+            member_local_centers_x: local_centers,
+            block_w,
+            block_h,
+            is_pinned,
+            pinned_rect: if is_pinned {
+                Some(Rect2D {
+                    x: h.current_x,
+                    y: h.current_y,
+                    w: block_w,
+                    h: block_h,
+                })
+            } else {
+                None
+            },
+            child_group_indices: Vec::new(),
+            descendant_group_count: 0,
+            max_subtree_crown_w: block_w,
+            placed_x: h.current_x,
+            placed_y: h.current_y,
+        });
+    }
+
+    // Eltern-Slots & Kindlisten füllen + chronologisch nach Eltern-X sortieren
+    for i in 0..n {
+        if let Some(p_idx) = nodes[i].parent_group_idx {
+            let pid_opt = nodes[i].anchor_parent_id.as_deref();
+            let slot_dx = if let Some(pid) = pid_opt {
+                if let Some(pos) = nodes[p_idx].member_ids.iter().position(|m| m == pid) {
+                    nodes[p_idx]
+                        .member_local_centers_x
+                        .get(pos)
+                        .copied()
+                        .unwrap_or(nodes[p_idx].block_w * 0.5)
+                } else {
+                    nodes[p_idx].block_w * 0.5
+                }
+            } else {
+                nodes[p_idx].block_w * 0.5
+            };
+            nodes[i].parent_member_slot_dx = slot_dx;
+            nodes[p_idx].child_group_indices.push(i);
+        }
+    }
+
+    let slot_dxs: Vec<f64> = nodes.iter().map(|g| g.parent_member_slot_dx).collect();
+    let topos: Vec<usize> = raw_items.iter().map(|(h, _)| h.topo_order).collect();
+    for g in &mut nodes {
+        g.child_group_indices.sort_by(|&a, &b| {
+            slot_dxs[a]
+                .partial_cmp(&slot_dxs[b])
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| topos[a].cmp(&topos[b]))
+        });
+    }
+
+    // Wurzel-Knoten einsammeln (ohne Zyklus)
+    let root_indices: Vec<usize> = nodes
+        .iter()
+        .filter(|g| g.parent_group_idx.is_none())
+        .map(|g| g.group_idx)
+        .collect();
+
+    // Topologische base_generation + Nachkommen-Statistiken bottom-up berechnen
+    fn compute_tree_stats(
+        u: usize,
+        parent_base_gen: usize,
+        nodes: &mut [SolverGroupNode],
+    ) -> (usize, f64) {
+        nodes[u].base_generation = parent_base_gen;
+        let children = nodes[u].child_group_indices.clone();
+        let mut desc_cnt = 0usize;
+        let mut children_crown_sum = 0.0f64;
+        let mut max_desc_crown = 0.0f64;
+        for (ci, &c) in children.iter().enumerate() {
+            let (cd, cw) = compute_tree_stats(c, parent_base_gen + 1, nodes);
+            desc_cnt += 1 + cd;
+            children_crown_sum += cw + if ci > 0 { 28.0 } else { 0.0 };
+            max_desc_crown = max_desc_crown.max(cw);
+        }
+        nodes[u].descendant_group_count = desc_cnt;
+        nodes[u].max_subtree_crown_w = nodes[u].block_w.max(children_crown_sum).max(max_desc_crown);
+        (desc_cnt, nodes[u].max_subtree_crown_w)
+    }
+    for &r in &root_indices {
+        compute_tree_stats(r, 1, &mut nodes);
+    }
+
+    // Invariante 2 & 3: Unfixierte Andockungen & temporäre Offsets vorab bereinigen (Gepinnte bleiben 100% unberührt!)
+    for gr in &mut doc.group_rules {
+        if gr.group_key.starts_with("__level_gap__::") {
+            if !gr.layout_override.is_pinned {
+                gr.relative_delta_x = 0.0;
+            }
+            continue;
+        }
+        if !gr.layout_override.is_pinned {
+            gr.dock_target_group_key = None;
+            gr.detach_from_level_band = false;
+            gr.auto_transform = None;
+            gr.level_override = None;
+            gr.relative_delta_x = 0.0;
+            gr.layout_override.offset_x = 0.0;
+            gr.layout_override.offset_y = 0.0;
+        }
+    }
+
     let line_spacing = doc.placement_settings.edge_line_spacing_px.clamp(4.0, 24.0);
+    let obs_pad = doc.placement_settings.edge_obstacle_padding_px.clamp(4.0, 40.0);
     let group_gap_x = (24.0 + line_spacing * 0.75).max(28.0);
+    let riser_half_pad = obs_pad.max(14.0) + line_spacing * 0.5;
     let zone_pad_x = 12.0f64;
     let zone_pad_y = 14.0f64;
-
-    let mut asc_levels: Vec<usize> = groups.iter().map(|g| g.level).collect();
-    asc_levels.sort();
-    asc_levels.dedup();
-
     let is_top_down = doc.growth_direction == "top_down";
     let growth_dir = doc.growth_direction.clone();
 
-    // Feste Form-Verankerung:
-    // - Mit fixed_zone_ref (Canvas-Aufruf mit gezeichneter Form): starte exakt bei bestehendem world_scale
-    //   (Form bleibt stabil stehen und wird nur sanft vergrößert, falls Inhalt sonst nicht hineinpasst).
-    // - Ohne fixed_zone_ref (Headless): kalibriere aus realer Gruppenfläche & Zielfüllgrad.
     let current_doc_scale = doc.placement_settings.computed_world_scale.clamp(0.35, 24.0);
     let (eff_origin, eff_base_w, eff_base_h, mut world_scale) = if let Some([rx, ry, rw, rh]) = fixed_zone_ref {
         let safe_s = current_doc_scale.max(0.35);
@@ -2503,20 +2765,25 @@ where
             safe_s,
         )
     } else {
-        let total_groups_area: f64 = groups
+        let total_groups_area: f64 = nodes
             .iter()
-            .map(|g| (g.block_w + group_gap_x) * (g.block_h + 36.0 + line_spacing * 2.0))
+            .map(|g| (g.block_w + group_gap_x) * (g.block_h + 44.0 + line_spacing * 2.0))
             .sum();
         let zone_cap_norm =
             (primary_zone_norm.area_norm * primary_zone_norm.target_fill_ratio).max(0.05);
-        let init_s = ((1.12 * total_groups_area) / (bg_base_w * bg_base_h * zone_cap_norm))
+        let init_s = ((1.14 * total_groups_area) / (bg_base_w * bg_base_h * zone_cap_norm))
             .sqrt()
             .max(initial_world_scale * 0.55)
             .clamp(0.35, 24.0);
         (bg_origin, bg_base_w, bg_base_h, init_s)
     };
 
-    let run_pack_pass = |scale: f64, grps: &mut [ContourGroupItem]| -> (ZoneWorldGeom, f64, f64) {
+    // Stufe 1 Kernfunktion: Wertet gegebene `delta_levels` vollständig aus:
+    // 1. Effektive Ebenen (mit Vererbung auf Folgegenerationen!)
+    // 2. Bottom-Up Reingold-Tilford Kontur-Compaction + Bidirektionale Riser-Verankerung (mit Dummy-Gassen)
+    // 3. Dichte SceneLevelBands (100% synchron zu `contourLayoutEngine.ts`)
+    // 4. Zielform-Sehnen-Zentrierung & -Clamping + Messung des Sehnen-Überlaufs je Ebene
+    let evaluate_deltas = |scale: f64, deltas: &[usize]| -> EvalPassResult {
         let zone = primary_zone_norm.project_to_world(
             eff_origin,
             eff_base_w * scale,
@@ -2527,15 +2794,87 @@ where
         let usable_bottom = (zone.bbox_max.y - zone_pad_y).max(usable_top + 60.0);
         let usable_h = (usable_bottom - usable_top).max(60.0);
 
-        let pinned_rects: Vec<Rect2D> = grps
+        // 1. Effektive Ebenen top-down mit Vererbung auflösen
+        let mut eff_levels = vec![1usize; n];
+        fn resolve_eff_lvl(
+            u: usize,
+            parent_lvl: Option<usize>,
+            nodes: &[SolverGroupNode],
+            deltas: &[usize],
+            eff_levels: &mut [usize],
+        ) {
+            let my_lvl = if nodes[u].is_pinned {
+                nodes[u].pinned_level
+            } else if let Some(pl) = parent_lvl {
+                pl + 1 + deltas[u]
+            } else {
+                1 + deltas[u]
+            };
+            eff_levels[u] = my_lvl;
+            for &c in &nodes[u].child_group_indices {
+                resolve_eff_lvl(c, Some(my_lvl), nodes, deltas, eff_levels);
+            }
+        }
+        for &r in &root_indices {
+            resolve_eff_lvl(r, None, &nodes, deltas, &mut eff_levels);
+        }
+
+        // 2. Exakte Band-Höhen (100% synchron zu contourLayoutEngine.ts Schritt 2!)
+        let max_level = eff_levels.iter().copied().max().unwrap_or(1).max(1);
+        let mut max_h_by_lvl: BTreeMap<usize, f64> = BTreeMap::new();
+        let mut edge_cnt_by_gap: BTreeMap<usize, usize> = BTreeMap::new();
+        for u in 0..n {
+            let lvl = eff_levels[u];
+            max_h_by_lvl
+                .entry(lvl)
+                .and_modify(|h| *h = h.max(nodes[u].block_h))
+                .or_insert(nodes[u].block_h);
+            if nodes[u].parent_group_idx.is_some() {
+                let gl = lvl.saturating_sub(1).max(1);
+                *edge_cnt_by_gap.entry(gl).or_insert(0) += 1;
+            }
+        }
+
+        const LEVEL_PAD_TOP: f64 = 8.0;
+        const LEVEL_PAD_BOTTOM: f64 = 8.0;
+        const BASE_CHANNEL_GAP_Y: f64 = 56.0;
+        const LEVEL_LANE_STEP_Y: f64 = 11.0;
+
+        let ordered_lvls: Vec<usize> = if is_top_down {
+            (1..=max_level).collect()
+        } else {
+            (1..=max_level).rev().collect()
+        };
+
+        let mut band_rel_top: BTreeMap<usize, f64> = BTreeMap::new();
+        let mut band_content_h: BTreeMap<usize, f64> = BTreeMap::new();
+        let mut cursor_y = 0.0f64;
+        for (li, &lvl) in ordered_lvls.iter().enumerate() {
+            let ch = max_h_by_lvl.get(&lvl).copied().unwrap_or(64.0).max(64.0);
+            let total_band_h = ch + LEVEL_PAD_TOP + LEVEL_PAD_BOTTOM;
+            band_rel_top.insert(lvl, cursor_y);
+            band_content_h.insert(lvl, ch);
+            if li + 1 < ordered_lvls.len() {
+                let lower_lvl = lvl.min(ordered_lvls[li + 1]);
+                let ec = edge_cnt_by_gap.get(&lower_lvl).copied().unwrap_or(1);
+                let dyn_gap =
+                    BASE_CHANNEL_GAP_Y + (ec.saturating_sub(1).min(18) as f64) * LEVEL_LANE_STEP_Y;
+                cursor_y += total_band_h + dyn_gap;
+            } else {
+                cursor_y += total_band_h;
+            }
+        }
+
+        let total_used_h = cursor_y.max(1.0);
+        let start_top_y = if total_used_h < usable_h {
+            usable_top + (usable_h - total_used_h) * 0.5
+        } else {
+            usable_top
+        };
+
+        let pinned_rects: Vec<Rect2D> = nodes
             .iter()
-            .filter(|g| g.is_pinned)
-            .map(|g| Rect2D {
-                x: g.placed_x,
-                y: g.placed_y,
-                w: g.block_w,
-                h: g.block_h,
-            })
+            .filter_map(|g| g.pinned_rect)
             .collect();
 
         let pick_chord = |y_sample: f64| -> (f64, f64) {
@@ -2602,311 +2941,1041 @@ where
                 .unwrap_or((seg_x0, seg_x1))
         };
 
-        // Schritt A: In aufsteigender Generationenfolge (1 -> N) Schalen bilden und vorläufige Eltern-X
-        // berechnen, damit jede Generation ihre Gruppen exakt nach Eltern-X sortiert!
-        let mut person_x_center: HashMap<String, f64> = HashMap::new();
-        for g in grps.iter().filter(|g| g.is_pinned) {
-            let n = g.member_ids.len().max(1) as f64;
-            let step = g.block_w / n;
-            for (mi, mid) in g.member_ids.iter().enumerate() {
-                person_x_center.insert(mid.clone(), g.placed_x + (mi as f64 + 0.5) * step);
+        // 3. Bottom-Up Kontur-Compaction + Bidirektionale Riser-Verankerung (Reingold-Tilford / Buchheim)
+        // rel_shift_to_parent[u]: Linke Blockkante von u relativ zur linken Blockkante von u's Parent
+        let mut rel_shift_to_parent = vec![0.0f64; n];
+
+        fn compact_bottom_up(
+            u: usize,
+            nodes: &[SolverGroupNode],
+            eff_levels: &[usize],
+            deltas: &[usize],
+            group_gap_x: f64,
+            line_spacing: f64,
+            riser_half_pad: f64,
+            rel_shift_to_parent: &mut [f64],
+        ) -> SubtreeContourProfile {
+            let my_lvl = eff_levels[u];
+            let my_w = nodes[u].block_w;
+            let mut spans = BTreeMap::new();
+            spans.insert(my_lvl, (0.0, my_w));
+
+            let mut my_profile = SubtreeContourProfile {
+                spans_by_level: spans,
+                risers_by_level: BTreeMap::new(),
+                max_level: my_lvl,
+                anchor_center_rel: my_w * 0.5,
+            };
+
+            let unpinned_children: Vec<usize> = nodes[u]
+                .child_group_indices
+                .iter()
+                .copied()
+                .filter(|&c| !nodes[c].is_pinned)
+                .collect();
+
+            if unpinned_children.is_empty() {
+                return my_profile;
+            }
+
+            let mut child_profiles: Vec<SubtreeContourProfile> =
+                Vec::with_capacity(unpinned_children.len());
+            for &c in &unpinned_children {
+                let cp = compact_bottom_up(
+                    c,
+                    nodes,
+                    eff_levels,
+                    deltas,
+                    group_gap_x,
+                    line_spacing,
+                    riser_half_pad,
+                    rel_shift_to_parent,
+                );
+                child_profiles.push(cp);
+            }
+
+            let m = unpinned_children.len();
+            let mut placed_dx = vec![0.0f64; m];
+
+            // Prüfen, ob mittlere Kinder teleskopiert wurden (Bogen-/Kronen-Kern + Sugiyama-Dummy-Gassen)
+            let lifted_flags: Vec<bool> = unpinned_children
+                .iter()
+                .map(|&c| deltas[c] > 0 || eff_levels[c] > my_lvl + 1)
+                .collect();
+            let first_lifted = lifted_flags.iter().position(|&f| f);
+            let last_lifted = lifted_flags.iter().rposition(|&f| f);
+
+            let has_inner_telescoped_core = match (first_lifted, last_lifted) {
+                (Some(lo), Some(hi)) => lo > 0 || hi + 1 < m,
+                _ => false,
+            };
+
+            if let (Some(core_lo), Some(core_hi)) = (first_lifted, last_lifted) {
+                if has_inner_telescoped_core {
+                    // 1) Teleskopierte Kerngruppe [core_lo ..= core_hi] auf höherer Ebene symmetrisch über ihren Ports zentrieren
+                    let mut core_acc_cards = BTreeMap::new();
+                    let mut core_acc_risers = BTreeMap::new();
+                    for k in core_lo..=core_hi {
+                        let kc = unpinned_children[k];
+                        let desired =
+                            nodes[kc].parent_member_slot_dx - child_profiles[k].anchor_center_rel;
+                        let dx = if k == core_lo {
+                            desired
+                        } else {
+                            match SubtreeContourProfile::required_right_shift_after(
+                                &core_acc_cards,
+                                &core_acc_risers,
+                                &child_profiles[k],
+                                group_gap_x,
+                            ) {
+                                Some(lim) => desired.max(lim),
+                                None => desired,
+                            }
+                        };
+                        placed_dx[k] = dx;
+                        for (&lvl, &(s0, s1)) in &child_profiles[k].spans_by_level {
+                            let a = s0 + dx;
+                            let b = s1 + dx;
+                            core_acc_cards
+                                .entry(lvl)
+                                .and_modify(|cur: &mut (f64, f64)| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                })
+                                .or_insert((a, b));
+                        }
+                        for (&lvl, &(r0, r1, cnt)) in &child_profiles[k].risers_by_level {
+                            let a = r0 + dx;
+                            let b = r1 + dx;
+                            core_acc_risers
+                                .entry(lvl)
+                                .and_modify(|cur: &mut (f64, f64, usize)| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                    cur.2 += cnt;
+                                })
+                                .or_insert((a, b, cnt));
+                        }
+                    }
+
+                    // Kern exakt über dem Mittelwert seiner Eltern-Ports zentrieren
+                    let core_slots_mid = (core_lo..=core_hi)
+                        .map(|k| nodes[unpinned_children[k]].parent_member_slot_dx)
+                        .sum::<f64>()
+                        / ((core_hi - core_lo + 1) as f64);
+                    let core_first_cx = placed_dx[core_lo] + child_profiles[core_lo].anchor_center_rel;
+                    let core_last_cx = placed_dx[core_hi] + child_profiles[core_hi].anchor_center_rel;
+                    let core_recenter = core_slots_mid - (core_first_cx + core_last_cx) * 0.5;
+                    for k in core_lo..=core_hi {
+                        placed_dx[k] += core_recenter;
+                    }
+
+                    // 2) Riser-Korridore auf übersprungenen Ebenen kompakt um die Kern-Eltern-Ports bündeln!
+                    // (Nur k * line_spacing + 2 * obs_pad Breite pro shared gap, statt für jeden Riser doppeltes group_gap_x)
+                    let mut riser_by_lvl: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+                    for k in core_lo..=core_hi {
+                        let kc = unpinned_children[k];
+                        let c_lvl = eff_levels[kc];
+                        if c_lvl > my_lvl + 1 {
+                            for skip_l in (my_lvl + 1)..c_lvl {
+                                riser_by_lvl.entry(skip_l).or_default().push(k);
+                            }
+                        }
+                    }
+
+                    let mut acc_cards = BTreeMap::new();
+                    let mut acc_risers = BTreeMap::new();
+                    for k in core_lo..=core_hi {
+                        let dx = placed_dx[k];
+                        for (&lvl, &(s0, s1)) in &child_profiles[k].spans_by_level {
+                            let a = s0 + dx;
+                            let b = s1 + dx;
+                            acc_cards
+                                .entry(lvl)
+                                .and_modify(|cur: &mut (f64, f64)| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                })
+                                .or_insert((a, b));
+                        }
+                        for (&lvl, &(r0, r1, cnt)) in &child_profiles[k].risers_by_level {
+                            let a = r0 + dx;
+                            let b = r1 + dx;
+                            acc_risers
+                                .entry(lvl)
+                                .and_modify(|cur: &mut (f64, f64, usize)| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                    cur.2 += cnt;
+                                })
+                                .or_insert((a, b, cnt));
+                        }
+                    }
+                    for (skip_l, ks) in &riser_by_lvl {
+                        let cnt = ks.len();
+                        let mid_slot = ks
+                            .iter()
+                            .map(|&k| nodes[unpinned_children[k]].parent_member_slot_dx)
+                            .sum::<f64>()
+                            / cnt as f64;
+                        let half_w = riser_half_pad + (cnt.saturating_sub(1) as f64) * line_spacing * 0.5;
+                        let ra = mid_slot - half_w;
+                        let rb = mid_slot + half_w;
+                        acc_risers
+                            .entry(*skip_l)
+                            .and_modify(|cur: &mut (f64, f64, usize)| {
+                                cur.0 = cur.0.min(ra);
+                                cur.1 = cur.1.max(rb);
+                                cur.2 += cnt;
+                            })
+                            .or_insert((ra, rb, cnt));
+                    }
+
+                    // Eigene Riser an Eltern nach oben weitergeben
+                    for (&skip_l, &(ra, rb, cnt)) in &acc_risers {
+                        my_profile
+                            .risers_by_level
+                            .entry(skip_l)
+                            .and_modify(|cur| {
+                                cur.0 = cur.0.min(ra);
+                                cur.1 = cur.1.max(rb);
+                                cur.2 += cnt;
+                            })
+                            .or_insert((ra, rb, cnt));
+                    }
+
+                    // 3) Linker Flügel (abwärts) packt konturgetreu bis an Riser/Kronen heran
+                    for k in (0..core_lo).rev() {
+                        let kc = unpinned_children[k];
+                        let desired =
+                            nodes[kc].parent_member_slot_dx - child_profiles[k].anchor_center_rel;
+                        // Riser-Slot für dieses Kind auf seinen übersprungenen Ebenen
+                        let mut cp_with_riser = child_profiles[k].clone();
+                        let c_lvl = eff_levels[kc];
+                        if c_lvl > my_lvl + 1 {
+                            let rcx = nodes[kc].parent_member_slot_dx - desired;
+                            for skip_l in (my_lvl + 1)..c_lvl {
+                                cp_with_riser
+                                    .risers_by_level
+                                    .insert(skip_l, (rcx - riser_half_pad, rcx + riser_half_pad, 1));
+                            }
+                        }
+                        let limit = SubtreeContourProfile::required_left_shift_before(
+                            &acc_cards,
+                            &acc_risers,
+                            &cp_with_riser,
+                            group_gap_x,
+                        );
+                        let dx = match limit {
+                            Some(lim) => desired.min(lim),
+                            None => desired,
+                        };
+                        placed_dx[k] = dx;
+                        for (&lvl, &(s0, s1)) in &cp_with_riser.spans_by_level {
+                            let a = s0 + dx;
+                            let b = s1 + dx;
+                            acc_cards
+                                .entry(lvl)
+                                .and_modify(|cur| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                })
+                                .or_insert((a, b));
+                        }
+                        for (&lvl, &(r0, r1, cnt)) in &cp_with_riser.risers_by_level {
+                            let a = r0 + dx;
+                            let b = r1 + dx;
+                            acc_risers
+                                .entry(lvl)
+                                .and_modify(|cur| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                    cur.2 += cnt;
+                                })
+                                .or_insert((a, b, cnt));
+                        }
+                    }
+
+                    // 4) Rechter Flügel (aufwärts) packt konturgetreu ab Riser/Kronen nach rechts
+                    for k in (core_hi + 1)..m {
+                        let kc = unpinned_children[k];
+                        let desired =
+                            nodes[kc].parent_member_slot_dx - child_profiles[k].anchor_center_rel;
+                        let mut cp_with_riser = child_profiles[k].clone();
+                        let c_lvl = eff_levels[kc];
+                        if c_lvl > my_lvl + 1 {
+                            let rcx = nodes[kc].parent_member_slot_dx - desired;
+                            for skip_l in (my_lvl + 1)..c_lvl {
+                                cp_with_riser
+                                    .risers_by_level
+                                    .insert(skip_l, (rcx - riser_half_pad, rcx + riser_half_pad, 1));
+                            }
+                        }
+                        let limit = SubtreeContourProfile::required_right_shift_after(
+                            &acc_cards,
+                            &acc_risers,
+                            &cp_with_riser,
+                            group_gap_x,
+                        );
+                        let dx = match limit {
+                            Some(lim) => desired.max(lim),
+                            None => desired,
+                        };
+                        placed_dx[k] = dx;
+                        for (&lvl, &(s0, s1)) in &cp_with_riser.spans_by_level {
+                            let a = s0 + dx;
+                            let b = s1 + dx;
+                            acc_cards
+                                .entry(lvl)
+                                .and_modify(|cur| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                })
+                                .or_insert((a, b));
+                        }
+                        for (&lvl, &(r0, r1, cnt)) in &cp_with_riser.risers_by_level {
+                            let a = r0 + dx;
+                            let b = r1 + dx;
+                            acc_risers
+                                .entry(lvl)
+                                .and_modify(|cur| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                    cur.2 += cnt;
+                                })
+                                .or_insert((a, b, cnt));
+                        }
+                    }
+
+                    // Riser der Kinder in eigenes Profil übernehmen
+                    for k in 0..m {
+                        let kc = unpinned_children[k];
+                        let c_lvl = eff_levels[kc];
+                        if c_lvl > my_lvl + 1 {
+                            let r_x = nodes[kc].parent_member_slot_dx;
+                            for skip_l in (my_lvl + 1)..c_lvl {
+                                my_profile
+                                    .risers_by_level
+                                    .entry(skip_l)
+                                    .and_modify(|cur| {
+                                        cur.0 = cur.0.min(r_x - riser_half_pad);
+                                        cur.1 = cur.1.max(r_x + riser_half_pad);
+                                        cur.2 += 1;
+                                    })
+                                    .or_insert((r_x - riser_half_pad, r_x + riser_half_pad, 1));
+                            }
+                        }
+                    }
+                } else {
+                    // Alle Kinder bzw. ein einzelner Flügel teleskopiert: Standard L->R + Eltern-Zentrierung
+                    let mut acc_cards = BTreeMap::new();
+                    let mut acc_risers = BTreeMap::new();
+                    for k in 0..m {
+                        let kc = unpinned_children[k];
+                        let desired =
+                            nodes[kc].parent_member_slot_dx - child_profiles[k].anchor_center_rel;
+                        let c_lvl = eff_levels[kc];
+                        if c_lvl > my_lvl + 1 {
+                            let rcx = child_profiles[k].anchor_center_rel;
+                            for skip_l in (my_lvl + 1)..c_lvl {
+                                child_profiles[k]
+                                    .risers_by_level
+                                    .entry(skip_l)
+                                    .and_modify(|cur| {
+                                        cur.0 = cur.0.min(rcx - riser_half_pad);
+                                        cur.1 = cur.1.max(rcx + riser_half_pad);
+                                        cur.2 += 1;
+                                    })
+                                    .or_insert((rcx - riser_half_pad, rcx + riser_half_pad, 1));
+                            }
+                        }
+                        let dx = if k == 0 {
+                            desired
+                        } else {
+                            match SubtreeContourProfile::required_right_shift_after(
+                                &acc_cards,
+                                &acc_risers,
+                                &child_profiles[k],
+                                group_gap_x,
+                            ) {
+                                Some(lim) => desired.max(lim),
+                                None => desired,
+                            }
+                        };
+                        placed_dx[k] = dx;
+                        for (&lvl, &(s0, s1)) in &child_profiles[k].spans_by_level {
+                            let a = s0 + dx;
+                            let b = s1 + dx;
+                            acc_cards
+                                .entry(lvl)
+                                .and_modify(|cur| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                })
+                                .or_insert((a, b));
+                        }
+                        for (&lvl, &(r0, r1, cnt)) in &child_profiles[k].risers_by_level {
+                            let a = r0 + dx;
+                            let b = r1 + dx;
+                            acc_risers
+                                .entry(lvl)
+                                .and_modify(|cur| {
+                                    cur.0 = cur.0.min(a);
+                                    cur.1 = cur.1.max(b);
+                                    cur.2 += cnt;
+                                })
+                                .or_insert((a, b, cnt));
+                        }
+                    }
+
+                    let desired_center = unpinned_children
+                        .iter()
+                        .map(|&c| nodes[c].parent_member_slot_dx)
+                        .sum::<f64>()
+                        / m as f64;
+                    let first_cx = placed_dx[0] + child_profiles[0].anchor_center_rel;
+                    let last_cx = placed_dx[m - 1] + child_profiles[m - 1].anchor_center_rel;
+                    let recenter = desired_center - (first_cx + last_cx) * 0.5;
+                    for dx in &mut placed_dx {
+                        *dx += recenter;
+                    }
+                }
+            } else {
+                // Standard Reingold-Tilford Bottom-Up Packing (L->R Sweep + zentriertes Eltern-Ausrichten)
+                let mut acc_cards = BTreeMap::new();
+                let mut acc_risers = BTreeMap::new();
+                for k in 0..m {
+                    let kc = unpinned_children[k];
+                    let desired =
+                        nodes[kc].parent_member_slot_dx - child_profiles[k].anchor_center_rel;
+                    let dx = if k == 0 {
+                        desired
+                    } else {
+                        match SubtreeContourProfile::required_right_shift_after(
+                            &acc_cards,
+                            &acc_risers,
+                            &child_profiles[k],
+                            group_gap_x,
+                        ) {
+                            Some(lim) => desired.max(lim),
+                            None => desired,
+                        }
+                    };
+                    placed_dx[k] = dx;
+                    for (&lvl, &(s0, s1)) in &child_profiles[k].spans_by_level {
+                        let a = s0 + dx;
+                        let b = s1 + dx;
+                        acc_cards
+                            .entry(lvl)
+                            .and_modify(|cur| {
+                                cur.0 = cur.0.min(a);
+                                cur.1 = cur.1.max(b);
+                            })
+                            .or_insert((a, b));
+                    }
+                    for (&lvl, &(r0, r1, cnt)) in &child_profiles[k].risers_by_level {
+                        let a = r0 + dx;
+                        let b = r1 + dx;
+                        acc_risers
+                            .entry(lvl)
+                            .and_modify(|cur| {
+                                cur.0 = cur.0.min(a);
+                                cur.1 = cur.1.max(b);
+                                cur.2 += cnt;
+                            })
+                            .or_insert((a, b, cnt));
+                    }
+                }
+
+                // Schar-Mitte über dem Mittel der Eltern-Ports zentrieren
+                let desired_center = unpinned_children
+                    .iter()
+                    .map(|&c| nodes[c].parent_member_slot_dx)
+                    .sum::<f64>()
+                    / m as f64;
+                let first_cx = placed_dx[0] + child_profiles[0].anchor_center_rel;
+                let last_cx = placed_dx[m - 1] + child_profiles[m - 1].anchor_center_rel;
+                let actual_center = (first_cx + last_cx) * 0.5;
+                let recenter = desired_center - actual_center;
+                for dx in &mut placed_dx {
+                    *dx += recenter;
+                }
+            }
+
+            for k in 0..m {
+                let kc = unpinned_children[k];
+                rel_shift_to_parent[kc] = placed_dx[k];
+                my_profile.merge_from(&child_profiles[k], placed_dx[k]);
+            }
+
+            my_profile
+        }
+
+        // Mehrere Wurzel-Komponenten (sofern vorhanden) ebenfalls über Kontur zusammenführen
+        let mut world_xs = vec![0.0f64; n];
+        let mut world_ys = vec![0.0f64; n];
+
+        let mut root_profiles: Vec<SubtreeContourProfile> = Vec::with_capacity(root_indices.len());
+        for &r in &root_indices {
+            if nodes[r].is_pinned {
+                root_profiles.push(SubtreeContourProfile {
+                    spans_by_level: BTreeMap::from([(
+                        eff_levels[r],
+                        (nodes[r].placed_x, nodes[r].placed_x + nodes[r].block_w),
+                    )]),
+                    risers_by_level: BTreeMap::new(),
+                    max_level: eff_levels[r],
+                    anchor_center_rel: nodes[r].block_w * 0.5,
+                });
+            } else {
+                let cp = compact_bottom_up(
+                    r,
+                    &nodes,
+                    &eff_levels,
+                    deltas,
+                    group_gap_x,
+                    line_spacing,
+                    riser_half_pad,
+                    &mut rel_shift_to_parent,
+                );
+                root_profiles.push(cp);
             }
         }
 
-        // Pro Generation (aufsteigend): liste der visuellen Sub-Zeilen in Schalen-Reihenfolge (Schale 0 = elternnah)
-        struct LevelPlan {
-            level: usize,
-            shells: Vec<(Vec<usize>, f64, bool)>, // (group_indices, row_h, is_oversized)
-        }
-        let mut level_plans: Vec<LevelPlan> = Vec::with_capacity(asc_levels.len());
-        let lvl_count = asc_levels.len().max(1) as f64;
-
-        for (li, &lvl) in asc_levels.iter().enumerate() {
-            let mut lvl_indices: Vec<usize> = grps
-                .iter()
-                .enumerate()
-                .filter(|(_, g)| !g.is_pinned && g.level == lvl)
-                .map(|(i, _)| i)
-                .collect();
-            if lvl_indices.is_empty() {
+        // Globales Zentrieren in der Zielform über alle Ebenen-Sehnen
+        let mut root_world_xs = vec![0.0f64; root_indices.len()];
+        let mut acc_global_cards = BTreeMap::new();
+        let mut acc_global_risers = BTreeMap::new();
+        for (ri, &r) in root_indices.iter().enumerate() {
+            if nodes[r].is_pinned {
+                root_world_xs[ri] = nodes[r].placed_x;
                 continue;
             }
-
-            // Sortiere nach bekanntem Eltern-X (Barycenter), Tie-Break: DFS-topo_order
-            lvl_indices.sort_by(|&a, &b| {
-                let pa = grps[a]
-                    .anchor_parent_id
-                    .as_ref()
-                    .and_then(|pid| person_x_center.get(pid).copied())
-                    .unwrap_or(zone.centroid.x);
-                let pb = grps[b]
-                    .anchor_parent_id
-                    .as_ref()
-                    .and_then(|pid| person_x_center.get(pid).copied())
-                    .unwrap_or(zone.centroid.x);
-                pa.partial_cmp(&pb)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| grps[a].topo_order.cmp(&grps[b].topo_order))
-            });
-
-            // Geschätzte vertikale Position dieser Generation innerhalb der Zone für die Sehnenbreite
-            let frac = if is_top_down {
-                (li as f64 + 0.5) / lvl_count
+            let r_lvl = eff_levels[r];
+            let r_top = start_top_y + band_rel_top.get(&r_lvl).copied().unwrap_or(0.0) + LEVEL_PAD_TOP;
+            let r_h = band_content_h.get(&r_lvl).copied().unwrap_or(nodes[r].block_h);
+            let (ax0, ax1) = free_span_at(r_top, r_h);
+            let desired = (ax0 + ax1) * 0.5 - root_profiles[ri].anchor_center_rel;
+            let rx = if ri == 0 {
+                desired
             } else {
-                1.0 - (li as f64 + 0.5) / lvl_count
+                match SubtreeContourProfile::required_right_shift_after(
+                    &acc_global_cards,
+                    &acc_global_risers,
+                    &root_profiles[ri],
+                    group_gap_x,
+                ) {
+                    Some(lim) => desired.max(lim),
+                    None => desired,
+                }
             };
-            let est_y = usable_top + frac * usable_h;
-            let avg_h = lvl_indices
-                .iter()
-                .map(|&i| grps[i].block_h)
-                .fold(64.0f64, f64::max);
-            let (ax0, ax1) = free_span_at(est_y - avg_h * 0.5, avg_h);
+            root_world_xs[ri] = rx;
+            for (&lvl, &(s0, s1)) in &root_profiles[ri].spans_by_level {
+                let a = s0 + rx;
+                let b = s1 + rx;
+                acc_global_cards
+                    .entry(lvl)
+                    .and_modify(|cur: &mut (f64, f64)| {
+                        cur.0 = cur.0.min(a);
+                        cur.1 = cur.1.max(b);
+                    })
+                    .or_insert((a, b));
+            }
+            for (&lvl, &(r0, r1, cnt)) in &root_profiles[ri].risers_by_level {
+                let a = r0 + rx;
+                let b = r1 + rx;
+                acc_global_risers
+                    .entry(lvl)
+                    .and_modify(|cur: &mut (f64, f64, usize)| {
+                        cur.0 = cur.0.min(a);
+                        cur.1 = cur.1.max(b);
+                        cur.2 += cnt;
+                    })
+                    .or_insert((a, b, cnt));
+            }
+        }
+
+        // Top-Down-Koordinaten ausrollen (Welt-X & Band-Y)
+        fn roll_out_coords(
+            u: usize,
+            base_x: f64,
+            nodes: &[SolverGroupNode],
+            eff_levels: &[usize],
+            start_top_y: f64,
+            band_rel_top: &BTreeMap<usize, f64>,
+            rel_shift_to_parent: &[f64],
+            world_xs: &mut [f64],
+            world_ys: &mut [f64],
+        ) {
+            if nodes[u].is_pinned {
+                world_xs[u] = nodes[u].placed_x;
+                world_ys[u] = nodes[u].placed_y;
+            } else {
+                world_xs[u] = base_x;
+                let lvl = eff_levels[u];
+                world_ys[u] =
+                    start_top_y + band_rel_top.get(&lvl).copied().unwrap_or(0.0) + LEVEL_PAD_TOP;
+            }
+            for &c in &nodes[u].child_group_indices {
+                let next_x = world_xs[u] + rel_shift_to_parent[c];
+                roll_out_coords(
+                    c,
+                    next_x,
+                    nodes,
+                    eff_levels,
+                    start_top_y,
+                    band_rel_top,
+                    rel_shift_to_parent,
+                    world_xs,
+                    world_ys,
+                );
+            }
+        }
+        for (ri, &r) in root_indices.iter().enumerate() {
+            roll_out_coords(
+                r,
+                root_world_xs[ri],
+                &nodes,
+                &eff_levels,
+                start_top_y,
+                &band_rel_top,
+                &rel_shift_to_parent,
+                &mut world_xs,
+                &mut world_ys,
+            );
+        }
+
+        // Globale Sehnen-Mitten-Ausrichtung: Passt die reale min..max Spannweite in die mittlere Zonen-Sehne?
+        // Zentriere den gesamten unfixierten Baum in die BBox der engsten benutzten Sehnen (optimal bei Dreieck/Kreis/Fächer)
+        if !root_indices.is_empty() && nodes.iter().any(|g| !g.is_pinned) {
+            let mut min_chord_center = f64::INFINITY;
+            let mut max_chord_center = f64::NEG_INFINITY;
+            let mut span_sum = 0.0f64;
+            let mut weight_sum = 0.0f64;
+            let mut tree_min_x = f64::INFINITY;
+            let mut tree_max_x = f64::NEG_INFINITY;
+            for u in 0..n {
+                if !nodes[u].is_pinned {
+                    tree_min_x = tree_min_x.min(world_xs[u]);
+                    tree_max_x = tree_max_x.max(world_xs[u] + nodes[u].block_w);
+                }
+            }
+            for &lvl in band_rel_top.keys() {
+                if !eff_levels.contains(&lvl) {
+                    continue;
+                }
+                let y_top = start_top_y + band_rel_top[&lvl] + LEVEL_PAD_TOP;
+                let rh = band_content_h[&lvl];
+                let (ax0, ax1) = free_span_at(y_top, rh);
+                let mid = (ax0 + ax1) * 0.5;
+                min_chord_center = min_chord_center.min(mid);
+                max_chord_center = max_chord_center.max(mid);
+                span_sum += mid;
+                weight_sum += 1.0;
+            }
+            if weight_sum > 0.0 && tree_min_x.is_finite() {
+                let target_center = span_sum / weight_sum;
+                let tree_center = (tree_min_x + tree_max_x) * 0.5;
+                let dx_center = target_center - tree_center;
+                // Überprüfe, ob dieser Shift die Root-Sehne einhält
+                if dx_center.abs() > 0.5 {
+                    let mut safe = true;
+                    for pr in &pinned_rects {
+                        for u in 0..n {
+                            if !nodes[u].is_pinned {
+                                let cand = Rect2D {
+                                    x: world_xs[u] + dx_center,
+                                    y: world_ys[u],
+                                    w: nodes[u].block_w,
+                                    h: nodes[u].block_h,
+                                };
+                                if cand.intersects_with_padding(pr, group_gap_x * 0.5) {
+                                    safe = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if !safe {
+                            break;
+                        }
+                    }
+                    if safe {
+                        for u in 0..n {
+                            if !nodes[u].is_pinned {
+                                world_xs[u] += dx_center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Riser-Korridore auf übersprungenen Ebenen prüfen & Sehnen-Metrik pro Ebene berechnen
+        let mut riser_bounds_by_lvl: BTreeMap<usize, Vec<(f64, f64)>> = BTreeMap::new();
+        for u in 0..n {
+            if nodes[u].is_pinned {
+                continue;
+            }
+            if let Some(p_idx) = nodes[u].parent_group_idx {
+                let p_lvl = eff_levels[p_idx];
+                let c_lvl = eff_levels[u];
+                if c_lvl > p_lvl + 1 {
+                    let slot_world_x = world_xs[p_idx] + nodes[u].parent_member_slot_dx;
+                    for skip_l in (p_lvl + 1)..c_lvl {
+                        riser_bounds_by_lvl
+                            .entry(skip_l)
+                            .or_default()
+                            .push((slot_world_x - riser_half_pad, slot_world_x + riser_half_pad));
+                    }
+                }
+            }
+        }
+
+        let mut bands: BTreeMap<usize, BandLevelMetric> = BTreeMap::new();
+        for (&lvl, &rel_top) in &band_rel_top {
+            let content_h = band_content_h[&lvl];
+            let abs_top = start_top_y + rel_top;
+            let content_top_y = abs_top + LEVEL_PAD_TOP;
+            let (ax0, ax1) = free_span_at(content_top_y, content_h);
             let avail_w = (ax1 - ax0).max(0.0);
 
-            let raw_shells =
-                partition_level_into_nested_shells(&lvl_indices, grps, avail_w, group_gap_x);
-            let mut shells_with_h = Vec::with_capacity(raw_shells.len());
-            for (row_ids, is_ov) in raw_shells {
-                let rh = row_ids
-                    .iter()
-                    .map(|&i| grps[i].block_h)
-                    .fold(52.0f64, f64::max);
-                // Vorläufige X-Positionen (elternnah geklemmt) eintragen für Folgegeneration
-                let row_w: f64 = row_ids.iter().map(|&i| grps[i].block_w).sum::<f64>()
-                    + (row_ids.len().saturating_sub(1) as f64) * group_gap_x;
-                let mut parent_xs: Vec<f64> = row_ids
-                    .iter()
-                    .filter_map(|&i| {
-                        grps[i]
-                            .anchor_parent_id
-                            .as_ref()
-                            .and_then(|pid| person_x_center.get(pid).copied())
-                    })
-                    .collect();
-                let target_cx = if parent_xs.is_empty() {
-                    (ax0 + ax1) * 0.5
-                } else {
-                    parent_xs.iter().sum::<f64>() / parent_xs.len() as f64
-                };
-                parent_xs.clear();
-                let mut x_pos = if is_ov || row_w >= avail_w {
-                    (ax0 + ax1) * 0.5 - row_w * 0.5
-                } else {
-                    (target_cx - row_w * 0.5).clamp(ax0, (ax1 - row_w).max(ax0))
-                };
-                for &gi in &row_ids {
-                    let n = grps[gi].member_ids.len().max(1) as f64;
-                    let step = grps[gi].block_w / n;
-                    for (mi, mid) in grps[gi].member_ids.iter().enumerate() {
-                        person_x_center.insert(mid.clone(), x_pos + (mi as f64 + 0.5) * step);
-                    }
-                    x_pos += grps[gi].block_w + group_gap_x;
+            let mut occ_min = f64::INFINITY;
+            let mut occ_max = f64::NEG_INFINITY;
+            let mut unpinned_cnt = 0usize;
+            let mut max_single_irred = 0.0f64;
+
+            for u in 0..n {
+                if eff_levels[u] == lvl && !nodes[u].is_pinned {
+                    unpinned_cnt += 1;
+                    occ_min = occ_min.min(world_xs[u]);
+                    occ_max = occ_max.max(world_xs[u] + nodes[u].block_w);
+                    max_single_irred = max_single_irred.max((nodes[u].block_w - avail_w).max(0.0));
                 }
-                shells_with_h.push((row_ids, rh, is_ov));
             }
-            level_plans.push(LevelPlan {
-                level: lvl,
-                shells: shells_with_h,
-            });
-        }
+            let level_has_risers = riser_bounds_by_lvl.contains_key(&lvl);
+            if let Some(rs) = riser_bounds_by_lvl.get(&lvl) {
+                for &(ra, rb) in rs {
+                    occ_min = occ_min.min(ra);
+                    occ_max = occ_max.max(rb);
+                }
+            }
 
-        // Schritt B: Visuelle Reihenfolge von oben nach unten (top_down: Gen 1..N mit Schale 0..S;
-        // bottom_up: Gen N..1 mit Schale S..0, damit Schale 0 immer direkt bei den Eltern liegt!)
-        struct VisualRow {
-            level: usize,
-            row_ids: Vec<usize>,
-            row_h: f64,
-            is_oversized: bool,
-            gap_after_y: f64,
-        }
-        let mut visual_rows: Vec<VisualRow> = Vec::new();
-        let ordered_plans: Vec<&LevelPlan> = if is_top_down {
-            level_plans.iter().collect()
-        } else {
-            level_plans.iter().rev().collect()
-        };
-
-        for (p_idx, lp) in ordered_plans.iter().enumerate() {
-            let shell_order: Vec<usize> = if is_top_down {
-                (0..lp.shells.len()).collect()
+            let span_w = if occ_min.is_finite() {
+                (occ_max - occ_min).max(0.0)
             } else {
-                (0..lp.shells.len()).rev().collect()
+                0.0
             };
-            let is_last_level = p_idx + 1 >= ordered_plans.len();
-            let gen_edge_count = lp.shells.iter().map(|s| s.0.len()).sum::<usize>();
-            let dyn_gen_gap_y =
-                (40.0 + (gen_edge_count.min(12) as f64) * line_spacing * 0.65).max(54.0);
 
-            for (s_pos, &si) in shell_order.iter().enumerate() {
-                let (ref row_ids, row_h, is_ov) = lp.shells[si];
-                let is_last_in_lvl = s_pos + 1 >= shell_order.len();
-                let outer_tracks = lp.shells.len().saturating_sub(1).max(1) + row_ids.len().min(6);
-                let dyn_sub_gap_y =
-                    (24.0 + (outer_tracks.min(8) as f64) * line_spacing).max(32.0);
-                let gap_after_y = if !is_last_in_lvl {
-                    dyn_sub_gap_y
-                } else if !is_last_level {
-                    dyn_gen_gap_y
+            // Überschuss relativ zu Sehnenbreite UND tatsächlicher Clip-Überschreitung bei >=2 Elementen
+            let overflow_span = if unpinned_cnt == 0 {
+                0.0
+            } else if unpinned_cnt == 1 && !level_has_risers {
+                // Eine einzelne unpinned Geschwistergruppe ohne konkurrierende Riser darf kontrolliert überragen (Invariante 1!)
+                0.0
+            } else {
+                let over_width = (span_w - avail_w - max_single_irred).max(0.0);
+                let out_left = if occ_min.is_finite() {
+                    (ax0 - occ_min - max_single_irred * 0.5).max(0.0)
                 } else {
                     0.0
                 };
-                visual_rows.push(VisualRow {
-                    level: lp.level,
-                    row_ids: row_ids.clone(),
-                    row_h,
-                    is_oversized: is_ov,
-                    gap_after_y,
-                });
+                let out_right = if occ_max.is_finite() {
+                    (occ_max - ax1 - max_single_irred * 0.5).max(0.0)
+                } else {
+                    0.0
+                };
+                over_width.max(out_left + out_right)
+            };
+
+            bands.insert(
+                lvl,
+                BandLevelMetric {
+                    level: lvl,
+                    avail_w,
+                    overflow_px: overflow_span,
+                },
+            );
+        }
+
+        let total_overflow: f64 = bands.values().map(|b| b.overflow_px).sum();
+
+        EvalPassResult {
+            zone,
+            bands,
+            placed_xs: world_xs,
+            placed_ys: world_ys,
+            effective_levels: eff_levels,
+            total_overflow,
+            total_used_h,
+            usable_h,
+            start_top_y,
+        }
+    };
+
+    // Stufe 2 & 3 Iterativer Solver (max. 3 Re-Scales bei echtem Höhen-/Flächenmangel)
+    let mut final_deltas = vec![0usize; n];
+    let mut final_eval = evaluate_deltas(world_scale, &final_deltas);
+
+    for scale_pass in 0..3usize {
+        let mut deltas = vec![0usize; n];
+        let mut cur_eval = evaluate_deltas(world_scale, &deltas);
+
+        on_progress(DesignSolveProgressPayload {
+            document_id: doc.id.clone(),
+            phase: "packing".to_string(),
+            percent: 50 + (scale_pass as u8) * 14,
+            processed: scale_pass + 1,
+            total: 3,
+            message: format!("Teilbaum-Kontur & Teleskopierung (Durchgang {}/3)…", scale_pass + 1),
+        });
+
+        // Optimierungs-Schleife: Behebe Sehnen-Überläufe durch Stufe 2 (Teleskopieren) & Stufe 3 (Blatt-Terrassen)
+        for _step in 0..32usize {
+            if cur_eval.total_overflow <= 1.0 {
+                break;
             }
-        }
 
-        let total_used_h: f64 = visual_rows
-            .iter()
-            .map(|r| r.row_h + r.gap_after_y)
-            .sum::<f64>()
-            .max(1.0);
+            // Primäre Engpass-Ebene: wurzelnächste Ebene mit overflow > 1.0 und >= 2 konkurrierenden Elementen
+            let bottleneck_lvl = cur_eval
+                .bands
+                .values()
+                .filter(|b| b.overflow_px > 1.0)
+                .min_by_key(|b| b.level)
+                .map(|b| b.level);
+            let Some(b_lvl) = bottleneck_lvl else {
+                break;
+            };
 
-        // Schritt C: Finale Y-Zentrierung in der festen Zone & elternnahe X-Ausrichtung (Barycenter-Clamping)
-        let start_y = if total_used_h < usable_h {
-            usable_top + (usable_h - total_used_h) * 0.5
-        } else {
-            usable_top
-        };
-
-        let mut row_ys: Vec<f64> = Vec::with_capacity(visual_rows.len());
-        let mut y_cur = start_y;
-        for vr in &visual_rows {
-            row_ys.push(y_cur);
-            y_cur += vr.row_h + vr.gap_after_y;
-        }
-
-        // Finale X-Platzierung in aufsteigender Generationenfolge (Eltern vor Kindern -> exakte Barycenter!)
-        let mut final_person_x: HashMap<String, f64> = HashMap::new();
-        for g in grps.iter().filter(|g| g.is_pinned) {
-            let n = g.member_ids.len().max(1) as f64;
-            let step = g.block_w / n;
-            for (mi, mid) in g.member_ids.iter().enumerate() {
-                final_person_x.insert(mid.clone(), g.placed_x + (mi as f64 + 0.5) * step);
-            }
-        }
-
-        let mut row_order_by_gen: Vec<usize> = (0..visual_rows.len()).collect();
-        row_order_by_gen.sort_by_key(|&ri| visual_rows[ri].level);
-
-        for ri in row_order_by_gen {
-            let vr = &visual_rows[ri];
-            let ny = row_ys[ri];
-            let (ax0, ax1) = free_span_at(ny, vr.row_h);
-            let avail_w = (ax1 - ax0).max(0.0);
-            let row_w: f64 = vr.row_ids.iter().map(|&i| grps[i].block_w).sum::<f64>()
-                + (vr.row_ids.len().saturating_sub(1) as f64) * group_gap_x;
-
-            let parent_xs: Vec<f64> = vr
-                .row_ids
-                .iter()
-                .filter_map(|&i| {
-                    grps[i]
-                        .anchor_parent_id
-                        .as_ref()
-                        .and_then(|pid| final_person_x.get(pid).copied())
+            // Kandidaten sammeln:
+            // - alle unpinned Gruppen auf b_lvl
+            // - deren Elterngruppen, falls mehrere Zweige auf b_lvl konkurrieren
+            let mut cand_indices: Vec<usize> = (0..n)
+                .filter(|&u| {
+                    !nodes[u].is_pinned
+                        && nodes[u].parent_group_idx.is_some()
+                        && cur_eval.effective_levels[u] == b_lvl
                 })
                 .collect();
-            let target_cx = if parent_xs.is_empty() {
-                (ax0 + ax1) * 0.5
-            } else {
-                parent_xs.iter().sum::<f64>() / parent_xs.len() as f64
-            };
-
-            let mut x_pos = if vr.is_oversized || row_w >= avail_w {
-                (ax0 + ax1) * 0.5 - row_w * 0.5
-            } else {
-                (target_cx - row_w * 0.5).clamp(ax0, (ax1 - row_w).max(ax0))
-            };
-
-            // Bei äußeren Schalen mit 2 Gruppen (links & rechts außen) optional sanft unter ihre jeweiligen Eltern spreizen
-            if vr.row_ids.len() == 2 && !vr.is_oversized && row_w + group_gap_x < avail_w {
-                let g_l = vr.row_ids[0];
-                let g_r = vr.row_ids[1];
-                let pl = grps[g_l]
-                    .anchor_parent_id
-                    .as_ref()
-                    .and_then(|pid| final_person_x.get(pid).copied());
-                let pr = grps[g_r]
-                    .anchor_parent_id
-                    .as_ref()
-                    .and_then(|pid| final_person_x.get(pid).copied());
-                if let (Some(px_l), Some(px_r)) = (pl, pr) {
-                    let cand_l = (px_l - grps[g_l].block_w * 0.5).clamp(ax0, (ax1 - grps[g_l].block_w).max(ax0));
-                    let cand_r = (px_r - grps[g_r].block_w * 0.5).clamp(ax0, (ax1 - grps[g_r].block_w).max(ax0));
-                    if cand_l + grps[g_l].block_w + group_gap_x <= cand_r {
-                        grps[g_l].placed_x = cand_l;
-                        grps[g_l].placed_y = ny;
-                        grps[g_r].placed_x = cand_r;
-                        grps[g_r].placed_y = ny;
-                        for &gi in &[g_l, g_r] {
-                            let n = grps[gi].member_ids.len().max(1) as f64;
-                            let step = grps[gi].block_w / n;
-                            for (mi, mid) in grps[gi].member_ids.iter().enumerate() {
-                                final_person_x.insert(mid.clone(), grps[gi].placed_x + (mi as f64 + 0.5) * step);
+            if cand_indices.len() < 2 {
+                // Prüfe Vorfahren eine Ebene darunter, die breite Nachkommen auf b_lvl werfen
+                let mut parent_cands: HashSet<usize> = HashSet::new();
+                for u in 0..n {
+                    if !nodes[u].is_pinned && cur_eval.effective_levels[u] == b_lvl {
+                        let mut cur = nodes[u].parent_group_idx;
+                        while let Some(p) = cur {
+                            if !nodes[p].is_pinned && nodes[p].parent_group_idx.is_some() {
+                                parent_cands.insert(p);
                             }
+                            cur = nodes[p].parent_group_idx;
                         }
-                        continue;
+                    }
+                }
+                for pc in parent_cands {
+                    if !cand_indices.contains(&pc) {
+                        cand_indices.push(pc);
                     }
                 }
             }
 
-            for &gi in &vr.row_ids {
-                grps[gi].placed_x = x_pos;
-                grps[gi].placed_y = ny;
-                let n = grps[gi].member_ids.len().max(1) as f64;
-                let step = grps[gi].block_w / n;
-                for (mi, mid) in grps[gi].member_ids.iter().enumerate() {
-                    final_person_x.insert(mid.clone(), x_pos + (mi as f64 + 0.5) * step);
+            if cand_indices.is_empty() {
+                break;
+            }
+
+            // Sortiere Kandidaten nach aktuellem placed_x (Bestimmung der inneren Mitte für das Bogen-/Kronen-Prinzip)
+            cand_indices.sort_by(|&a, &b| {
+                cur_eval.placed_xs[a]
+                    .partial_cmp(&cur_eval.placed_xs[b])
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+
+            let height_budget_tight = cur_eval.total_used_h >= cur_eval.usable_h * 0.96;
+            let k_cands = cand_indices.len();
+            let center_rank = (k_cands.saturating_sub(1)) as f64 * 0.5;
+            let avg_block_w = cand_indices.iter().map(|&u| nodes[u].block_w).sum::<f64>()
+                / k_cands.max(1) as f64;
+
+            // Maximale Teilbaum-Tiefe unter den Nachbarn auf b_lvl (für klare Kronen-Freihöhe ΔL_clear)
+            let max_desc_depth_among_cands = cand_indices
+                .iter()
+                .map(|&u| {
+                    fn max_lvl_in_sub(idx: usize, nodes: &[SolverGroupNode], lvls: &[usize]) -> usize {
+                        let mut m = lvls[idx];
+                        for &c in &nodes[idx].child_group_indices {
+                            m = m.max(max_lvl_in_sub(c, nodes, lvls));
+                        }
+                        m
+                    }
+                    max_lvl_in_sub(u, &nodes, &cur_eval.effective_levels)
+                        .saturating_sub(cur_eval.effective_levels[u])
+                })
+                .max()
+                .unwrap_or(0);
+
+            let all_leaves_on_bottleneck = cand_indices
+                .iter()
+                .all(|&u| nodes[u].descendant_group_count == 0);
+
+            let mut best_choice: Option<(usize, usize, f64, EvalPassResult)> = None;
+
+            for (rank, &u) in cand_indices.iter().enumerate() {
+                // Schrittweiten festlegen:
+                // - Stufe 2 (Teleskopieren): add_dl in {1, 2, ΔL_clear}
+                // - Stufe 3 (Blatt-Terrassen / knappes Höhenbudget): bevorzugt +1
+                let mut steps: Vec<usize> = vec![1];
+                if !height_budget_tight && !all_leaves_on_bottleneck {
+                    if max_desc_depth_among_cands >= 1 {
+                        let clear_dl = (max_desc_depth_among_cands + 1).clamp(2, 4);
+                        if !steps.contains(&2) {
+                            steps.push(2);
+                        }
+                        if !steps.contains(&clear_dl) {
+                            steps.push(clear_dl);
+                        }
+                    }
                 }
-                x_pos += grps[gi].block_w + group_gap_x;
+
+                // Schütze vor extrem tiefer einseitiger Schachtelung (> 8 Stufen gesamt)
+                if deltas[u] >= 6 {
+                    continue;
+                }
+
+                for add_dl in steps {
+                    let mut sim_deltas = deltas.clone();
+                    sim_deltas[u] += add_dl;
+                    let sim_eval = evaluate_deltas(world_scale, &sim_deltas);
+                    let gain = cur_eval.total_overflow - sim_eval.total_overflow;
+                    if gain <= 4.0 {
+                        continue;
+                    }
+
+                    let norm_dist_from_mid = if k_cands <= 1 {
+                        0.0
+                    } else {
+                        (rank as f64 - center_rank).abs() / (k_cands as f64 * 0.5).max(1.0)
+                    };
+                    let crown_bonus = if nodes[u].descendant_group_count > 0 && !height_budget_tight {
+                        (nodes[u].max_subtree_crown_w / avg_block_w.max(80.0)).min(2.5) * 18.0
+                    } else {
+                        0.0
+                    };
+                    let leaf_terrace_bonus =
+                        if (height_budget_tight || all_leaves_on_bottleneck)
+                            && nodes[u].descendant_group_count == 0
+                            && add_dl == 1
+                        {
+                            24.0
+                        } else {
+                            0.0
+                        };
+                    let prev_over_h = (cur_eval.total_used_h - cur_eval.usable_h).max(0.0);
+                    let new_over_h = (sim_eval.total_used_h - sim_eval.usable_h).max(0.0);
+                    let extra_height = (new_over_h - prev_over_h).max(0.0);
+                    let height_penalty = if sim_eval.total_used_h > cur_eval.usable_h * 1.03 {
+                        extra_height * 4.0
+                    } else {
+                        extra_height * 0.35
+                    };
+
+                    let score = gain / (add_dl as f64).powf(0.65)
+                        + crown_bonus
+                        + leaf_terrace_bonus
+                        - 0.25 * norm_dist_from_mid * avg_block_w
+                        - height_penalty;
+
+                    if best_choice
+                        .as_ref()
+                        .is_none_or(|(_, _, best_sc, _)| score > *best_sc)
+                    {
+                        best_choice = Some((u, add_dl, score, sim_eval));
+                    }
+                }
+            }
+
+            if let Some((best_u, add_dl, _, next_eval)) = best_choice {
+                deltas[best_u] += add_dl;
+                cur_eval = next_eval;
+            } else {
+                break;
             }
         }
 
-        (zone, total_used_h, usable_h)
-    };
+        final_deltas = deltas;
+        final_eval = cur_eval;
 
-    // Pass 1..3: Feste Form respektieren! Nur sanft nach oben skalieren, wenn Inhalt vertikal
-    // nicht hineinpasst (kein unnötiges Schrumpfen oder Springen der gezeichneten Form!).
-    let mut final_zone = primary_zone_norm.project_to_world(
-        eff_origin,
-        eff_base_w * world_scale,
-        eff_base_h * world_scale,
-        &growth_dir,
-    );
-    for pass in 0..3 {
-        let (z, used_h, usable_h) = run_pack_pass(world_scale, &mut groups);
-        final_zone = z;
-        on_progress(DesignSolveProgressPayload {
-            document_id: doc.id.clone(),
-            phase: "packing".to_string(),
-            percent: 55 + pass * 12,
-            processed: (pass + 1) as usize,
-            total: 3,
-            message: format!("Klammer-Kontur-Packing (Durchgang {}/3)…", pass + 1),
-        });
-        if used_h > usable_h * 1.03 {
-            let boost = (used_h / (usable_h * 0.94)).clamp(1.03, 1.9);
+        // Feste Form nur sanft hochskalieren, falls selbst nach Stufe 1-3 die Höhe oder Residuen nicht passen
+        let needs_scale_boost = final_eval.total_used_h > final_eval.usable_h * 1.04
+            || final_eval.total_overflow > 24.0;
+        if needs_scale_boost && scale_pass < 2 {
+            let h_ratio = if final_eval.total_used_h > final_eval.usable_h * 1.04 {
+                final_eval.total_used_h / (final_eval.usable_h * 0.94)
+            } else {
+                1.0
+            };
+            let w_ratio = if final_eval.total_overflow > 24.0 {
+                let worst_need = final_eval
+                    .bands
+                    .values()
+                    .filter(|b| b.overflow_px > 1.0)
+                    .map(|b| (b.avail_w + b.overflow_px) / b.avail_w.max(120.0))
+                    .fold(1.0f64, f64::max);
+                worst_need
+            } else {
+                1.0
+            };
+            let boost = h_ratio.max(w_ratio).clamp(1.04, 1.85);
             world_scale = (world_scale * boost).clamp(0.35, 24.0);
         } else {
             break;
         }
     }
 
-    // Ergebnisse nicht-destruktiv in doc.group_rules schreiben (gepinnte Gruppen unberührt,
-    // max_columns_per_row und custom_group_key bleiben unangetastet!)
+    // Ergebnisse zurück ins Dokument schreiben (100% Band- & level_offset-basiert!)
+    for (u, g) in nodes.iter().enumerate() {
+        let dl = final_deltas[u] as i32;
+        if !g.is_pinned {
+            for mid in &g.member_ids {
+                if pinned_person_ids.contains(mid) {
+                    continue;
+                }
+                if let Some(pr) = doc.person_rules.iter_mut().find(|r| r.person_id == *mid) {
+                    if !pr.layout_override.is_pinned {
+                        pr.level_offset = dl;
+                    }
+                } else if dl > 0 {
+                    doc.person_rules.push(PersonDesignRuleDto {
+                        person_id: mid.clone(),
+                        is_hidden: false,
+                        custom_group_key: None,
+                        level_offset: dl,
+                        implex_active_parent_id: None,
+                        split_children_by_marriage: false,
+                        layout_override: LayoutOverrideDto::default(),
+                        needs_review: false,
+                        review_reason: None,
+                        auto_placed_at: None,
+                    });
+                }
+            }
+        }
+    }
+
+    let final_zone_id = if final_eval.zone.id == "__virtual_canvas_zone__" {
+        None
+    } else {
+        Some(final_eval.zone.id.clone())
+    };
+    let any_telescoped = final_deltas.iter().any(|&d| d > 0);
+
     let mut placed_count = 0usize;
-    for g in &groups {
+    for (u, g) in nodes.iter().enumerate() {
         if g.is_pinned {
             continue;
         }
+        let px = (final_eval.placed_xs[u] * 10.0).round() / 10.0;
+        let py = (final_eval.placed_ys[u] * 10.0).round() / 10.0;
         let auto_tf = Transform2DDto {
-            x: (g.placed_x * 10.0).round() / 10.0,
-            y: (g.placed_y * 10.0).round() / 10.0,
+            x: px,
+            y: py,
             rotation_deg: 0.0,
             scale: 1.0,
         };
@@ -2915,8 +3984,10 @@ where
                 continue;
             }
             existing.anchor_parent_id = g.anchor_parent_id.clone();
-            existing.detach_from_level_band = true;
-            existing.target_zone_id = Some(final_zone.id.clone());
+            existing.dock_target_group_key = None;
+            existing.level_override = None;
+            existing.detach_from_level_band = false;
+            existing.target_zone_id = final_zone_id.clone();
             existing.auto_transform = Some(auto_tf);
             existing.relative_delta_x = 0.0;
             existing.layout_override.offset_x = 0.0;
@@ -2930,8 +4001,8 @@ where
                 dock_target_group_key: None,
                 custom_member_ids: None,
                 level_override: None,
-                detach_from_level_band: true,
-                target_zone_id: Some(final_zone.id.clone()),
+                detach_from_level_band: false,
+                target_zone_id: final_zone_id.clone(),
                 auto_transform: Some(auto_tf),
                 layout_override: LayoutOverrideDto::default(),
             });
@@ -2939,7 +4010,11 @@ where
         placed_count += 1;
     }
 
-    doc.placement_settings.break_generation_levels = true;
+    doc.placement_settings.break_generation_levels = any_telescoped;
+    doc.placement_settings.solved_origin_x = Some(0.0);
+    doc.placement_settings.solved_top_y =
+        Some((final_eval.start_top_y * 10.0).round() / 10.0);
+
     (world_scale, placed_count)
 }
 
@@ -3774,6 +4849,8 @@ pub fn persist_solved_bundle(conn: &mut Connection, bundle: &DesignTreeBundleDto
                     override_offset_x, override_offset_y, override_rotation_deg, override_scale, is_pinned
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                  ON CONFLICT(document_id, group_key) DO UPDATE SET
+                    dock_target_group_key = CASE WHEN design_group_rules.is_pinned = 1 THEN design_group_rules.dock_target_group_key ELSE excluded.dock_target_group_key END,
+                    level_override = CASE WHEN design_group_rules.is_pinned = 1 THEN design_group_rules.level_override ELSE excluded.level_override END,
                     detach_from_level_band = CASE WHEN design_group_rules.is_pinned = 1 THEN design_group_rules.detach_from_level_band ELSE excluded.detach_from_level_band END,
                     target_zone_id = CASE WHEN design_group_rules.is_pinned = 1 THEN design_group_rules.target_zone_id ELSE excluded.target_zone_id END,
                     auto_x = CASE WHEN design_group_rules.is_pinned = 1 THEN design_group_rules.auto_x ELSE excluded.auto_x END,
@@ -3831,6 +4908,7 @@ pub fn persist_solved_bundle(conn: &mut Connection, bundle: &DesignTreeBundleDto
                     needs_review, review_reason, auto_placed_at
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT(document_id, person_id) DO UPDATE SET
+                    level_offset = CASE WHEN design_person_rules.is_pinned = 1 THEN design_person_rules.level_offset ELSE excluded.level_offset END,
                     override_offset_x = CASE WHEN design_person_rules.is_pinned = 1 THEN design_person_rules.override_offset_x ELSE excluded.override_offset_x END,
                     override_offset_y = CASE WHEN design_person_rules.is_pinned = 1 THEN design_person_rules.override_offset_y ELSE excluded.override_offset_y END,
                     override_rotation_deg = CASE WHEN design_person_rules.is_pinned = 1 THEN design_person_rules.override_rotation_deg ELSE excluded.override_rotation_deg END,
@@ -4672,15 +5750,20 @@ mod tests {
             .iter()
             .map(|k| {
                 let r = doc.group_rules.iter().find(|gr| gr.group_key == *k).expect("Gruppe fehlt");
-                assert!(r.detach_from_level_band);
+                assert!(!r.detach_from_level_band, "Bänder-Modell darf detach_from_level_band nicht setzen");
                 r.auto_transform.as_ref().expect("auto_transform fehlt").y
             })
             .collect();
+        let has_level_offset = doc.person_rules.iter().any(|pr| pr.level_offset > 0);
+        assert!(
+            has_level_offset,
+            "Die 3 Geschwistergruppen in Gen 3 hätten per level_offset auf Bänder gestaffelt werden müssen"
+        );
         let min_y = gen3_ys.iter().copied().fold(f64::INFINITY, f64::min);
         let max_y = gen3_ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         assert!(
             max_y - min_y >= 50.0,
-            "Die 3 Geschwistergruppen in Gen 3 hätten auf Sub-Zeilen umbrochen werden müssen: {:?}",
+            "Die 3 Geschwistergruppen in Gen 3 hätten auf gestaffelte Ebenen-Bänder verteilt werden müssen: {:?}",
             gen3_ys
         );
     }
@@ -4743,7 +5826,7 @@ mod tests {
             .find(|r| r.group_key == "sub_wide::grp_I3")
             .expect("Geschwistergruppe grp_I3 fehlt");
         assert!(sib_rule.max_columns_per_row.is_none());
-        assert!(sib_rule.detach_from_level_band);
+        assert!(!sib_rule.detach_from_level_band);
         assert!(sib_rule.auto_transform.is_some());
     }
 
@@ -4930,6 +6013,7 @@ mod tests {
     fn test_nested_shell_subrows_place_inner_branches_closer_to_parents() {
         let mut conn = crate::db::init_in_memory_database().unwrap();
         seed_test_family_tree(&mut conn);
+        seed_synthetic_individuals(&conn, &["A", "B", "C", "D", "A1", "B1", "C1", "D1"]);
 
         let mut sub = base_doc("sub_shells", "Klammer-Schalen", "I1", "subtree", "standard");
         sub.growth_direction = "bottom_up".to_string();
@@ -4959,6 +6043,7 @@ mod tests {
                 current_x: 200.0,
                 current_y: 700.0,
                 has_capsule: false,
+                ..Default::default()
             },
             ContourGroupHint {
                 group_key: "sub_shells::grp_I1".to_string(),
@@ -4972,6 +6057,7 @@ mod tests {
                 current_x: 30.0,
                 current_y: 520.0,
                 has_capsule: false,
+                ..Default::default()
             },
             ContourGroupHint {
                 group_key: "sub_shells::grp_A".to_string(),
@@ -4985,6 +6071,7 @@ mod tests {
                 current_x: 0.0,
                 current_y: 200.0,
                 has_capsule: false,
+                ..Default::default()
             },
             ContourGroupHint {
                 group_key: "sub_shells::grp_B".to_string(),
@@ -4998,6 +6085,7 @@ mod tests {
                 current_x: 220.0,
                 current_y: 200.0,
                 has_capsule: false,
+                ..Default::default()
             },
             ContourGroupHint {
                 group_key: "sub_shells::grp_C".to_string(),
@@ -5011,6 +6099,7 @@ mod tests {
                 current_x: 440.0,
                 current_y: 200.0,
                 has_capsule: false,
+                ..Default::default()
             },
             ContourGroupHint {
                 group_key: "sub_shells::grp_D".to_string(),
@@ -5024,6 +6113,7 @@ mod tests {
                 current_x: 660.0,
                 current_y: 200.0,
                 has_capsule: false,
+                ..Default::default()
             },
         ];
 
@@ -5068,15 +6158,18 @@ mod tests {
         let y_d = y_of("sub_shells::grp_D");
         let y_gen2 = y_of("sub_shells::grp_I1");
 
-        assert!((y_b - y_c).abs() < 1.0, "B ({}) und C ({}) müssen in derselben inneren Sub-Zeile stehen", y_b, y_c);
-        assert!((y_a - y_d).abs() < 1.0, "A ({}) und D ({}) müssen in derselben äußeren Sub-Zeile stehen", y_a, y_d);
+        assert!((y_b - y_c).abs() < 1.0, "B ({}) und C ({}) müssen gemeinsam als innere Krone gehoben werden", y_b, y_c);
+        assert!((y_a - y_d).abs() < 1.0, "A ({}) und D ({}) müssen gemeinsam auf der unteren Ebene bleiben", y_a, y_d);
         assert!(
-            y_b > y_a + 40.0 && y_gen2 > y_b + 40.0,
-            "Bei bottom_up müssen innere Zweige B/C ({}) zwischen äußeren A/D ({}) und Eltern ({}) liegen",
+            y_a > y_b + 40.0 && y_gen2 > y_a + 40.0,
+            "Bei bottom_up muss die innere Krone B/C ({}) über äußeren Zweigen A/D ({}) und diese über Eltern ({}) liegen",
             y_b,
             y_a,
             y_gen2
         );
+        let b1_offset = doc.person_rules.iter().find(|r| r.person_id == "B1").map(|r| r.level_offset).unwrap_or(0);
+        let c1_offset = doc.person_rules.iter().find(|r| r.person_id == "C1").map(|r| r.level_offset).unwrap_or(0);
+        assert!(b1_offset >= 1 && c1_offset >= 1, "B1 ({}) und C1 ({}) müssen level_offset >= 1 tragen", b1_offset, c1_offset);
         assert!(x_of("sub_shells::grp_A") < x_of("sub_shells::grp_D"));
         assert!(x_of("sub_shells::grp_B") < x_of("sub_shells::grp_C"));
     }
@@ -5151,6 +6244,7 @@ mod tests {
                 current_x: 0.0,
                 current_y: 0.0,
                 has_capsule: false,
+                ..Default::default()
             },
             ContourGroupHint {
                 group_key: "sub_sot::custom_g2".to_string(),
@@ -5164,6 +6258,7 @@ mod tests {
                 current_x: 0.0,
                 current_y: 0.0,
                 has_capsule: false,
+                ..Default::default()
             },
         ];
 
@@ -5183,5 +6278,651 @@ mod tests {
         let doc = &res.bundle.root_document;
         assert!(doc.group_rules.iter().any(|r| r.group_key == "sub_sot::custom_g1" && r.auto_transform.is_some()));
         assert!(doc.group_rules.iter().any(|r| r.group_key == "sub_sot::custom_g2" && r.auto_transform.is_some()));
+    }
+
+    fn verify_solved_hints_no_overlaps_and_route(
+        doc: &DesignDocumentDto,
+        hints: &[ContourGroupHint],
+    ) -> crate::design_router::GlobalRoutingResult {
+        use crate::design_router::{
+            route_global_edges, GlobalEdgeInputDto, GlobalRoutingRequest, PortAnchorObbDto,
+            RoutingObstacleDto,
+        };
+        use std::collections::HashMap;
+
+        let mut card_boxes: HashMap<String, (f64, f64, f64, f64)> = HashMap::new(); // (cx, cy, half_w, half_h)
+        let mut obstacles: Vec<RoutingObstacleDto> = Vec::new();
+
+        for h in hints {
+            let tr = doc
+                .group_rules
+                .iter()
+                .find(|gr| gr.group_key == h.group_key)
+                .and_then(|gr| gr.auto_transform.as_ref())
+                .unwrap_or_else(|| panic!("auto_transform fehlt für {}", h.group_key));
+            let n = h.member_ids.len().max(1);
+            let slot_step = h.block_w / n as f64;
+            let card_w = ((slot_step - 10.0).max(80.0)).min(h.block_w);
+            let card_h = h.block_h.max(48.0);
+            for (idx, mid) in h.member_ids.iter().enumerate() {
+                let lcx = h
+                    .member_local_centers_x
+                    .get(idx)
+                    .copied()
+                    .unwrap_or((idx as f64 + 0.5) * slot_step);
+                let cx = tr.x + lcx;
+                let cy = tr.y + card_h * 0.5;
+                card_boxes.insert(mid.clone(), (cx, cy, card_w * 0.5, card_h * 0.5));
+                obstacles.push(RoutingObstacleDto {
+                    id: mid.clone(),
+                    kind: "card".to_string(),
+                    center: [cx, cy],
+                    half_extents: [card_w * 0.5, card_h * 0.5],
+                    rotation_deg: 0.0,
+                    padding: 12.0,
+                });
+            }
+        }
+
+        // Keine Kachel-Überlappungen prüfen
+        let ids: Vec<String> = card_boxes.keys().cloned().collect();
+        for i in 0..ids.len() {
+            let (cx1, cy1, hw1, hh1) = card_boxes[&ids[i]];
+            for j in (i + 1)..ids.len() {
+                let (cx2, cy2, hw2, hh2) = card_boxes[&ids[j]];
+                let overlap_x = (cx1 - cx2).abs() < hw1 + hw2 - 0.5;
+                let overlap_y = (cy1 - cy2).abs() < hh1 + hh2 - 0.5;
+                assert!(
+                    !(overlap_x && overlap_y),
+                    "Kachel-Überlappung zwischen {} ({:.1},{:.1}) und {} ({:.1},{:.1})",
+                    ids[i],
+                    cx1,
+                    cy1,
+                    ids[j],
+                    cx2,
+                    cy2
+                );
+            }
+        }
+
+        let mut edges: Vec<GlobalEdgeInputDto> = Vec::new();
+        for h in hints {
+            let Some(pid) = h.anchor_parent_id.as_ref() else {
+                continue;
+            };
+            let Some(&(pcx, pcy, phw, phh)) = card_boxes.get(pid) else {
+                continue;
+            };
+            let mut target_ids = Vec::new();
+            let mut target_anchors = Vec::new();
+            let mut ignore_ids = vec![pid.clone()];
+            for mid in &h.member_ids {
+                if let Some(&(ccx, ccy, chw, chh)) = card_boxes.get(mid) {
+                    target_ids.push(mid.clone());
+                    target_anchors.push(PortAnchorObbDto {
+                        center: [ccx, ccy],
+                        half_extents: [chw, chh],
+                        rotation_deg: 0.0,
+                    });
+                    ignore_ids.push(mid.clone());
+                }
+            }
+            edges.push(GlobalEdgeInputDto {
+                edge_key: format!("e::{}", h.group_key),
+                parent_id: pid.clone(),
+                parent_anchor: PortAnchorObbDto {
+                    center: [pcx, pcy],
+                    half_extents: [phw, phh],
+                    rotation_deg: 0.0,
+                },
+                target_ids,
+                target_anchors,
+                growth_direction: doc.growth_direction.clone(),
+                routing_style: "orthogonal_bus".to_string(),
+                custom_waypoints: Vec::new(),
+                is_pinned: false,
+                ignore_obstacle_ids: ignore_ids,
+                lane_offset_delta: 0.0,
+                manual_lane_y: None,
+                bus_offset_delta: 0.0,
+                manual_bus_y: None,
+            });
+        }
+
+        let req = GlobalRoutingRequest {
+            document_id: doc.id.clone(),
+            obstacles,
+            edges,
+            obstacle_padding_px: doc.placement_settings.edge_obstacle_padding_px,
+            crossing_penalty: 1600.0,
+            turn_penalty: 120.0,
+            enable_bridges: true,
+            bridge_style: "arc".to_string(),
+            bridge_radius: 5.5,
+            line_spacing_px: doc.placement_settings.edge_line_spacing_px,
+        };
+        route_global_edges(&req)
+    }
+
+    fn seed_synthetic_individuals(conn: &Connection, ids: &[&str]) {
+        for &id in ids {
+            conn.execute(
+                "INSERT OR IGNORE INTO individuals (id, xref_id, given_name, surname, sex, json_data)
+                 VALUES (?1, ?1, ?1, 'Froning', 'M', '{}')",
+                [id],
+            )
+            .unwrap();
+        }
+    }
+
+    fn make_hint(
+        doc_id: &str,
+        key: &str,
+        parent: Option<&str>,
+        level: usize,
+        topo_order: usize,
+        members: &[&str],
+        block_w: f64,
+    ) -> ContourGroupHint {
+        ContourGroupHint {
+            group_key: format!("{}::{}", doc_id, key),
+            anchor_parent_id: parent.map(|s| s.to_string()),
+            level,
+            base_generation: level,
+            topo_order,
+            member_ids: members.iter().map(|s| s.to_string()).collect(),
+            member_local_centers_x: Vec::new(),
+            block_w,
+            block_h: 68.0,
+            is_pinned: false,
+            current_x: 0.0,
+            current_y: 0.0,
+            has_capsule: false,
+        }
+    }
+
+    #[test]
+    fn test_stage1_bottom_up_contour_compaction_slides_short_branches_under_neighbor_crowns() {
+        let mut conn = crate::db::init_in_memory_database().unwrap();
+        seed_test_family_tree(&mut conn);
+        seed_synthetic_individuals(
+            &conn,
+            &["A", "B", "C", "A1", "A2a", "A2b", "A3a", "A3b", "B1", "C1", "C2a", "C2b", "C3a", "C3b"],
+        );
+
+        let mut doc = base_doc("stage1_comp", "Stage 1 Kontur", "I1", "subtree", "standard");
+        doc.growth_direction = "bottom_up".to_string();
+        doc.target_zones = vec![DesignTargetZoneDto {
+            id: "z_s1".to_string(),
+            name: "Ausreichend breit".to_string(),
+            sort_order: 0,
+            shape: TargetZoneShapeDto::Polygon {
+                points: vec![[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]],
+            },
+            guide_axis: None,
+            allow_auto_rotation: false,
+            target_fill_ratio: 0.85,
+        }];
+        design_repo::save_design_document(&mut conn, doc, false).unwrap();
+
+        // 5 Generationen: kurzer Zweig B1 auf L3 zwischen zwei breiten Kronen A2/A3 und C2/C3 auf L4..L5
+        let hints = vec![
+            make_hint("stage1_comp", "g_root", None, 1, 0, &["I1"], 160.0),
+            make_hint("stage1_comp", "g_l2", Some("I1"), 2, 1, &["A", "B", "C"], 520.0),
+            make_hint("stage1_comp", "g_A1", Some("A"), 3, 2, &["A1"], 160.0),
+            make_hint("stage1_comp", "g_A2", Some("A1"), 4, 3, &["A2a", "A2b"], 360.0),
+            make_hint("stage1_comp", "g_A3", Some("A2b"), 5, 4, &["A3a", "A3b"], 360.0),
+            make_hint("stage1_comp", "g_B1", Some("B"), 3, 5, &["B1"], 160.0),
+            make_hint("stage1_comp", "g_C1", Some("C"), 3, 6, &["C1"], 160.0),
+            make_hint("stage1_comp", "g_C2", Some("C1"), 4, 7, &["C2a", "C2b"], 360.0),
+            make_hint("stage1_comp", "g_C3", Some("C2a"), 5, 8, &["C3a", "C3b"], 360.0),
+        ];
+
+        let res = solve_design_layout_in_db(
+            &mut conn,
+            DesignSolveRequest {
+                document_id: "stage1_comp".to_string(),
+                mode: SolveMode::Full,
+                group_hints: hints.clone(),
+                zone_reference_rect: Some([0.0, 0.0, 1250.0, 1000.0]),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let solved = &res.bundle.root_document;
+        // Stage 1 benötigt in der breiten Zone keinen Ebenen-Versatz (level_offset == 0)
+        assert!(
+            solved.person_rules.iter().all(|pr| pr.level_offset == 0),
+            "Stage 1 Kontur-Kompaktierung sollte ohne level_offset auskommen: {:?}",
+            solved
+                .person_rules
+                .iter()
+                .filter(|pr| pr.level_offset != 0)
+                .map(|pr| (&pr.person_id, pr.level_offset))
+                .collect::<Vec<_>>()
+        );
+
+        let a2_right = solved
+            .group_rules
+            .iter()
+            .find(|gr| gr.group_key == "stage1_comp::g_A2")
+            .and_then(|gr| gr.auto_transform.as_ref())
+            .unwrap()
+            .x
+            + 360.0;
+        let c2_left = solved
+            .group_rules
+            .iter()
+            .find(|gr| gr.group_key == "stage1_comp::g_C2")
+            .and_then(|gr| gr.auto_transform.as_ref())
+            .unwrap()
+            .x;
+        // A2/C2 Krone kann sich dank freier L4/L5-Kontur über B1 hinweg enger zusammenschieben als 360+160+360
+        assert!(
+            c2_left - (a2_right - 360.0) < 360.0 + 160.0 + 360.0 + 56.0,
+            "Krone muss durch Kontur-Kompaktierung über kurzem Zweig verdichtet sein"
+        );
+
+        let route = verify_solved_hints_no_overlaps_and_route(solved, &hints);
+        assert_eq!(route.total_bridges, 0, "Stage 1 darf keine Linienbrücke erzeugen");
+    }
+
+    #[test]
+    fn test_stage2_telescoping_lifts_central_subtree_with_dummy_slot_and_zero_bridges_across_5_generations() {
+        for direction in ["bottom_up", "top_down"] {
+            let mut conn = crate::db::init_in_memory_database().unwrap();
+            seed_test_family_tree(&mut conn);
+            seed_synthetic_individuals(
+                &conn,
+                &["A", "B", "C", "D", "A1", "A2", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2"],
+            );
+
+            let mut doc = base_doc("stage2_tele", "Stage 2 Teleskop", "I1", "subtree", "standard");
+            doc.growth_direction = direction.to_string();
+            doc.target_zones = vec![DesignTargetZoneDto {
+                id: "z_tele".to_string(),
+                name: "Schmale hohe Zone".to_string(),
+                sort_order: 0,
+                shape: TargetZoneShapeDto::Polygon {
+                    points: vec![[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]],
+                },
+                guide_axis: None,
+                allow_auto_rotation: false,
+                target_fill_ratio: 0.85,
+            }];
+            design_repo::save_design_document(&mut conn, doc, false).unwrap();
+
+            // 5 Generationen: 4 volle Zweige A..D auf L3 (> 900px Gesamtbreite) in einer 640px Zielzone
+            let hints = vec![
+                make_hint("stage2_tele", "g_root", None, 1, 0, &["I1"], 160.0),
+                make_hint("stage2_tele", "g_l2", Some("I1"), 2, 1, &["A", "B", "C", "D"], 540.0),
+                make_hint("stage2_tele", "g_A1", Some("A"), 3, 2, &["A1"], 210.0),
+                make_hint("stage2_tele", "g_A2", Some("A1"), 4, 3, &["A2"], 210.0),
+                make_hint("stage2_tele", "g_B1", Some("B"), 3, 4, &["B1"], 210.0),
+                make_hint("stage2_tele", "g_B2", Some("B1"), 4, 5, &["B2"], 210.0),
+                make_hint("stage2_tele", "g_B3", Some("B2"), 5, 6, &["B3"], 210.0),
+                make_hint("stage2_tele", "g_C1", Some("C"), 3, 7, &["C1"], 210.0),
+                make_hint("stage2_tele", "g_C2", Some("C1"), 4, 8, &["C2"], 210.0),
+                make_hint("stage2_tele", "g_C3", Some("C2"), 5, 9, &["C3"], 210.0),
+                make_hint("stage2_tele", "g_D1", Some("D"), 3, 10, &["D1"], 210.0),
+                make_hint("stage2_tele", "g_D2", Some("D1"), 4, 11, &["D2"], 210.0),
+            ];
+
+            let res = solve_design_layout_in_db(
+                &mut conn,
+                DesignSolveRequest {
+                    document_id: "stage2_tele".to_string(),
+                    mode: SolveMode::Full,
+                    group_hints: hints.clone(),
+                    zone_reference_rect: Some([0.0, 0.0, 640.0, 1200.0]),
+                    ..Default::default()
+                },
+                |_| {},
+            )
+            .unwrap();
+
+            let solved = &res.bundle.root_document;
+            let off_b1 = solved
+                .person_rules
+                .iter()
+                .find(|r| r.person_id == "B1")
+                .map(|r| r.level_offset)
+                .unwrap_or(0);
+            let off_c1 = solved
+                .person_rules
+                .iter()
+                .find(|r| r.person_id == "C1")
+                .map(|r| r.level_offset)
+                .unwrap_or(0);
+            assert!(
+                off_b1 >= 1 || off_c1 >= 1,
+                "Stage 2 ({}) musste zentrale Teilbäume anheben (B1={}, C1={})",
+                direction,
+                off_b1,
+                off_c1
+            );
+
+            // Dummy-Riser-Gasse zwischen A1 und D1 muss mindestens 36 px offen bleiben
+            let x_a1 = solved
+                .group_rules
+                .iter()
+                .find(|gr| gr.group_key == "stage2_tele::g_A1")
+                .and_then(|gr| gr.auto_transform.as_ref())
+                .unwrap()
+                .x;
+            let x_d1 = solved
+                .group_rules
+                .iter()
+                .find(|gr| gr.group_key == "stage2_tele::g_D1")
+                .and_then(|gr| gr.auto_transform.as_ref())
+                .unwrap()
+                .x;
+            assert!(
+                x_d1 - (x_a1 + 210.0) >= 36.0,
+                "Dummy-Riser-Gasse zwischen A1 und D1 zu eng in {}: {:.1} px",
+                direction,
+                x_d1 - (x_a1 + 210.0)
+            );
+
+            let route = verify_solved_hints_no_overlaps_and_route(solved, &hints);
+            assert_eq!(
+                route.total_bridges, 0,
+                "Stage 2 Teleskop ({}) muss 0 Linienbrücken erzeugen (gefunden: {})",
+                direction, route.total_bridges
+            );
+            assert_eq!(
+                route.total_crossings, 0,
+                "Stage 2 Teleskop ({}) muss 0 Kreuzungen erzeugen",
+                direction
+            );
+        }
+    }
+
+    #[test]
+    fn test_stage2_dissolves_unpinned_docked_groups_and_preserves_pinned_docked_groups() {
+        let mut conn = crate::db::init_in_memory_database().unwrap();
+        seed_test_family_tree(&mut conn);
+        seed_synthetic_individuals(&conn, &["A", "B", "C", "D", "A1", "B1", "C1", "D1"]);
+
+        let mut doc = base_doc("sub_dock", "Dock Invariante", "I1", "subtree", "standard");
+        doc.target_zones = vec![DesignTargetZoneDto {
+            id: "z_dock".to_string(),
+            name: "Schmale Zone".to_string(),
+            sort_order: 0,
+            shape: TargetZoneShapeDto::Polygon {
+                points: vec![[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]],
+            },
+            guide_axis: None,
+            allow_auto_rotation: false,
+            target_fill_ratio: 0.80,
+        }];
+        doc.group_rules = vec![
+            GroupDesignRuleDto {
+                group_key: "sub_dock::g_B1".to_string(),
+                anchor_parent_id: Some("B".to_string()),
+                max_columns_per_row: None,
+                relative_delta_x: 0.0,
+                dock_target_group_key: Some("sub_dock::g_A1".to_string()),
+                custom_member_ids: None,
+                level_override: Some(3),
+                detach_from_level_band: true,
+                target_zone_id: None,
+                auto_transform: Some(Transform2DDto {
+                    x: 10.0,
+                    y: 20.0,
+                    rotation_deg: 0.0,
+                    scale: 1.0,
+                }),
+                layout_override: LayoutOverrideDto::default(),
+            },
+            GroupDesignRuleDto {
+                group_key: "sub_dock::g_D1".to_string(),
+                anchor_parent_id: Some("D".to_string()),
+                max_columns_per_row: None,
+                relative_delta_x: 0.0,
+                dock_target_group_key: Some("sub_dock::g_A1".to_string()),
+                custom_member_ids: None,
+                level_override: None,
+                detach_from_level_band: false,
+                target_zone_id: None,
+                auto_transform: Some(Transform2DDto {
+                    x: 742.0,
+                    y: 311.0,
+                    rotation_deg: 0.0,
+                    scale: 1.0,
+                }),
+                layout_override: LayoutOverrideDto {
+                    is_pinned: true,
+                    ..Default::default()
+                },
+            },
+        ];
+        design_repo::save_design_document(&mut conn, doc, false).unwrap();
+
+        let mut h_d1 = make_hint("sub_dock", "g_D1", Some("D"), 3, 4, &["D1"], 200.0);
+        h_d1.is_pinned = true;
+        h_d1.current_x = 742.0;
+        h_d1.current_y = 311.0;
+
+        let hints = vec![
+            make_hint("sub_dock", "g_root", None, 1, 0, &["I1"], 160.0),
+            make_hint("sub_dock", "g_l2", Some("I1"), 2, 1, &["A", "B", "C", "D"], 520.0),
+            make_hint("sub_dock", "g_A1", Some("A"), 3, 2, &["A1"], 220.0),
+            make_hint("sub_dock", "g_B1", Some("B"), 3, 3, &["B1"], 220.0),
+            make_hint("sub_dock", "g_C1", Some("C"), 3, 5, &["C1"], 220.0),
+            h_d1,
+        ];
+
+        solve_design_layout_in_db(
+            &mut conn,
+            DesignSolveRequest {
+                document_id: "sub_dock".to_string(),
+                mode: SolveMode::Full,
+                group_hints: hints,
+                zone_reference_rect: Some([0.0, 0.0, 560.0, 900.0]),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        // Über echten SQLite-Reload prüfen, ob persist_solved_bundle sauber speichert!
+        let reloaded = design_repo::load_design_tree_bundle(&conn, "sub_dock").unwrap();
+        let b1_rule = reloaded
+            .root_document
+            .group_rules
+            .iter()
+            .find(|r| r.group_key == "sub_dock::g_B1")
+            .unwrap();
+        assert!(
+            b1_rule.dock_target_group_key.is_none(),
+            "Unfixiertes Andocken muss beim Auto-Placement gelöst und persistiert werden"
+        );
+        assert!(!b1_rule.detach_from_level_band);
+        assert!(b1_rule.level_override.is_none());
+
+        let d1_rule = reloaded
+            .root_document
+            .group_rules
+            .iter()
+            .find(|r| r.group_key == "sub_dock::g_D1")
+            .unwrap();
+        assert!(d1_rule.layout_override.is_pinned);
+        assert_eq!(d1_rule.dock_target_group_key.as_deref(), Some("sub_dock::g_A1"));
+        let d1_tr = d1_rule.auto_transform.as_ref().unwrap();
+        assert!((d1_tr.x - 742.0).abs() < 1e-6 && (d1_tr.y - 311.0).abs() < 1e-6);
+
+        let b1_offset = reloaded
+            .root_document
+            .person_rules
+            .iter()
+            .find(|r| r.person_id == "B1")
+            .map(|r| r.level_offset)
+            .unwrap_or(0);
+        assert!(b1_offset >= 1, "Unfixierte Gruppe B1 muss via level_offset gehoben werden");
+    }
+
+    #[test]
+    fn test_stage3_leaf_terrace_fallback_when_zone_height_is_tight() {
+        let mut conn = crate::db::init_in_memory_database().unwrap();
+        seed_test_family_tree(&mut conn);
+        seed_synthetic_individuals(&conn, &["A", "B", "C", "D", "A1", "B1", "C1", "D1"]);
+
+        let mut doc = base_doc("stage3_leaf", "Stage 3 Blattterrasse", "I1", "subtree", "standard");
+        doc.growth_direction = "bottom_up".to_string();
+        doc.target_zones = vec![DesignTargetZoneDto {
+            id: "z_flat".to_string(),
+            name: "Flache breite Zone".to_string(),
+            sort_order: 0,
+            shape: TargetZoneShapeDto::Polygon {
+                points: vec![[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]],
+            },
+            guide_axis: None,
+            allow_auto_rotation: false,
+            target_fill_ratio: 0.85,
+        }];
+        design_repo::save_design_document(&mut conn, doc, false).unwrap();
+
+        // Reine Blatt-Geschwistergruppen A1..D1 (> 860px) in schmaler, flacher Zone (Höhe 430px -> Budget knapp)
+        let hints = vec![
+            make_hint("stage3_leaf", "g_root", None, 1, 0, &["I1"], 160.0),
+            make_hint("stage3_leaf", "g_l2", Some("I1"), 2, 1, &["A", "B", "C", "D"], 520.0),
+            make_hint("stage3_leaf", "g_A1", Some("A"), 3, 2, &["A1"], 210.0),
+            make_hint("stage3_leaf", "g_B1", Some("B"), 3, 3, &["B1"], 210.0),
+            make_hint("stage3_leaf", "g_C1", Some("C"), 3, 4, &["C1"], 210.0),
+            make_hint("stage3_leaf", "g_D1", Some("D"), 3, 5, &["D1"], 210.0),
+        ];
+
+        let res = solve_design_layout_in_db(
+            &mut conn,
+            DesignSolveRequest {
+                document_id: "stage3_leaf".to_string(),
+                mode: SolveMode::Full,
+                group_hints: hints.clone(),
+                zone_reference_rect: Some([0.0, 0.0, 560.0, 430.0]),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let solved = &res.bundle.root_document;
+        let off_a1 = solved.person_rules.iter().find(|r| r.person_id == "A1").map(|r| r.level_offset).unwrap_or(0);
+        let off_b1 = solved.person_rules.iter().find(|r| r.person_id == "B1").map(|r| r.level_offset).unwrap_or(0);
+        let off_c1 = solved.person_rules.iter().find(|r| r.person_id == "C1").map(|r| r.level_offset).unwrap_or(0);
+        let off_d1 = solved.person_rules.iter().find(|r| r.person_id == "D1").map(|r| r.level_offset).unwrap_or(0);
+
+        assert_eq!(off_a1, 0);
+        assert_eq!(off_d1, 0);
+        assert!(
+            off_b1 >= 1 || off_c1 >= 1,
+            "Stage 3 musste innere Blatt-Gruppen B1/C1 auf +1 Ebene terrassieren (B1={}, C1={})",
+            off_b1,
+            off_c1
+        );
+
+        let route = verify_solved_hints_no_overlaps_and_route(solved, &hints);
+        assert_eq!(route.total_bridges, 0, "Stage 3 Blattterrasse muss 0 Brücken liefern");
+    }
+
+    #[test]
+    fn test_autoplacement_idempotency_on_repeated_runs() {
+        let mut conn = crate::db::init_in_memory_database().unwrap();
+        seed_test_family_tree(&mut conn);
+        seed_synthetic_individuals(&conn, &["A", "B", "C", "D", "A1", "B1", "B2", "C1", "C2", "D1"]);
+
+        let mut doc = base_doc("idem_doc", "Idempotenz", "I1", "subtree", "standard");
+        doc.growth_direction = "bottom_up".to_string();
+        doc.target_zones = vec![DesignTargetZoneDto {
+            id: "z_idem".to_string(),
+            name: "Zielform".to_string(),
+            sort_order: 0,
+            shape: TargetZoneShapeDto::Polygon {
+                points: vec![[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]],
+            },
+            guide_axis: None,
+            allow_auto_rotation: false,
+            target_fill_ratio: 0.80,
+        }];
+        design_repo::save_design_document(&mut conn, doc, false).unwrap();
+
+        let hints = vec![
+            make_hint("idem_doc", "g_root", None, 1, 0, &["I1"], 160.0),
+            make_hint("idem_doc", "g_l2", Some("I1"), 2, 1, &["A", "B", "C", "D"], 520.0),
+            make_hint("idem_doc", "g_A1", Some("A"), 3, 2, &["A1"], 210.0),
+            make_hint("idem_doc", "g_B1", Some("B"), 3, 3, &["B1"], 210.0),
+            make_hint("idem_doc", "g_B2", Some("B1"), 4, 4, &["B2"], 210.0),
+            make_hint("idem_doc", "g_C1", Some("C"), 3, 5, &["C1"], 210.0),
+            make_hint("idem_doc", "g_C2", Some("C1"), 4, 6, &["C2"], 210.0),
+            make_hint("idem_doc", "g_D1", Some("D"), 3, 7, &["D1"], 210.0),
+        ];
+
+        let run1 = solve_design_layout_in_db(
+            &mut conn,
+            DesignSolveRequest {
+                document_id: "idem_doc".to_string(),
+                mode: SolveMode::Full,
+                group_hints: hints.clone(),
+                zone_reference_rect: Some([0.0, 0.0, 620.0, 950.0]),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let hints2: Vec<ContourGroupHint> = hints
+            .iter()
+            .map(|h| {
+                let mut h2 = h.clone();
+                if let Some(tr) = run1
+                    .bundle
+                    .root_document
+                    .group_rules
+                    .iter()
+                    .find(|gr| gr.group_key == h.group_key)
+                    .and_then(|gr| gr.auto_transform.as_ref())
+                {
+                    h2.current_x = tr.x;
+                    h2.current_y = tr.y;
+                }
+                h2
+            })
+            .collect();
+
+        let run2 = solve_design_layout_in_db(
+            &mut conn,
+            DesignSolveRequest {
+                document_id: "idem_doc".to_string(),
+                mode: SolveMode::Full,
+                group_hints: hints2,
+                zone_reference_rect: Some([0.0, 0.0, 620.0, 950.0]),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let doc1 = &run1.bundle.root_document;
+        let doc2 = &run2.bundle.root_document;
+        for pid in ["A1", "B1", "B2", "C1", "C2", "D1"] {
+            let o1 = doc1.person_rules.iter().find(|r| r.person_id == pid).map(|r| r.level_offset).unwrap_or(0);
+            let o2 = doc2.person_rules.iter().find(|r| r.person_id == pid).map(|r| r.level_offset).unwrap_or(0);
+            assert_eq!(o1, o2, "level_offset muss bei Wiederholung für {} identisch sein", pid);
+        }
+        for h in &hints {
+            let t1 = doc1.group_rules.iter().find(|r| r.group_key == h.group_key).unwrap().auto_transform.as_ref().unwrap();
+            let t2 = doc2.group_rules.iter().find(|r| r.group_key == h.group_key).unwrap().auto_transform.as_ref().unwrap();
+            assert!(
+                (t1.x - t2.x).abs() < 1e-6 && (t1.y - t2.y).abs() < 1e-6,
+                "Transform von {} muss idempotent sein: ({},{}) vs ({},{})",
+                h.group_key,
+                t1.x,
+                t1.y,
+                t2.x,
+                t2.y
+            );
+        }
     }
 }

@@ -123,6 +123,8 @@ interface PlacementSettingsDto {
   bridge_style?: string;
   edge_obstacle_padding_px?: number;
   edge_line_spacing_px?: number;
+  solved_origin_x?: number | null;
+  solved_top_y?: number | null;
 }
 
 interface PersonDesignRuleDto {
@@ -371,6 +373,8 @@ function dtoToPlacementSettings(dto?: PlacementSettingsDto | null): PlacementSet
     bridgeStyle: dto.bridge_style === 'gap' ? 'gap' : 'arc',
     edgeObstaclePaddingPx: dto.edge_obstacle_padding_px ?? def.edgeObstaclePaddingPx,
     edgeLineSpacingPx: dto.edge_line_spacing_px ?? def.edgeLineSpacingPx ?? 8,
+    solvedOriginX: dto.solved_origin_x ?? null,
+    solvedTopY: dto.solved_top_y ?? null,
   };
 }
 
@@ -394,6 +398,8 @@ function placementSettingsToDto(ps?: PlacementSettings | null): PlacementSetting
     bridge_style: s.bridgeStyle === 'gap' ? 'gap' : 'arc',
     edge_obstacle_padding_px: s.edgeObstaclePaddingPx ?? 12,
     edge_line_spacing_px: s.edgeLineSpacingPx ?? 8,
+    solved_origin_x: s.solvedOriginX ?? null,
+    solved_top_y: s.solvedTopY ?? null,
   };
 }
 
@@ -1595,6 +1601,10 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     doc.personRules = {};
     doc.groupRules = {};
     doc.edgeWaypoints = {};
+    if (doc.placementSettings) {
+      doc.placementSettings.solvedOriginX = null;
+      doc.placementSettings.solvedTopY = null;
+    }
     doc.growthDirection = 'bottom_up';
     doc.lineagePolicy = 'patrilinear';
     doc.routingStyle = 'orthogonal_bus';
@@ -3989,25 +3999,43 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         .map(c => c.groupKey)
     );
 
-    const groupHints =
-      sg?.groups
-        .filter(g => g.ownerDocumentId === updatedTargetDoc.id && (!g.isSubtree || capsuleGroupKeys.has(g.groupKey)))
-        .map((g, idx) => {
-          const rule = updatedTargetDoc.groupRules[g.groupKey];
-          return {
-            group_key: g.groupKey,
-            anchor_parent_id: g.anchorParentId ?? null,
-            level: g.level,
-            topo_order: idx,
-            member_ids: [...g.memberIds],
-            block_w: g.width,
-            block_h: g.height,
-            is_pinned: Boolean(rule?.layoutOverride?.isPinned),
-            current_x: g.x,
-            current_y: g.y,
-            has_capsule: capsuleGroupKeys.has(g.groupKey),
-          };
-        }) || [];
+    const ownerGroups =
+      sg?.groups.filter(
+        g => g.ownerDocumentId === updatedTargetDoc.id && (!g.isSubtree || capsuleGroupKeys.has(g.groupKey))
+      ) || [];
+    const topoDepthByPerson = new Map<string, number>();
+    const topoDepthByGroupKey = new Map<string, number>();
+    for (const g of ownerGroups) {
+      const parentDepth = g.anchorParentId ? topoDepthByPerson.get(g.anchorParentId) ?? 1 : 0;
+      const gDepth = parentDepth + 1;
+      topoDepthByGroupKey.set(g.groupKey, gDepth);
+      for (const mid of g.memberIds) {
+        if (!topoDepthByPerson.has(mid)) topoDepthByPerson.set(mid, gDepth);
+      }
+    }
+
+    const groupHints = ownerGroups.map((g, idx) => {
+      const rule = updatedTargetDoc.groupRules[g.groupKey];
+      const isGrpPinned = Boolean(
+        rule?.layoutOverride?.isPinned ||
+          g.memberIds.some(mid => Boolean(updatedTargetDoc.personRules[mid]?.layoutOverride?.isPinned))
+      );
+      return {
+        group_key: g.groupKey,
+        anchor_parent_id: g.anchorParentId ?? null,
+        level: g.level,
+        base_generation: topoDepthByGroupKey.get(g.groupKey) ?? g.level,
+        topo_order: idx,
+        member_ids: [...g.memberIds],
+        member_local_centers_x: (g.colCentersX || []).map(cx => Math.round((cx - g.x) * 10) / 10),
+        block_w: g.width,
+        block_h: g.height,
+        is_pinned: isGrpPinned,
+        current_x: g.x,
+        current_y: g.y,
+        has_capsule: capsuleGroupKeys.has(g.groupKey),
+      };
+    });
 
     const zoneRefRect = sg?.zoneReferenceRect
       ? [
@@ -4111,7 +4139,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         );
       } else {
         const contourGroups = Object.values(solvedRoot.groupRules || {}).filter(
-          gr => gr.detachFromLevelBand && gr.autoTransform
+          gr => Boolean(gr.autoTransform)
         ).length;
         const unitText =
           result.subtree_reports.length > 0

@@ -195,6 +195,7 @@ function formatRootLabel(r: RootAncestorConfig): string {
         <DemographicsTab
           v-if="activeTab === 'demographics'"
           :demographics="demographics"
+          v-model:birth-death-bin-size="filters.birthDeathBinSize"
           @drilldown="openDrilldown"
         />
         <FamiliesTab
@@ -206,11 +207,14 @@ function formatRootLabel(r: RootAncestorConfig): string {
         <NamesPlacesTab
           v-else-if="activeTab === 'names'"
           :names-places="namesPlaces"
+          v-model:given-name-sex="filters.givenNameSex"
           @drilldown="openDrilldown"
         />
         <QualityStructureTab
           v-else
           :quality-structure="qualityStructure"
+          v-model:implex-person-id="filters.implexPersonId"
+          v-model:date-precision-field="filters.datePrecisionField"
           @drilldown="openDrilldown"
         />
       </div>
