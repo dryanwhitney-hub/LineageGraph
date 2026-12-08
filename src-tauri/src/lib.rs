@@ -128,6 +128,14 @@ pub struct RootAncestorConfig {
     pub starting_code: String,
     pub given_name: Option<String>,
     pub surname: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub short_code: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub notes: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -138,10 +146,56 @@ pub struct LatexTemplateEntry {
     pub config_data: String,
 }
 
+fn default_empty_json_array() -> String {
+    "[]".to_string()
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct LineageBranchDto {
+    pub id: String,
+    pub root_person_id: String,
+    pub anchor_person_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub short_code: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub notes: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct UpsertLineageBranchInput {
+    pub id: Option<String>,
+    pub root_person_id: String,
+    pub anchor_person_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub short_code: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct BulkCreateLineageBranchesInput {
+    pub root_person_id: String,
+    pub anchor_person_ids: Vec<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct LatexBookConfigDto {
     pub root_person_id: String,
     pub selected_branch_ids_json: String,
+    #[serde(default = "default_empty_json_array")]
+    pub excluded_branch_ids_json: String,
+    #[serde(default)]
+    pub branches_migrated: bool,
     pub lineage_policy: String,
     pub template_id: String,
     #[serde(default)]
@@ -1082,15 +1136,58 @@ pub fn compute_db_sync_fingerprints(
     {
         feed_hash_str(&mut hasher, "ROOT_ANCESTORS");
         let mut stmt = conn
-            .prepare("SELECT person_id, starting_code FROM root_ancestors ORDER BY person_id")
+            .prepare(
+                "SELECT person_id, starting_code, COALESCE(name,''), COALESCE(short_code,''), COALESCE(color,''), COALESCE(notes,'')
+                 FROM root_ancestors ORDER BY person_id",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })
             .map_err(|e| e.to_string())?;
         for row in rows {
-            let (pid, code) = row.map_err(|e| e.to_string())?;
-            feed_hash_str(&mut hasher, &pid);
-            feed_hash_str(&mut hasher, &code);
+            let (pid, code, name, short_code, color, notes) = row.map_err(|e| e.to_string())?;
+            for field in [&pid, &code, &name, &short_code, &color, &notes] {
+                feed_hash_str(&mut hasher, field);
+            }
+        }
+    }
+
+    {
+        feed_hash_str(&mut hasher, "LINEAGE_BRANCHES");
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, root_person_id, anchor_person_id, name, short_code, color, notes
+                 FROM lineage_branches ORDER BY root_person_id, anchor_person_id, id",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, root_id, anchor_id, name, short_code, color, notes) =
+                row.map_err(|e| e.to_string())?;
+            for field in [&id, &root_id, &anchor_id, &name, &short_code, &color, &notes] {
+                feed_hash_str(&mut hasher, field);
+            }
         }
     }
 
@@ -1686,11 +1783,15 @@ fn fetch_relative_person(conn: &Connection, id: &str) -> Result<Option<RelativeP
     }
 }
 
-#[tauri::command]
-fn get_root_ancestors(state: State<AppState>) -> Result<Vec<RootAncestorConfig>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
+fn get_root_ancestors_from_conn(conn: &Connection) -> Result<Vec<RootAncestorConfig>, String> {
     let mut stmt = conn
-        .prepare("SELECT r.person_id, r.starting_code, i.given_name, i.surname FROM root_ancestors r JOIN individuals i ON r.person_id = i.id ORDER BY r.starting_code ASC")
+        .prepare(
+            "SELECT r.person_id, r.starting_code, i.given_name, i.surname,
+                    COALESCE(r.name, ''), COALESCE(r.short_code, ''), COALESCE(r.color, ''), COALESCE(r.notes, '')
+             FROM root_ancestors r
+             JOIN individuals i ON r.person_id = i.id
+             ORDER BY r.starting_code ASC",
+        )
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |row| {
@@ -1699,6 +1800,10 @@ fn get_root_ancestors(state: State<AppState>) -> Result<Vec<RootAncestorConfig>,
                 starting_code: row.get(1)?,
                 given_name: row.get(2)?,
                 surname: row.get(3)?,
+                name: row.get(4)?,
+                short_code: row.get(5)?,
+                color: row.get(6)?,
+                notes: row.get(7)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1710,29 +1815,432 @@ fn get_root_ancestors(state: State<AppState>) -> Result<Vec<RootAncestorConfig>,
 }
 
 #[tauri::command]
+fn get_root_ancestors(state: State<AppState>) -> Result<Vec<RootAncestorConfig>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    get_root_ancestors_from_conn(&conn)
+}
+
+#[tauri::command]
 fn add_root_ancestor(
     state: State<AppState>,
     person_id: String,
     starting_code: String,
+    name: Option<String>,
+    short_code: Option<String>,
+    color: Option<String>,
+    notes: Option<String>,
 ) -> Result<(), String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let trimmed_name = name.unwrap_or_default().trim().to_string();
+    let trimmed_short = short_code.unwrap_or_default().trim().to_string();
+    let trimmed_color = color.unwrap_or_default().trim().to_string();
+    let trimmed_notes = notes.unwrap_or_default().trim().to_string();
     conn.execute(
-        "INSERT OR REPLACE INTO root_ancestors (person_id, starting_code) VALUES (?1, ?2)",
-        rusqlite::params![person_id, starting_code],
+        "INSERT INTO root_ancestors (person_id, starting_code, name, short_code, color, notes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(person_id) DO UPDATE SET
+            starting_code = excluded.starting_code,
+            name = CASE WHEN excluded.name != '' THEN excluded.name ELSE root_ancestors.name END,
+            short_code = CASE WHEN excluded.short_code != '' THEN excluded.short_code ELSE root_ancestors.short_code END,
+            color = CASE WHEN excluded.color != '' THEN excluded.color ELSE root_ancestors.color END,
+            notes = CASE WHEN excluded.notes != '' THEN excluded.notes ELSE root_ancestors.notes END",
+        rusqlite::params![
+            person_id,
+            starting_code,
+            trimmed_name,
+            trimmed_short,
+            trimmed_color,
+            trimmed_notes
+        ],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
 }
 
+fn update_root_ancestor_metadata_in_conn(
+    conn: &Connection,
+    person_id: &str,
+    name: &str,
+    short_code: &str,
+    color: &str,
+    notes: &str,
+) -> Result<RootAncestorConfig, String> {
+    let pid = person_id.trim();
+    if pid.is_empty() {
+        return Err("person_id must not be empty.".into());
+    }
+    let updated = conn
+        .execute(
+            "UPDATE root_ancestors
+             SET name = ?1, short_code = ?2, color = ?3, notes = ?4
+             WHERE person_id = ?5",
+            rusqlite::params![
+                name.trim(),
+                short_code.trim(),
+                color.trim(),
+                notes.trim(),
+                pid
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    if updated == 0 {
+        return Err("Referenced root ancestor does not exist.".into());
+    }
+    conn.query_row(
+        "SELECT r.person_id, r.starting_code, i.given_name, i.surname,
+                COALESCE(r.name, ''), COALESCE(r.short_code, ''), COALESCE(r.color, ''), COALESCE(r.notes, '')
+         FROM root_ancestors r
+         JOIN individuals i ON r.person_id = i.id
+         WHERE r.person_id = ?1
+         LIMIT 1",
+        [pid],
+        |row| {
+            Ok(RootAncestorConfig {
+                person_id: row.get(0)?,
+                starting_code: row.get(1)?,
+                given_name: row.get(2)?,
+                surname: row.get(3)?,
+                name: row.get(4)?,
+                short_code: row.get(5)?,
+                color: row.get(6)?,
+                notes: row.get(7)?,
+            })
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-fn remove_root_ancestor(state: State<AppState>, person_id: String) -> Result<(), String> {
+fn update_root_ancestor_metadata(
+    state: State<AppState>,
+    person_id: String,
+    name: String,
+    short_code: Option<String>,
+    color: Option<String>,
+    notes: Option<String>,
+) -> Result<RootAncestorConfig, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
+    update_root_ancestor_metadata_in_conn(
+        &conn,
+        &person_id,
+        &name,
+        short_code.as_deref().unwrap_or(""),
+        color.as_deref().unwrap_or(""),
+        notes.as_deref().unwrap_or(""),
+    )
+}
+
+fn remove_root_ancestor_in_conn(
+    conn: &Connection,
+    person_id: &str,
+    delete_branches: bool,
+) -> Result<(), String> {
     conn.execute(
         "DELETE FROM root_ancestors WHERE person_id = ?1",
         rusqlite::params![person_id],
     )
     .map_err(|e| e.to_string())?;
+    if delete_branches {
+        conn.execute(
+            "DELETE FROM lineage_branches WHERE root_person_id = ?1",
+            rusqlite::params![person_id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
     Ok(())
+}
+
+#[tauri::command]
+fn remove_root_ancestor(
+    state: State<AppState>,
+    person_id: String,
+    delete_branches: Option<bool>,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    remove_root_ancestor_in_conn(&conn, &person_id, delete_branches.unwrap_or(false))
+}
+
+fn get_lineage_branches_from_conn(
+    conn: &Connection,
+    root_person_id: Option<&str>,
+) -> Result<Vec<LineageBranchDto>, String> {
+    let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<LineageBranchDto> {
+        Ok(LineageBranchDto {
+            id: row.get(0)?,
+            root_person_id: row.get(1)?,
+            anchor_person_id: row.get(2)?,
+            name: row.get(3)?,
+            short_code: row.get(4)?,
+            color: row.get(5)?,
+            notes: row.get(6)?,
+            created_at: row.get(7)?,
+            updated_at: row.get(8)?,
+        })
+    };
+
+    if let Some(rid) = root_person_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, root_person_id, anchor_person_id, name, short_code, color, notes, created_at, updated_at
+                 FROM lineage_branches
+                 WHERE root_person_id = ?1
+                 ORDER BY created_at ASC, id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([rid], map_row)
+            .map_err(|e| e.to_string())?;
+        return rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string());
+    }
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, root_person_id, anchor_person_id, name, short_code, color, notes, created_at, updated_at
+             FROM lineage_branches
+             ORDER BY root_person_id ASC, created_at ASC, id ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], map_row)
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+fn upsert_lineage_branch_in_conn(
+    conn: &Connection,
+    input: &UpsertLineageBranchInput,
+) -> Result<LineageBranchDto, String> {
+    let root_id = input.root_person_id.trim();
+    let anchor_id = input.anchor_person_id.trim();
+    if root_id.is_empty() || anchor_id.is_empty() {
+        return Err("root_person_id and anchor_person_id must not be empty.".into());
+    }
+    if root_id == anchor_id {
+        return Err("A Stammahn cannot be registered as their own branch anchor.".into());
+    }
+
+    let root_exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM individuals WHERE id = ?1)",
+            [root_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let anchor_exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM individuals WHERE id = ?1)",
+            [anchor_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !root_exists || !anchor_exists {
+        return Err("Referenced root_person_id or anchor_person_id does not exist.".into());
+    }
+
+    let now = chrono::Utc::now().to_rfc3339();
+    let candidate_id = input
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+
+    conn.execute(
+        "INSERT INTO lineage_branches
+            (id, root_person_id, anchor_person_id, name, short_code, color, notes, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+         ON CONFLICT(root_person_id, anchor_person_id) DO UPDATE SET
+            name = excluded.name,
+            short_code = excluded.short_code,
+            color = excluded.color,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at",
+        rusqlite::params![
+            candidate_id,
+            root_id,
+            anchor_id,
+            input.name.trim(),
+            input.short_code.trim(),
+            input.color.trim(),
+            input.notes.trim(),
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    conn.query_row(
+        "SELECT id, root_person_id, anchor_person_id, name, short_code, color, notes, created_at, updated_at
+         FROM lineage_branches
+         WHERE root_person_id = ?1 AND anchor_person_id = ?2
+         LIMIT 1",
+        rusqlite::params![root_id, anchor_id],
+        |row| {
+            Ok(LineageBranchDto {
+                id: row.get(0)?,
+                root_person_id: row.get(1)?,
+                anchor_person_id: row.get(2)?,
+                name: row.get(3)?,
+                short_code: row.get(4)?,
+                color: row.get(5)?,
+                notes: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn delete_lineage_branch_in_conn(conn: &Connection, id: &str) -> Result<(), String> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    conn.execute("DELETE FROM lineage_branches WHERE id = ?1", [trimmed])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn bulk_create_lineage_branches_in_conn(
+    conn: &Connection,
+    input: &BulkCreateLineageBranchesInput,
+) -> Result<Vec<LineageBranchDto>, String> {
+    let root_id = input.root_person_id.trim();
+    if root_id.is_empty() {
+        return Err("root_person_id must not be empty.".into());
+    }
+    let root_exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM individuals WHERE id = ?1)",
+            [root_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !root_exists {
+        return Err("Referenced root_person_id does not exist.".into());
+    }
+
+    let now = chrono::Utc::now().to_rfc3339();
+    for raw_anchor in &input.anchor_person_ids {
+        let anchor_id = raw_anchor.trim();
+        if anchor_id.is_empty() || anchor_id == root_id {
+            continue;
+        }
+        let anchor_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM individuals WHERE id = ?1)",
+                [anchor_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if !anchor_exists {
+            continue;
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT OR IGNORE INTO lineage_branches
+                (id, root_person_id, anchor_person_id, name, short_code, color, notes, created_at, updated_at)
+             VALUES (?1, ?2, ?3, '', '', '', '', ?4, ?4)",
+            rusqlite::params![id, root_id, anchor_id, now],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    get_lineage_branches_from_conn(conn, Some(root_id))
+}
+
+fn cleanup_orphaned_lineage_branches_in_conn(
+    conn: &Connection,
+    root_person_id: Option<&str>,
+    branch_ids: Option<&[String]>,
+) -> Result<usize, String> {
+    if let Some(ids) = branch_ids {
+        let mut deleted = 0usize;
+        for bid in ids {
+            let trimmed = bid.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let n = if let Some(rid) = root_person_id.map(str::trim).filter(|s| !s.is_empty()) {
+                conn.execute(
+                    "DELETE FROM lineage_branches WHERE id = ?1 AND root_person_id = ?2",
+                    rusqlite::params![trimmed, rid],
+                )
+                .map_err(|e| e.to_string())?
+            } else {
+                conn.execute("DELETE FROM lineage_branches WHERE id = ?1", [trimmed])
+                    .map_err(|e| e.to_string())?
+            };
+            deleted += n;
+        }
+        return Ok(deleted);
+    }
+
+    let deleted = if let Some(rid) = root_person_id.map(str::trim).filter(|s| !s.is_empty()) {
+        conn.execute(
+            "DELETE FROM lineage_branches
+             WHERE root_person_id = ?1
+               AND root_person_id NOT IN (SELECT person_id FROM root_ancestors)",
+            [rid],
+        )
+        .map_err(|e| e.to_string())?
+    } else {
+        conn.execute(
+            "DELETE FROM lineage_branches
+             WHERE root_person_id NOT IN (SELECT person_id FROM root_ancestors)",
+            [],
+        )
+        .map_err(|e| e.to_string())?
+    };
+    Ok(deleted)
+}
+
+#[tauri::command]
+fn get_lineage_branches(
+    state: State<AppState>,
+    root_person_id: Option<String>,
+) -> Result<Vec<LineageBranchDto>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    get_lineage_branches_from_conn(&conn, root_person_id.as_deref())
+}
+
+#[tauri::command]
+fn upsert_lineage_branch(
+    state: State<AppState>,
+    input: UpsertLineageBranchInput,
+) -> Result<LineageBranchDto, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    upsert_lineage_branch_in_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn delete_lineage_branch(state: State<AppState>, id: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    delete_lineage_branch_in_conn(&conn, &id)
+}
+
+#[tauri::command]
+fn bulk_create_lineage_branches(
+    state: State<AppState>,
+    input: BulkCreateLineageBranchesInput,
+) -> Result<Vec<LineageBranchDto>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    bulk_create_lineage_branches_in_conn(&conn, &input)
+}
+
+#[tauri::command]
+fn cleanup_orphaned_lineage_branches(
+    state: State<AppState>,
+    root_person_id: Option<String>,
+    branch_ids: Option<Vec<String>>,
+) -> Result<usize, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    cleanup_orphaned_lineage_branches_in_conn(
+        &conn,
+        root_person_id.as_deref(),
+        branch_ids.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -2756,6 +3264,61 @@ fn add_person_internal(
     Ok(new_id)
 }
 
+fn rewrite_json_id_array(json_str: &str, from_id: &str, to_id: Option<&str>) -> String {
+    let Ok(ids) = serde_json::from_str::<Vec<String>>(json_str) else {
+        return json_str.to_string();
+    };
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let next = if id == from_id {
+            match to_id {
+                Some(t) => t.to_string(),
+                None => continue,
+            }
+        } else {
+            id
+        };
+        if !next.is_empty() && !out.contains(&next) {
+            out.push(next);
+        }
+    }
+    serde_json::to_string(&out).unwrap_or_else(|_| json_str.to_string())
+}
+
+fn rewrite_latex_book_config_branch_arrays(
+    conn: &Connection,
+    from_id: &str,
+    to_id: Option<&str>,
+) -> Result<(), String> {
+    let rows: Vec<(String, String, String)> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT root_person_id, selected_branch_ids_json, excluded_branch_ids_json
+                 FROM latex_book_configs",
+            )
+            .map_err(|e| e.to_string())?;
+        let mapped = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| e.to_string())?;
+        mapped.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+    };
+
+    for (root_id, sel_json, excl_json) in rows {
+        let new_sel = rewrite_json_id_array(&sel_json, from_id, to_id);
+        let new_excl = rewrite_json_id_array(&excl_json, from_id, to_id);
+        if new_sel != sel_json || new_excl != excl_json {
+            conn.execute(
+                "UPDATE latex_book_configs
+                 SET selected_branch_ids_json = ?1, excluded_branch_ids_json = ?2
+                 WHERE root_person_id = ?3",
+                rusqlite::params![new_sel, new_excl, root_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 fn rename_person_references(
     conn: &Connection,
     from_id: &str,
@@ -2785,6 +3348,9 @@ fn rename_person_references(
         "UPDATE proband_henry_codes SET person_id = ?1 WHERE person_id = ?2",
         "UPDATE proband_henry_codes SET proband_id = ?1 WHERE proband_id = ?2",
         "UPDATE design_layouts SET proband_id = ?1 WHERE proband_id = ?2",
+        "UPDATE OR IGNORE lineage_branches SET root_person_id = ?1 WHERE root_person_id = ?2",
+        "UPDATE OR IGNORE lineage_branches SET anchor_person_id = ?1 WHERE anchor_person_id = ?2",
+        "UPDATE OR IGNORE latex_book_configs SET root_person_id = ?1 WHERE root_person_id = ?2",
     ];
 
     for sql in queries {
@@ -2792,6 +3358,7 @@ fn rename_person_references(
             .map_err(|e| e.to_string())?;
     }
 
+    rewrite_latex_book_config_branch_arrays(conn, from_id, Some(to_id))?;
     design_repo::rename_person_design_references(conn, from_id, to_id)?;
 
     Ok(())
@@ -3223,11 +3790,22 @@ pub fn delete_persons_batch_internal(
         tx.execute("DELETE FROM parent_child WHERE child_id = ?1", [pid])
             .map_err(|e| e.to_string())?;
 
-        // 4. Proband Henry codes & root ancestors
+        // 4. Proband Henry codes, root ancestors, lineage branches & book configs
         tx.execute("DELETE FROM proband_henry_codes WHERE person_id = ?1 OR proband_id = ?1", [pid])
             .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM root_ancestors WHERE person_id = ?1", [pid])
             .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM lineage_branches WHERE root_person_id = ?1 OR anchor_person_id = ?1",
+            [pid],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM latex_book_configs WHERE root_person_id = ?1",
+            [pid],
+        )
+        .map_err(|e| e.to_string())?;
+        rewrite_latex_book_config_branch_arrays(&tx, pid, None)?;
 
         // 5. Families where person is husband or wife
         tx.execute("UPDATE families SET husband_id = NULL WHERE husband_id = ?1", [pid])
@@ -3568,6 +4146,44 @@ pub fn merge_persons_internal(
 
     // 6.5 Design Studio v2 Referenzen übertragen
     design_repo::reconcile_design_on_person_merge(&tx, target_id, source_id)?;
+
+    // 6.6 Lineage branches & book configs reconciliation on merge
+    tx.execute(
+        "UPDATE OR IGNORE lineage_branches SET anchor_person_id = ?1 WHERE anchor_person_id = ?2",
+        rusqlite::params![target_id, source_id],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM lineage_branches WHERE anchor_person_id = ?1",
+        [source_id],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE OR IGNORE lineage_branches SET root_person_id = ?1 WHERE root_person_id = ?2",
+        rusqlite::params![target_id, source_id],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM lineage_branches WHERE root_person_id = ?1",
+        [source_id],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM lineage_branches WHERE root_person_id = anchor_person_id",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE OR IGNORE latex_book_configs SET root_person_id = ?1 WHERE root_person_id = ?2",
+        rusqlite::params![target_id, source_id],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM latex_book_configs WHERE root_person_id = ?1",
+        [source_id],
+    )
+    .map_err(|e| e.to_string())?;
+    rewrite_latex_book_config_branch_arrays(&tx, source_id, Some(target_id))?;
 
     // 7. Cleanup source from root_ancestors & proband_henry_codes
     tx.execute("DELETE FROM proband_henry_codes WHERE person_id = ?1 OR proband_id = ?1", [source_id])
@@ -4090,7 +4706,8 @@ fn get_latex_book_config_from_conn(
 ) -> Result<Option<LatexBookConfigDto>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT root_person_id, selected_branch_ids_json, lineage_policy, template_id, \
+            "SELECT root_person_id, selected_branch_ids_json, excluded_branch_ids_json, \
+             branches_migrated, lineage_policy, template_id, \
              template_config_json, max_generations, include_ancestors_block, export_locale, \
              book_title, book_subtitle, updated_at \
              FROM latex_book_configs WHERE root_person_id = ?1 LIMIT 1",
@@ -4098,19 +4715,22 @@ fn get_latex_book_config_from_conn(
         .map_err(|e| e.to_string())?;
     let mut rows = stmt
         .query_map([root_person_id], |r| {
-            let inc_anc: i64 = r.get(6)?;
+            let migrated: i64 = r.get(3)?;
+            let inc_anc: i64 = r.get(8)?;
             Ok(LatexBookConfigDto {
                 root_person_id: r.get(0)?,
                 selected_branch_ids_json: r.get(1)?,
-                lineage_policy: r.get(2)?,
-                template_id: r.get(3)?,
-                template_config_json: r.get(4)?,
-                max_generations: r.get(5)?,
+                excluded_branch_ids_json: r.get(2)?,
+                branches_migrated: migrated != 0,
+                lineage_policy: r.get(4)?,
+                template_id: r.get(5)?,
+                template_config_json: r.get(6)?,
+                max_generations: r.get(7)?,
                 include_ancestors_block: inc_anc != 0,
-                export_locale: r.get(7)?,
-                book_title: r.get(8)?,
-                book_subtitle: r.get(9)?,
-                updated_at: r.get(10)?,
+                export_locale: r.get(9)?,
+                book_title: r.get(10)?,
+                book_subtitle: r.get(11)?,
+                updated_at: r.get(12)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -4130,14 +4750,17 @@ fn save_latex_book_config_to_conn(
         return Err("root_person_id darf nicht leer sein.".into());
     }
     let inc_anc: i64 = if config.include_ancestors_block { 1 } else { 0 };
+    let migrated_flag: i64 = if config.branches_migrated { 1 } else { 0 };
     conn.execute(
         "INSERT INTO latex_book_configs (
-            root_person_id, selected_branch_ids_json, lineage_policy, template_id,
-            template_config_json, max_generations, include_ancestors_block, export_locale,
-            book_title, book_subtitle, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            root_person_id, selected_branch_ids_json, excluded_branch_ids_json, branches_migrated,
+            lineage_policy, template_id, template_config_json, max_generations,
+            include_ancestors_block, export_locale, book_title, book_subtitle, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
         ON CONFLICT(root_person_id) DO UPDATE SET
             selected_branch_ids_json = excluded.selected_branch_ids_json,
+            excluded_branch_ids_json = excluded.excluded_branch_ids_json,
+            branches_migrated = excluded.branches_migrated,
             lineage_policy = excluded.lineage_policy,
             template_id = excluded.template_id,
             template_config_json = excluded.template_config_json,
@@ -4150,6 +4773,8 @@ fn save_latex_book_config_to_conn(
         rusqlite::params![
             root_id,
             config.selected_branch_ids_json,
+            config.excluded_branch_ids_json,
+            migrated_flag,
             config.lineage_policy,
             config.template_id,
             config.template_config_json,
@@ -4996,6 +5621,7 @@ pub fn run() {
             add_person,
             get_root_ancestors,
             add_root_ancestor,
+            update_root_ancestor_metadata,
             remove_root_ancestor,
             calculate_henry_codes_from_roots,
             list_design_documents,
@@ -5023,6 +5649,11 @@ pub fn run() {
             delete_latex_template,
             get_latex_book_config,
             save_latex_book_config,
+            get_lineage_branches,
+            upsert_lineage_branch,
+            delete_lineage_branch,
+            bulk_create_lineage_branches,
+            cleanup_orphaned_lineage_branches,
             save_design_file,
             inspect_latex_book_directory,
             sync_latex_export_directory,
@@ -6995,6 +7626,8 @@ mod tests {
         let cfg = LatexBookConfigDto {
             root_person_id: "I1".into(),
             selected_branch_ids_json: "[\"I12\",\"I121\"]".into(),
+            excluded_branch_ids_json: "[\"I121\"]".into(),
+            branches_migrated: true,
             lineage_policy: "patrilinear".into(),
             template_id: "builtin_book_classic".into(),
             template_config_json: Some("{\"indentStepEm\":1.4,\"showGenerationBadge\":false}".into()),
@@ -7009,6 +7642,8 @@ mod tests {
 
         let loaded = get_latex_book_config_from_conn(&conn, "I1").unwrap().unwrap();
         assert_eq!(loaded.selected_branch_ids_json, "[\"I12\",\"I121\"]");
+        assert_eq!(loaded.excluded_branch_ids_json, "[\"I121\"]");
+        assert!(loaded.branches_migrated);
         assert_eq!(
             loaded.template_config_json.as_deref(),
             Some("{\"indentStepEm\":1.4,\"showGenerationBadge\":false}")
@@ -7055,6 +7690,316 @@ mod tests {
         save_latex_book_config_to_conn(&conn, &updated).unwrap();
         let reloaded = get_latex_book_config_from_conn(&conn, "I1").unwrap().unwrap();
         assert_eq!(reloaded.template_config_json.as_deref(), Some("{\"entrySpacingEm\":0.8}"));
+
+        drop(conn);
+        let _ = fs::remove_file(&tmp_db);
+        let _ = fs::remove_file(format!("{}-wal", tmp_db.to_string_lossy()));
+        let _ = fs::remove_file(format!("{}-shm", tmp_db.to_string_lossy()));
+    }
+
+    #[test]
+    fn test_lineage_branches_crud_and_unique_constraint() {
+        let conn = db::init_in_memory_database().unwrap();
+        conn.execute_batch(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
+                ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
+                ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
+                ('I121', '@I121@', 'Heinrich', 'Froning', 'M', '{}');",
+        )
+        .unwrap();
+
+        let created = upsert_lineage_branch_in_conn(
+            &conn,
+            &UpsertLineageBranchInput {
+                id: None,
+                root_person_id: "I1".into(),
+                anchor_person_id: "I12".into(),
+                name: "Dülmener Linie".into(),
+                short_code: "DÜL".into(),
+                color: "#2563eb".into(),
+                notes: "Erster Stamm".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.name, "Dülmener Linie");
+
+        // Second upsert for same (root, anchor) updates existing row rather than inserting duplicate
+        let updated = upsert_lineage_branch_in_conn(
+            &conn,
+            &UpsertLineageBranchInput {
+                id: Some("ignored-id-on-conflict".into()),
+                root_person_id: "I1".into(),
+                anchor_person_id: "I12".into(),
+                name: "Dülmener Hauptlinie".into(),
+                short_code: "DÜL2".into(),
+                color: "#0d9488".into(),
+                notes: "Aktualisiert".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.id, created.id);
+        assert_eq!(updated.name, "Dülmener Hauptlinie");
+        assert_eq!(updated.short_code, "DÜL2");
+
+        // Bulk create ignores duplicate I12, ignores self I1, adds I121
+        let list = bulk_create_lineage_branches_in_conn(
+            &conn,
+            &BulkCreateLineageBranchesInput {
+                root_person_id: "I1".into(),
+                anchor_person_ids: vec!["I1".into(), "I12".into(), "I121".into(), "MISSING".into()],
+            },
+        )
+        .unwrap();
+        assert_eq!(list.len(), 2);
+
+        // Delete I121
+        let sub = list.iter().find(|b| b.anchor_person_id == "I121").unwrap();
+        delete_lineage_branch_in_conn(&conn, &sub.id).unwrap();
+        let after_del = get_lineage_branches_from_conn(&conn, Some("I1")).unwrap();
+        assert_eq!(after_del.len(), 1);
+        assert_eq!(after_del[0].anchor_person_id, "I12");
+    }
+
+    #[test]
+    fn test_lineage_branches_migration_from_latex_book_configs() {
+        let tmp_db = std::env::temp_dir().join(format!(
+            "lg_branch_migrate_{}.db",
+            uuid::Uuid::new_v4().simple()
+        ));
+        {
+            let conn = rusqlite::Connection::open(&tmp_db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE individuals (id TEXT PRIMARY KEY, xref_id TEXT NOT NULL, given_name TEXT, surname TEXT, sex TEXT, henry_code TEXT, generation INTEGER DEFAULT 0, json_data TEXT NOT NULL);
+                 CREATE TABLE latex_book_configs (
+                    root_person_id TEXT PRIMARY KEY,
+                    selected_branch_ids_json TEXT NOT NULL DEFAULT '[]',
+                    lineage_policy TEXT NOT NULL DEFAULT 'patrilinear',
+                    template_id TEXT NOT NULL DEFAULT 'builtin_book_classic',
+                    max_generations INTEGER NOT NULL DEFAULT 20,
+                    include_ancestors_block INTEGER NOT NULL DEFAULT 0,
+                    export_locale TEXT NOT NULL DEFAULT 'auto',
+                    book_title TEXT NOT NULL DEFAULT '',
+                    book_subtitle TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                 );
+                 INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
+                    ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
+                    ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
+                    ('I13', '@I13@', 'Hermann', 'Froning', 'M', '{}');
+                 INSERT INTO latex_book_configs (root_person_id, selected_branch_ids_json, updated_at)
+                 VALUES ('I1', '[\"I12\",\"I13\"]', '2026-10-01T10:00:00Z');",
+            )
+            .unwrap();
+        }
+
+        // First init_database runs migration: moves I12 & I13 into lineage_branches and marks branches_migrated = 1
+        let conn1 = db::init_database(&tmp_db).unwrap();
+        let migrated = get_lineage_branches_from_conn(&conn1, Some("I1")).unwrap();
+        assert_eq!(migrated.len(), 2);
+        let cfg = get_latex_book_config_from_conn(&conn1, "I1").unwrap().unwrap();
+        assert!(cfg.branches_migrated);
+
+        // User deletes branch I13
+        let b13 = migrated.iter().find(|b| b.anchor_person_id == "I13").unwrap();
+        delete_lineage_branch_in_conn(&conn1, &b13.id).unwrap();
+        drop(conn1);
+
+        // Re-opening DB must NOT resurrect deleted branch I13 because branches_migrated = 1
+        let conn2 = db::init_database(&tmp_db).unwrap();
+        let after_reopen = get_lineage_branches_from_conn(&conn2, Some("I1")).unwrap();
+        assert_eq!(after_reopen.len(), 1);
+        assert_eq!(after_reopen[0].anchor_person_id, "I12");
+
+        drop(conn2);
+        let _ = fs::remove_file(&tmp_db);
+        let _ = fs::remove_file(format!("{}-wal", tmp_db.to_string_lossy()));
+        let _ = fs::remove_file(format!("{}-shm", tmp_db.to_string_lossy()));
+    }
+
+    #[test]
+    fn test_lineage_branches_cascades_on_rename_merge_delete() {
+        let mut conn = db::init_in_memory_database().unwrap();
+        conn.execute_batch(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
+                ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
+                ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
+                ('I12_DUP', '@I12_DUP@', 'Bernard', 'Froning', 'M', '{}'),
+                ('I13', '@I13@', 'Hermann', 'Froning', 'M', '{}');",
+        )
+        .unwrap();
+
+        upsert_lineage_branch_in_conn(
+            &conn,
+            &UpsertLineageBranchInput {
+                id: None,
+                root_person_id: "I1".into(),
+                anchor_person_id: "I12".into(),
+                name: "Zielstamm".into(),
+                short_code: "Z".into(),
+                color: "".into(),
+                notes: "".into(),
+            },
+        )
+        .unwrap();
+        upsert_lineage_branch_in_conn(
+            &conn,
+            &UpsertLineageBranchInput {
+                id: None,
+                root_person_id: "I1".into(),
+                anchor_person_id: "I12_DUP".into(),
+                name: "Duplikatstamm".into(),
+                short_code: "".into(),
+                color: "".into(),
+                notes: "".into(),
+            },
+        )
+        .unwrap();
+        upsert_lineage_branch_in_conn(
+            &conn,
+            &UpsertLineageBranchInput {
+                id: None,
+                root_person_id: "I1".into(),
+                anchor_person_id: "I13".into(),
+                name: "Dritter Stamm".into(),
+                short_code: "".into(),
+                color: "".into(),
+                notes: "".into(),
+            },
+        )
+        .unwrap();
+
+        // Merge I12_DUP -> I12 must preserve Zielstamm and remove conflicting duplicate cleanly
+        let merge_fields = PersonMergeFieldsDto {
+            given_name: None,
+            surname: None,
+            sex: None,
+            birth_date: None,
+            birth_place: None,
+            death_date: None,
+            death_place: None,
+            parent_family_source: "target".into(),
+            spouse_resolutions: vec![],
+            selected_event_ids: vec![],
+            audit_note: None,
+        };
+        merge_persons_internal(&mut conn, "I12", "I12_DUP", &merge_fields).unwrap();
+        let after_merge = get_lineage_branches_from_conn(&conn, Some("I1")).unwrap();
+        assert_eq!(after_merge.len(), 2);
+        assert!(after_merge.iter().any(|b| b.anchor_person_id == "I12" && b.name == "Zielstamm"));
+
+        // Rename I13 -> I13_NEW cascades to lineage_branches
+        {
+            let tx = db::begin_write_tx(&mut conn).unwrap();
+            rename_person_references(&tx, "I13", "I13_NEW", true).unwrap();
+            tx.commit().unwrap();
+        }
+        let after_rename = get_lineage_branches_from_conn(&conn, Some("I1")).unwrap();
+        assert!(after_rename.iter().any(|b| b.anchor_person_id == "I13_NEW" && b.name == "Dritter Stamm"));
+
+        // Batch delete I13_NEW removes its branch row cleanly
+        delete_persons_batch_internal(&mut conn, &["I13_NEW".into()]).unwrap();
+        let after_delete = get_lineage_branches_from_conn(&conn, Some("I1")).unwrap();
+        assert_eq!(after_delete.len(), 1);
+        assert_eq!(after_delete[0].anchor_person_id, "I12");
+    }
+
+    #[test]
+    fn test_remove_root_ancestor_preserves_or_deletes_branches_and_cleanup() {
+        let conn = db::init_in_memory_database().unwrap();
+        conn.execute_batch(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
+                ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
+                ('I2', '@I2@', 'Anton', 'Meyer', 'M', '{}'),
+                ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
+                ('I22', '@I22@', 'Josef', 'Meyer', 'M', '{}');
+             INSERT INTO root_ancestors (person_id, starting_code) VALUES ('I1', '1'), ('I2', '1');",
+        )
+        .unwrap();
+
+        upsert_lineage_branch_in_conn(
+            &conn,
+            &UpsertLineageBranchInput {
+                id: None,
+                root_person_id: "I1".into(),
+                anchor_person_id: "I12".into(),
+                name: "Froning Dülmen".into(),
+                short_code: "".into(),
+                color: "".into(),
+                notes: "".into(),
+            },
+        )
+        .unwrap();
+        upsert_lineage_branch_in_conn(
+            &conn,
+            &UpsertLineageBranchInput {
+                id: None,
+                root_person_id: "I2".into(),
+                anchor_person_id: "I22".into(),
+                name: "Meyer Ahaus".into(),
+                short_code: "".into(),
+                color: "".into(),
+                notes: "".into(),
+            },
+        )
+        .unwrap();
+
+        // Removing I1 with delete_branches=false preserves branch as orphaned
+        remove_root_ancestor_in_conn(&conn, "I1", false).unwrap();
+        assert_eq!(get_lineage_branches_from_conn(&conn, Some("I1")).unwrap().len(), 1);
+
+        // Removing I2 with delete_branches=true deletes I2's branches immediately
+        remove_root_ancestor_in_conn(&conn, "I2", true).unwrap();
+        assert_eq!(get_lineage_branches_from_conn(&conn, Some("I2")).unwrap().len(), 0);
+
+        // Orphaned cleanup removes remaining orphaned branches under I1
+        let cleaned = cleanup_orphaned_lineage_branches_in_conn(&conn, None, None).unwrap();
+        assert_eq!(cleaned, 1);
+        assert_eq!(get_lineage_branches_from_conn(&conn, None).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_root_ancestor_metadata_and_migration() {
+        let tmp_db = std::env::temp_dir().join(format!(
+            "lg_root_meta_{}.db",
+            uuid::Uuid::new_v4().simple()
+        ));
+        {
+            let conn = rusqlite::Connection::open(&tmp_db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE individuals (id TEXT PRIMARY KEY, xref_id TEXT NOT NULL, given_name TEXT, surname TEXT, sex TEXT, henry_code TEXT, generation INTEGER DEFAULT 0, json_data TEXT NOT NULL);
+                 CREATE TABLE root_ancestors (
+                    person_id TEXT PRIMARY KEY,
+                    starting_code TEXT NOT NULL
+                 );
+                 INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
+                    ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}');
+                 INSERT INTO root_ancestors (person_id, starting_code) VALUES ('I1', '1');",
+            )
+            .unwrap();
+        }
+
+        let conn = db::init_database(&tmp_db).unwrap();
+        let initial = get_root_ancestors_from_conn(&conn).unwrap();
+        assert_eq!(initial.len(), 1);
+        assert_eq!(initial[0].name, "");
+
+        let updated = update_root_ancestor_metadata_in_conn(
+            &conn,
+            "I1",
+            "Hofstamm Dülmen",
+            "HAUPT",
+            "#1d4ed8",
+            "Ältester bekannter Hofstamm",
+        )
+        .unwrap();
+        assert_eq!(updated.name, "Hofstamm Dülmen");
+        assert_eq!(updated.short_code, "HAUPT");
+        assert_eq!(updated.color, "#1d4ed8");
+        assert_eq!(updated.notes, "Ältester bekannter Hofstamm");
+
+        let reloaded = get_root_ancestors_from_conn(&conn).unwrap();
+        assert_eq!(reloaded[0].name, "Hofstamm Dülmen");
+        assert_eq!(reloaded[0].short_code, "HAUPT");
 
         drop(conn);
         let _ = fs::remove_file(&tmp_db);

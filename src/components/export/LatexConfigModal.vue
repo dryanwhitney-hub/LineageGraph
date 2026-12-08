@@ -456,6 +456,20 @@ function insertTokenIntoSpouseMask(token: string) {
                   <input type="checkbox" v-model="template.enableBranchOverviewTable" />
                   <span>{{ t('export_latex_opt_branch_table') }}</span>
                 </label>
+                <div class="param-col mt-xs">
+                  <label class="mini-lbl">{{ t('export_latex_branch_heading_style_lbl') }}</label>
+                  <select v-model="template.branchHeadingStyle" class="export-dropdown compact">
+                    <option value="name_with_progenitor">{{ t('export_latex_branch_heading_with_progenitor') }}</option>
+                    <option value="name_only">{{ t('export_latex_branch_heading_only') }}</option>
+                  </select>
+                </div>
+                <div class="param-col mt-xs">
+                  <label class="mini-lbl">{{ t('export_latex_intro_break_style_lbl') }}</label>
+                  <select v-model="template.introBreakStyle" class="export-dropdown compact">
+                    <option value="page_break">{{ t('export_latex_intro_break_page') }}</option>
+                    <option value="flow">{{ t('export_latex_intro_break_flow') }}</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>

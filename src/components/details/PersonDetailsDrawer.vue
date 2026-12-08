@@ -11,7 +11,14 @@ import {
   type PersonDetails,
   type ColumnConfig,
   type EditableSpouseData,
+  type RootAncestorConfig,
 } from '../../composables/usePersons';
+import { useLineageBranches } from '../../composables/useLineageBranches';
+import {
+  formatBranchRefLabel,
+  LINEAGE_BRANCH_COLOR_PALETTE,
+  type LineageBranch,
+} from '../../domain/lineage/branchHierarchy';
 
 const props = defineProps<{
   currentView: 'table' | 'tree' | 'design' | 'export' | 'research' | 'stats';
@@ -42,6 +49,8 @@ const props = defineProps<{
   getPersonAttr: (person: Person, key: string) => any;
   setPersonAttr: (person: Person, key: string, value: string) => void;
   getRelCode: (personId: string | null) => string | null;
+  activeProbandId?: string | null;
+  rootAncestors?: RootAncestorConfig[];
   activeResearchGaps?: ResearchTaskDto[];
   selectedResearchTaskId?: string | null;
 }>();
@@ -64,10 +73,197 @@ const emit = defineEmits<{
   'start-shortest-path': [targetPersonId: string];
   'delete-person': [personId: string];
   'merge-person': [personId: string];
+  'select-proband': [personId: string];
+  'update-root-metadata': [payload: { personId: string; name: string; shortCode?: string; color?: string; notes?: string }];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const activeIdField = ref<string | null>(null);
+
+// --- Zentrale Stämme & Substämme ---
+const {
+  allLineageBranches,
+  upsertLineageBranch,
+  deleteLineageBranch,
+  useResolvedBranchIndex,
+} = useLineageBranches();
+
+const activeRootConfig = computed(() => {
+  if (!props.activeProbandId || !props.rootAncestors) return null;
+  return props.rootAncestors.find(r => r.person_id === props.activeProbandId) || null;
+});
+
+const activeBranchIndex = useResolvedBranchIndex(() => ({
+  rootPersonId: props.activeProbandId || null,
+  lineagePolicy: 'patrilinear',
+  persons: props.allPersons || [],
+  startCode: activeRootConfig.value?.starting_code || '1',
+  locale: locale.value,
+}));
+
+const isPersonInActiveRoot = computed(() => {
+  if (!props.selectedPerson || !props.activeProbandId || !activeBranchIndex.value) return false;
+  if (props.selectedPerson.id === props.activeProbandId) return false;
+  return activeBranchIndex.value.resolvedMeta.has(props.selectedPerson.id);
+});
+
+const definedBranchOnPerson = computed(() => {
+  if (!props.selectedPerson || !isPersonInActiveRoot.value || !activeBranchIndex.value) return null;
+  return activeBranchIndex.value.branchByAnchorId.get(props.selectedPerson.id) || null;
+});
+
+const inheritedBranchOnPerson = computed(() => {
+  if (!props.selectedPerson || !isPersonInActiveRoot.value || definedBranchOnPerson.value || !activeBranchIndex.value) {
+    return null;
+  }
+  return activeBranchIndex.value.personToBranchMap.get(props.selectedPerson.id) || null;
+});
+
+const canDefineBranchOnPerson = computed(() => {
+  if (!props.selectedPerson || !isPersonInActiveRoot.value || definedBranchOnPerson.value || !activeBranchIndex.value) {
+    return false;
+  }
+  return activeBranchIndex.value.candidateAnchorIds.has(props.selectedPerson.id);
+});
+
+// Freie Ansicht (activeProbandId === null): Nur-Lese-Anzeige ohne Fallback auf rootAncestors[0]
+const freeViewBranchesForPerson = computed<Array<{ branch: LineageBranch; rootLabel: string; code: string }>>(() => {
+  if (props.activeProbandId || !props.selectedPerson) return [];
+  const pid = props.selectedPerson.id;
+  const rootsMap = new Map((props.rootAncestors || []).map(r => [r.person_id, r]));
+  return allLineageBranches.value
+    .filter(b => b.anchor_person_id === pid)
+    .map(branch => {
+      const root = rootsMap.get(branch.root_person_id);
+      const rootLabel = root
+        ? `[${root.starting_code}] ${root.surname || 'N.N.'}, ${root.given_name || 'N.N.'}`
+        : branch.root_person_id;
+      const code = props.selectedPerson?.proband_data?.[branch.root_person_id]?.henry_code || '';
+      return { branch, rootLabel, code };
+    });
+});
+
+const freeViewCandidateRoots = computed(() => {
+  if (props.activeProbandId || !props.selectedPerson || !props.rootAncestors) return [];
+  const pdata = props.selectedPerson.proband_data || {};
+  return props.rootAncestors.filter(
+    r => r.person_id !== props.selectedPerson?.id && Boolean(pdata[r.person_id])
+  );
+});
+
+const isBranchFormOpen = ref(false);
+const branchFormName = ref('');
+const branchFormShortCode = ref('');
+const branchFormColor = ref('');
+const branchFormNotes = ref('');
+const isBranchSaving = ref(false);
+const branchSaveError = ref('');
+const confirmDeleteBranch = ref(false);
+
+const isSelectedRootSelf = computed(() => {
+  if (!props.selectedPerson || !props.activeProbandId || !activeRootConfig.value) return false;
+  return props.selectedPerson.id === props.activeProbandId;
+});
+
+const isRootFormOpen = ref(false);
+const rootFormName = ref('');
+const rootFormShortCode = ref('');
+const rootFormColor = ref('');
+const rootFormNotes = ref('');
+
+watch(
+  [() => props.selectedPerson?.id, () => props.activeProbandId],
+  () => {
+    isBranchFormOpen.value = false;
+    isRootFormOpen.value = false;
+    confirmDeleteBranch.value = false;
+    branchSaveError.value = '';
+  }
+);
+
+function openRootMetadataForm() {
+  if (!activeRootConfig.value) return;
+  rootFormName.value = activeRootConfig.value.name || '';
+  rootFormShortCode.value = activeRootConfig.value.short_code || '';
+  rootFormColor.value = activeRootConfig.value.color || '';
+  rootFormNotes.value = activeRootConfig.value.notes || '';
+  isRootFormOpen.value = true;
+}
+
+function cancelRootMetadataForm() {
+  isRootFormOpen.value = false;
+}
+
+function saveRootMetadataForm() {
+  if (!activeRootConfig.value) return;
+  emit('update-root-metadata', {
+    personId: activeRootConfig.value.person_id,
+    name: rootFormName.value.trim(),
+    shortCode: rootFormShortCode.value.trim(),
+    color: rootFormColor.value.trim(),
+    notes: rootFormNotes.value.trim(),
+  });
+  isRootFormOpen.value = false;
+}
+
+function openBranchForm() {
+  branchSaveError.value = '';
+  confirmDeleteBranch.value = false;
+  if (definedBranchOnPerson.value) {
+    branchFormName.value = definedBranchOnPerson.value.name || '';
+    branchFormShortCode.value = definedBranchOnPerson.value.short_code || '';
+    branchFormColor.value = definedBranchOnPerson.value.color || '';
+    branchFormNotes.value = definedBranchOnPerson.value.notes || '';
+  } else {
+    branchFormName.value = '';
+    branchFormShortCode.value = '';
+    branchFormColor.value = '';
+    branchFormNotes.value = '';
+  }
+  isBranchFormOpen.value = true;
+}
+
+function cancelBranchForm() {
+  isBranchFormOpen.value = false;
+  branchSaveError.value = '';
+}
+
+async function saveBranchForm() {
+  if (!props.selectedPerson || !props.activeProbandId) return;
+  try {
+    isBranchSaving.value = true;
+    branchSaveError.value = '';
+    await upsertLineageBranch({
+      id: definedBranchOnPerson.value?.id || null,
+      root_person_id: props.activeProbandId,
+      anchor_person_id: props.selectedPerson.id,
+      name: branchFormName.value.trim(),
+      short_code: branchFormShortCode.value.trim(),
+      color: branchFormColor.value.trim(),
+      notes: branchFormNotes.value.trim(),
+    });
+    isBranchFormOpen.value = false;
+  } catch (e) {
+    branchSaveError.value = String(e);
+  } finally {
+    isBranchSaving.value = false;
+  }
+}
+
+async function executeDeleteBranch() {
+  if (!definedBranchOnPerson.value) return;
+  try {
+    isBranchSaving.value = true;
+    branchSaveError.value = '';
+    await deleteLineageBranch(definedBranchOnPerson.value.id);
+    confirmDeleteBranch.value = false;
+    isBranchFormOpen.value = false;
+  } catch (e) {
+    branchSaveError.value = String(e);
+  } finally {
+    isBranchSaving.value = false;
+  }
+}
 
 // Forschungsassistent Lücken-Tracking & Highlights
 const localSelectedTaskId = ref<string | null>(props.selectedResearchTaskId || null);
@@ -468,6 +664,277 @@ function handleRemoveChild(childId: string) {
       <div class="details-scroll-area">
         <div v-if="saveErrorAlert || parentEditError || marriageEditError || relationActionError" class="parent-error-alert">
           ⚠️ {{ saveErrorAlert || parentEditError || marriageEditError || relationActionError }}
+        </div>
+
+        <!-- Kontextblock: Hauptstamm (E1) wenn der aktive Stammahn selbst selektiert ist -->
+        <div
+          v-if="isSelectedRootSelf && activeRootConfig"
+          class="branch-context-card"
+          :style="activeRootConfig.color ? { borderLeftColor: activeRootConfig.color } : { borderLeftColor: '#1d4ed8' }"
+        >
+          <div class="branch-context-header">
+            <span class="branch-context-title">🌿 {{ t('lineage_branch_section_title') }}</span>
+            <span class="branch-level-badge">E1 · {{ t('lineage_branch_level_main') }}</span>
+          </div>
+
+          <div v-if="!isRootFormOpen" class="branch-defined-body">
+            <div class="branch-defined-name-row">
+              <span
+                v-if="activeRootConfig.color"
+                class="branch-color-dot"
+                :style="{ backgroundColor: activeRootConfig.color }"
+              ></span>
+              <strong>
+                {{
+                  activeRootConfig.name?.trim()
+                    ? formatBranchRefLabel(activeRootConfig.starting_code, activeRootConfig.name, locale, 'name_with_progenitor')
+                    : `${t('lineage_branch_level_main')} [${activeRootConfig.starting_code}]`
+                }}
+              </strong>
+              <span v-if="activeRootConfig.short_code?.trim()" class="branch-short-code-pill">
+                {{ activeRootConfig.short_code }}
+              </span>
+            </div>
+            <div v-if="activeRootConfig.notes?.trim()" class="branch-notes-snippet">
+              {{ activeRootConfig.notes }}
+            </div>
+            <div class="branch-actions-row">
+              <button type="button" class="btn-branch-action" @click="openRootMetadataForm">
+                ✏️ {{ t('lineage_branch_edit_btn') }}
+              </button>
+            </div>
+          </div>
+
+          <div v-else class="branch-inline-form">
+            <label class="branch-form-label">{{ t('lineage_branch_name_label') }}</label>
+            <input
+              v-model="rootFormName"
+              type="text"
+              class="branch-form-input"
+              :placeholder="t('lineage_branch_main_name_placeholder')"
+            />
+            <div class="branch-form-row-2col">
+              <div>
+                <label class="branch-form-label">{{ t('lineage_branch_short_code_label') }}</label>
+                <input
+                  v-model="rootFormShortCode"
+                  type="text"
+                  maxlength="16"
+                  class="branch-form-input"
+                  placeholder="z. B. HAUPT"
+                />
+              </div>
+              <div>
+                <label class="branch-form-label">{{ t('lineage_branch_color_label') }}</label>
+                <div class="branch-color-swatches">
+                  <button
+                    v-for="swatch in LINEAGE_BRANCH_COLOR_PALETTE"
+                    :key="swatch"
+                    type="button"
+                    class="branch-swatch-btn"
+                    :class="{ active: rootFormColor === swatch }"
+                    :style="{ backgroundColor: swatch }"
+                    @click="rootFormColor = rootFormColor === swatch ? '' : swatch"
+                  ></button>
+                </div>
+              </div>
+            </div>
+            <label class="branch-form-label">{{ t('lineage_branch_notes_label') }}</label>
+            <textarea
+              v-model="rootFormNotes"
+              rows="2"
+              class="branch-form-textarea"
+              :placeholder="t('lineage_branch_notes_placeholder')"
+            ></textarea>
+            <div class="branch-actions-row">
+              <button type="button" class="btn-branch-save" @click="saveRootMetadataForm">
+                💾 {{ t('save_btn') }}
+              </button>
+              <button type="button" class="btn-branch-action" @click="cancelRootMetadataForm">
+                {{ t('settings_confirm_cancel') }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kontextblock: Stamm & Substamm (aktiver Stammahn, E2+) -->
+        <div
+          v-else-if="activeProbandId && (definedBranchOnPerson || inheritedBranchOnPerson || canDefineBranchOnPerson)"
+          class="branch-context-card"
+          :style="definedBranchOnPerson?.color ? { borderLeftColor: definedBranchOnPerson.color } : {}"
+        >
+          <div class="branch-context-header">
+            <span class="branch-context-title">🌿 {{ t('lineage_branch_section_title') }}</span>
+            <span
+              v-if="definedBranchOnPerson"
+              class="branch-level-badge"
+            >
+              E{{ definedBranchOnPerson.headingLevel }} ·
+              {{ definedBranchOnPerson.depth === 0 ? t('lineage_branch_level_main') : t('lineage_branch_level_sub') }}
+            </span>
+          </div>
+
+          <div v-if="definedBranchOnPerson && !isBranchFormOpen" class="branch-defined-body">
+            <div class="branch-defined-name-row">
+              <span
+                v-if="definedBranchOnPerson.color"
+                class="branch-color-dot"
+                :style="{ backgroundColor: definedBranchOnPerson.color }"
+              ></span>
+              <strong>
+                {{ formatBranchRefLabel(definedBranchOnPerson.henryCode, definedBranchOnPerson.name, locale, 'name_with_progenitor') }}
+              </strong>
+              <span v-if="definedBranchOnPerson.short_code" class="branch-short-code-pill">
+                {{ definedBranchOnPerson.short_code }}
+              </span>
+            </div>
+            <div class="branch-meta-line">
+              {{ t('lineage_branch_descendants_count', { total: definedBranchOnPerson.totalDescendantCount, direct: definedBranchOnPerson.directEntryCount }) }}
+            </div>
+            <div v-if="definedBranchOnPerson.notes" class="branch-notes-snippet">
+              {{ definedBranchOnPerson.notes }}
+            </div>
+            <div class="branch-actions-row">
+              <button type="button" class="btn-branch-action" @click="openBranchForm">
+                ✏️ {{ t('lineage_branch_edit_btn') }}
+              </button>
+              <template v-if="!confirmDeleteBranch">
+                <button type="button" class="btn-branch-action btn-branch-danger" @click="confirmDeleteBranch = true">
+                  🗑️ {{ t('lineage_branch_delete_btn') }}
+                </button>
+              </template>
+              <template v-else>
+                <span class="branch-confirm-label">{{ t('lineage_branch_confirm_delete') }}</span>
+                <button type="button" class="btn-branch-action btn-branch-danger" :disabled="isBranchSaving" @click="executeDeleteBranch">
+                  {{ t('settings_confirm_yes') }}
+                </button>
+                <button type="button" class="btn-branch-action" @click="confirmDeleteBranch = false">
+                  {{ t('settings_confirm_cancel') }}
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <div v-else-if="!isBranchFormOpen" class="branch-inherited-or-candidate">
+            <div v-if="inheritedBranchOnPerson" class="branch-inherited-row">
+              <span class="branch-inherited-label">{{ t('lineage_branch_belongs_to') }}:</span>
+              <button
+                type="button"
+                class="branch-inherited-pill"
+                :style="inheritedBranchOnPerson.color ? { borderColor: inheritedBranchOnPerson.color } : {}"
+                @click="emit('jump-to', inheritedBranchOnPerson.anchor_person_id)"
+              >
+                <span
+                  v-if="inheritedBranchOnPerson.color"
+                  class="branch-color-dot"
+                  :style="{ backgroundColor: inheritedBranchOnPerson.color }"
+                ></span>
+                {{ formatBranchRefLabel(inheritedBranchOnPerson.henryCode, inheritedBranchOnPerson.name, locale, 'name_with_progenitor') }}
+              </button>
+            </div>
+            <button
+              v-if="canDefineBranchOnPerson"
+              type="button"
+              class="btn-branch-define"
+              @click="openBranchForm"
+            >
+              ➕ {{ inheritedBranchOnPerson ? t('lineage_branch_split_sub_btn') : t('lineage_branch_define_btn') }}
+            </button>
+          </div>
+
+          <div v-if="isBranchFormOpen" class="branch-inline-form">
+            <label class="branch-form-label">{{ t('lineage_branch_name_label') }}</label>
+            <input
+              v-model="branchFormName"
+              type="text"
+              class="branch-form-input"
+              :placeholder="t('lineage_branch_name_placeholder')"
+            />
+            <div class="branch-form-row-2col">
+              <div>
+                <label class="branch-form-label">{{ t('lineage_branch_short_code_label') }}</label>
+                <input
+                  v-model="branchFormShortCode"
+                  type="text"
+                  maxlength="16"
+                  class="branch-form-input"
+                  placeholder="z. B. DÜL"
+                />
+              </div>
+              <div>
+                <label class="branch-form-label">{{ t('lineage_branch_color_label') }}</label>
+                <div class="branch-color-swatches">
+                  <button
+                    v-for="swatch in LINEAGE_BRANCH_COLOR_PALETTE"
+                    :key="swatch"
+                    type="button"
+                    class="branch-swatch-btn"
+                    :class="{ active: branchFormColor === swatch }"
+                    :style="{ backgroundColor: swatch }"
+                    @click="branchFormColor = branchFormColor === swatch ? '' : swatch"
+                  ></button>
+                </div>
+              </div>
+            </div>
+            <label class="branch-form-label">{{ t('lineage_branch_notes_label') }}</label>
+            <textarea
+              v-model="branchFormNotes"
+              rows="2"
+              class="branch-form-textarea"
+              :placeholder="t('lineage_branch_notes_placeholder')"
+            ></textarea>
+            <div v-if="branchSaveError" class="branch-form-error">⚠️ {{ branchSaveError }}</div>
+            <div class="branch-actions-row">
+              <button type="button" class="btn-branch-save" :disabled="isBranchSaving" @click="saveBranchForm">
+                💾 {{ t('save_btn') }}
+              </button>
+              <button type="button" class="btn-branch-action" @click="cancelBranchForm">
+                {{ t('settings_confirm_cancel') }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Freie Ansicht (activeProbandId === null): Nur-Lese-Übersicht + expliziter Kontextwechsel -->
+        <div
+          v-else-if="!activeProbandId && (freeViewBranchesForPerson.length > 0 || freeViewCandidateRoots.length > 0)"
+          class="branch-context-card branch-context-readonly"
+        >
+          <div class="branch-context-header">
+            <span class="branch-context-title">🌿 {{ t('lineage_branch_section_title') }}</span>
+            <span class="branch-level-badge">{{ t('lineage_branch_free_view_badge') }}</span>
+          </div>
+          <div v-if="freeViewBranchesForPerson.length > 0" class="branch-free-list">
+            <div
+              v-for="item in freeViewBranchesForPerson"
+              :key="item.branch.id"
+              class="branch-free-item"
+            >
+              <span
+                v-if="item.branch.color"
+                class="branch-color-dot"
+                :style="{ backgroundColor: item.branch.color }"
+              ></span>
+              <span>
+                <strong>{{ item.rootLabel }}</strong>:
+                {{ formatBranchRefLabel(item.code, item.branch.name, locale, 'name_with_progenitor') }}
+              </span>
+            </div>
+          </div>
+          <div v-if="freeViewCandidateRoots.length > 0" class="branch-free-switch">
+            <span class="branch-meta-line">{{ t('lineage_branch_free_view_hint') }}</span>
+            <div class="branch-actions-row">
+              <button
+                v-for="root in freeViewCandidateRoots"
+                :key="root.person_id"
+                type="button"
+                class="btn-branch-action"
+                @click="emit('select-proband', root.person_id)"
+              >
+                🌳 [{{ root.starting_code }}] {{ root.surname || 'N.N.' }}, {{ root.given_name || '' }}
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="detail-section">
@@ -1858,6 +2325,217 @@ function handleRemoveChild(childId: string) {
   font-size: 0.76rem;
   color: #b45309;
   margin: 4px 0 0 0;
+}
+
+/* Lineage Branch Context Block */
+.branch-context-card {
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #0f766e;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.branch-context-readonly {
+  border-left-color: #64748b;
+  background: #f1f5f9;
+}
+.branch-context-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.branch-context-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.branch-level-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: #334155;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+.branch-defined-body,
+.branch-inherited-or-candidate,
+.branch-inline-form,
+.branch-free-list,
+.branch-free-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.branch-defined-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: #0f172a;
+}
+.branch-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.branch-short-code-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.branch-meta-line {
+  font-size: 0.74rem;
+  color: #475569;
+}
+.branch-notes-snippet {
+  font-size: 0.76rem;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  padding: 4px 7px;
+  white-space: pre-wrap;
+}
+.branch-inherited-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+.branch-inherited-label {
+  color: #475569;
+}
+.branch-inherited-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ffffff;
+  border: 1px solid #94a3b8;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #0f172a;
+  cursor: pointer;
+}
+.branch-inherited-pill:hover {
+  background: #e2e8f0;
+}
+.branch-actions-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.btn-branch-define,
+.btn-branch-action,
+.btn-branch-save {
+  border-radius: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.btn-branch-define {
+  align-self: flex-start;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+.btn-branch-define:hover {
+  background: #d1fae5;
+}
+.btn-branch-action {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+.btn-branch-action:hover {
+  background: #f1f5f9;
+}
+.btn-branch-danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.btn-branch-danger:hover {
+  background: #fef2f2;
+}
+.btn-branch-save {
+  background: #0f766e;
+  color: #ffffff;
+  border: 1px solid #0f766e;
+}
+.btn-branch-save:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.branch-confirm-label {
+  font-size: 0.74rem;
+  color: #b91c1c;
+  font-weight: 600;
+}
+.branch-form-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #334155;
+}
+.branch-form-input,
+.branch-form-textarea {
+  width: 100%;
+  font-size: 0.78rem;
+  padding: 4px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  font-family: inherit;
+}
+.branch-form-row-2col {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 8px;
+  align-items: start;
+}
+.branch-color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 2px;
+}
+.branch-swatch-btn {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.branch-swatch-btn.active {
+  border-color: #0f172a;
+  transform: scale(1.12);
+}
+.branch-form-error {
+  font-size: 0.74rem;
+  color: #b91c1c;
+}
+.branch-free-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: #1e293b;
 }
 </style>
 

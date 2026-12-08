@@ -116,6 +116,7 @@ const {
   parentEditError,
   selectedRootId,
   newRootCode,
+  newRootName,
   rootSearchQuery,
   activeProbandTab,
   isEditing,
@@ -152,6 +153,7 @@ const {
   getActiveStartCode,
   loadRootAncestors,
   addRootAncestor,
+  updateRootAncestorMetadata,
   removeRootAncestor,
   calculateCodes,
   loadDetails,
@@ -915,8 +917,10 @@ onUnmounted(() => {
       :columns="columns"
       :root-ancestors="rootAncestors"
       :filtered-persons="filteredPersons"
+      :all-persons="persons"
       v-model:selected-root-id="selectedRootId"
       v-model:new-root-code="newRootCode"
+      v-model:new-root-name="newRootName"
       v-model:root-search-query="rootSearchQuery"
       :design-config="designConfig"
       :get-col-label="getColLabel"
@@ -925,8 +929,9 @@ onUnmounted(() => {
       @switch-tree="handleTreeSwitch"
       @start-delete-tree="startDeleteTree"
       @create-tree="createNewTree"
-      @add-root-ancestor="addRootAncestor"
-      @remove-root-ancestor="removeRootAncestor"
+      @add-root-ancestor="(pid, code, name) => addRootAncestor(pid, code, name)"
+      @update-root-metadata="payload => updateRootAncestorMetadata(payload)"
+      @remove-root-ancestor="(pid, deleteBranches) => removeRootAncestor(pid, Boolean(deleteBranches))"
       @calculate-codes="calculateCodes"
       @storage-changed="async () => { await initTrees(); await runSyncPoll(true); }"
       @backup-restored="async () => { await handleTreeSwitch(); await runSyncPoll(true); }"
@@ -1159,6 +1164,7 @@ onUnmounted(() => {
         :root-ancestors="rootAncestors"
         :active-proband-id="activeProbandTab"
         @select-proband="pid => setProbandTab(pid)"
+        @update-root-metadata="payload => updateRootAncestorMetadata(payload)"
       />
 
       <!-- 5. Forschungsassistent & Lücken-Finder -->
@@ -1241,6 +1247,10 @@ onUnmounted(() => {
         :get-person-attr="getPersonAttr"
         :set-person-attr="setPersonAttr"
         :get-rel-code="getRelCode"
+        :active-proband-id="activeProbandTab"
+        :root-ancestors="rootAncestors"
+        @select-proband="pid => setProbandTab(pid)"
+        @update-root-metadata="payload => updateRootAncestorMetadata(payload)"
         @save-changes="saveChanges"
         @save-parents="savePersonParents"
         @update-spouse="({ familyId, field, value }) => setSpouseAttr(familyId, field, value)"

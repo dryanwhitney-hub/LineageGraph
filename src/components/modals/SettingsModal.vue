@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -23,6 +23,15 @@ import type {
   ColumnConfig,
   RootAncestorConfig,
 } from '../../composables/usePersons';
+import { useLineageBranches } from '../../composables/useLineageBranches';
+import {
+  formatBranchRefLabel,
+  LINEAGE_BRANCH_COLOR_PALETTE,
+  resolveLineageBranchIndex,
+  type LineageBranch,
+  type LineageBranchIndex,
+  type ResolvedLineageBranch,
+} from '../../domain/lineage/branchHierarchy';
 import thirdPartyLicensesText from '../../../THIRD_PARTY_LICENSES.txt?raw';
 
 const showThirdPartyLicenses = ref(false);
@@ -68,8 +77,10 @@ const props = defineProps<{
   columns: ColumnConfig[];
   rootAncestors: RootAncestorConfig[];
   filteredPersons: Person[];
+  allPersons?: Person[];
   selectedRootId: string;
   newRootCode: string;
+  newRootName?: string;
   rootSearchQuery: string;
   designConfig: DesignConfigState;
   getColLabel: (col: ColumnConfig) => string;
@@ -83,12 +94,14 @@ const emit = defineEmits<{
   'update:newTreeName': [name: string];
   'update:selectedRootId': [id: string];
   'update:newRootCode': [code: string];
+  'update:newRootName': [name: string];
   'update:rootSearchQuery': [query: string];
   'switch-tree': [];
   'start-delete-tree': [];
   'create-tree': [];
-  'add-root-ancestor': [];
-  'remove-root-ancestor': [personId: string];
+  'add-root-ancestor': [personId?: string, startingCode?: string, name?: string];
+  'update-root-metadata': [payload: { personId: string; name: string; shortCode?: string; color?: string; notes?: string }];
+  'remove-root-ancestor': [personId: string, deleteBranches?: boolean];
   'calculate-codes': [];
   'storage-changed': [];
   'backup-restored': [];
@@ -311,19 +324,434 @@ function formatFileSize(bytes: number): string {
 
 // --- Probands confirmation & lookup ---
 const confirmRemoveProbandId = ref<string | null>(null);
+const pendingRemoveProbandWithBranches = ref<{
+  root: RootAncestorConfig;
+  branches: LineageBranch[];
+} | null>(null);
+const removeProbandDeleteBranches = ref(false);
 const rootAncestorIdSet = computed(() => new Set(props.rootAncestors.map(r => r.person_id)));
 
+const {
+  allLineageBranches,
+  upsertLineageBranch,
+  deleteLineageBranch,
+  bulkCreateLineageBranches,
+  cleanupOrphanedLineageBranches,
+  getBranchesForRoot,
+  countBranchesForRoot,
+  getOrphanedBranches,
+} = useLineageBranches();
+
+const effectiveAllPersons = computed(() => props.allPersons || props.filteredPersons || []);
+const personsByIdMap = computed(() => new Map(effectiveAllPersons.value.map(p => [p.id, p])));
+
 function requestRemoveProband(personId: string) {
+  const root = props.rootAncestors.find(r => r.person_id === personId);
+  const branches = getBranchesForRoot(personId);
+  if (root && branches.length > 0) {
+    confirmRemoveProbandId.value = null;
+    removeProbandDeleteBranches.value = false;
+    pendingRemoveProbandWithBranches.value = { root, branches };
+    return;
+  }
   confirmRemoveProbandId.value = personId;
 }
 
 function cancelRemoveProband() {
   confirmRemoveProbandId.value = null;
+  pendingRemoveProbandWithBranches.value = null;
+  removeProbandDeleteBranches.value = false;
 }
 
-function confirmRemoveProband(personId: string) {
+function confirmRemoveProband(personId: string, deleteBranches = false) {
   confirmRemoveProbandId.value = null;
-  emit('remove-root-ancestor', personId);
+  pendingRemoveProbandWithBranches.value = null;
+  emit('remove-root-ancestor', personId, deleteBranches);
+  removeProbandDeleteBranches.value = false;
+}
+
+// --- Hierarchische Stammahnen-, Stamm- & Substamm-Verwaltung in Settings ---
+const expandedRootIds = ref<Set<string>>(new Set());
+const addBranchOpenForRootId = ref<string | null>(null);
+const showAddProbandPanel = ref<boolean>(false);
+
+watch(
+  () => props.rootAncestors,
+  roots => {
+    if (roots.length === 0) {
+      expandedRootIds.value = new Set();
+      addBranchOpenForRootId.value = null;
+      showAddProbandPanel.value = true;
+      return;
+    }
+    const next = new Set(expandedRootIds.value);
+    let hasVisibleExpanded = false;
+    for (const r of roots) {
+      if (next.has(r.person_id)) hasVisibleExpanded = true;
+    }
+    if (!hasVisibleExpanded) {
+      // Standardmäßig ersten Stammahn (oder alle bei <= 2) aufklappen
+      roots.slice(0, 2).forEach(r => next.add(r.person_id));
+    }
+    expandedRootIds.value = next;
+    if (addBranchOpenForRootId.value && !roots.some(r => r.person_id === addBranchOpenForRootId.value)) {
+      addBranchOpenForRootId.value = null;
+    }
+  },
+  { immediate: true }
+);
+
+function isRootExpanded(rootId: string): boolean {
+  return expandedRootIds.value.has(rootId);
+}
+
+function toggleRootExpanded(rootId: string) {
+  const next = new Set(expandedRootIds.value);
+  if (next.has(rootId)) {
+    next.delete(rootId);
+    if (addBranchOpenForRootId.value === rootId) {
+      addBranchOpenForRootId.value = null;
+    }
+  } else {
+    next.add(rootId);
+  }
+  expandedRootIds.value = next;
+}
+
+function toggleAddBranchForRoot(rootId: string) {
+  if (addBranchOpenForRootId.value === rootId) {
+    addBranchOpenForRootId.value = null;
+    return;
+  }
+  const next = new Set(expandedRootIds.value);
+  next.add(rootId);
+  expandedRootIds.value = next;
+  addBranchOpenForRootId.value = rootId;
+  branchCandidateSearch.value = '';
+  newBranchAnchorId.value = '';
+  newBranchName.value = '';
+  void nextTick(() => {
+    document
+      .getElementById(`settings-add-branch-box-${rootId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+}
+
+const branchIndexByRootId = computed(() => {
+  const map = new Map<string, LineageBranchIndex>();
+  const branches = allLineageBranches.value;
+  const persons = effectiveAllPersons.value;
+  for (const r of props.rootAncestors) {
+    map.set(
+      r.person_id,
+      resolveLineageBranchIndex({
+        rootPersonId: r.person_id,
+        lineagePolicy: 'patrilinear',
+        persons,
+        branches,
+        startCode: r.starting_code || '1',
+        locale: locale.value,
+      })
+    );
+  }
+  return map;
+});
+
+const activeAddBranchIndex = computed(() =>
+  addBranchOpenForRootId.value ? branchIndexByRootId.value.get(addBranchOpenForRootId.value) || null : null
+);
+
+const orphanedBranchGroups = computed(() => {
+  const orphans = getOrphanedBranches(rootAncestorIdSet.value);
+  const grouped = new Map<string, LineageBranch[]>();
+  for (const br of orphans) {
+    const arr = grouped.get(br.root_person_id) || [];
+    arr.push(br);
+    grouped.set(br.root_person_id, arr);
+  }
+  return Array.from(grouped.entries()).map(([rootId, branches]) => {
+    const person = personsByIdMap.value.get(rootId);
+    const rootLabel = person
+      ? `${person.surname || 'N.N.'}, ${person.given_name || 'N.N.'} (${rootId})`
+      : rootId;
+    const sampleNames = branches
+      .slice(0, 3)
+      .map(b => b.name.trim() || personsByIdMap.value.get(b.anchor_person_id)?.given_name || b.anchor_person_id);
+    return {
+      rootId,
+      rootLabel,
+      personExists: Boolean(person),
+      branches,
+      sampleNames,
+    };
+  });
+});
+
+function reactivateOrphanedRoot(rootId: string) {
+  emit('add-root-ancestor', rootId, '1');
+}
+
+async function cleanupOrphanGroup(rootId: string) {
+  await cleanupOrphanedLineageBranches(rootId);
+  triggerSavedFeedback();
+}
+
+async function cleanupDetachedForRoot(rootId: string) {
+  const idx = branchIndexByRootId.value.get(rootId);
+  if (!idx || idx.detachedBranches.length === 0) return;
+  const ids = idx.detachedBranches.map(b => b.id);
+  await cleanupOrphanedLineageBranches(rootId, ids);
+  triggerSavedFeedback();
+}
+
+const editingSettingsBranchId = ref<string | null>(null);
+const editBranchName = ref('');
+const editBranchShortCode = ref('');
+const editBranchColor = ref('');
+const editBranchNotes = ref('');
+const isBranchBusy = ref(false);
+const confirmDeleteSettingsBranchId = ref<string | null>(null);
+const recentlyDeletedBranches = ref<ResolvedLineageBranch[]>([]);
+
+const editingRootPersonId = ref<string | null>(null);
+const editRootName = ref('');
+const editRootShortCode = ref('');
+const editRootColor = ref('');
+const editRootNotes = ref('');
+
+watch(
+  () => props.visible,
+  vis => {
+    if (!vis) {
+      editingSettingsBranchId.value = null;
+      editingRootPersonId.value = null;
+      confirmDeleteSettingsBranchId.value = null;
+      recentlyDeletedBranches.value = [];
+      addBranchOpenForRootId.value = null;
+    }
+  }
+);
+
+function startEditRootMetadata(r: RootAncestorConfig) {
+  editingSettingsBranchId.value = null;
+  confirmDeleteSettingsBranchId.value = null;
+  editingRootPersonId.value = r.person_id;
+  editRootName.value = r.name || '';
+  editRootShortCode.value = r.short_code || '';
+  editRootColor.value = r.color || '';
+  editRootNotes.value = r.notes || '';
+  const next = new Set(expandedRootIds.value);
+  next.add(r.person_id);
+  expandedRootIds.value = next;
+  void nextTick(() => {
+    document
+      .getElementById(`settings-root-edit-box-${r.person_id}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+}
+
+function cancelEditRootMetadata() {
+  editingRootPersonId.value = null;
+}
+
+function saveEditRootMetadata(r: RootAncestorConfig) {
+  emit('update-root-metadata', {
+    personId: r.person_id,
+    name: editRootName.value.trim(),
+    shortCode: editRootShortCode.value.trim(),
+    color: editRootColor.value.trim(),
+    notes: editRootNotes.value.trim(),
+  });
+  editingRootPersonId.value = null;
+  triggerSavedFeedback();
+}
+
+function getRecentlyDeletedBranchesForRoot(rootId: string): ResolvedLineageBranch[] {
+  return recentlyDeletedBranches.value.filter(b => b.root_person_id === rootId);
+}
+
+function startEditSettingsBranch(branch: ResolvedLineageBranch) {
+  confirmDeleteSettingsBranchId.value = null;
+  editingSettingsBranchId.value = branch.id;
+  editBranchName.value = branch.name || '';
+  editBranchShortCode.value = branch.short_code || '';
+  editBranchColor.value = branch.color || '';
+  editBranchNotes.value = branch.notes || '';
+  void nextTick(() => {
+    document
+      .getElementById('settings-branch-edit-box')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+}
+
+function cancelEditSettingsBranch() {
+  editingSettingsBranchId.value = null;
+}
+
+async function saveEditSettingsBranch(branch: ResolvedLineageBranch) {
+  try {
+    isBranchBusy.value = true;
+    await upsertLineageBranch({
+      id: branch.id,
+      root_person_id: branch.root_person_id,
+      anchor_person_id: branch.anchor_person_id,
+      name: editBranchName.value.trim(),
+      short_code: editBranchShortCode.value.trim(),
+      color: editBranchColor.value.trim(),
+      notes: editBranchNotes.value.trim(),
+    });
+    editingSettingsBranchId.value = null;
+    triggerSavedFeedback();
+  } finally {
+    isBranchBusy.value = false;
+  }
+}
+
+function requestRemoveSettingsBranch(branchId: string) {
+  editingSettingsBranchId.value = null;
+  confirmDeleteSettingsBranchId.value = branchId;
+}
+
+function cancelRemoveSettingsBranch() {
+  confirmDeleteSettingsBranchId.value = null;
+}
+
+async function confirmRemoveSettingsBranch(branch: ResolvedLineageBranch) {
+  try {
+    isBranchBusy.value = true;
+    confirmDeleteSettingsBranchId.value = null;
+    await deleteLineageBranch(branch.id);
+    if (editingSettingsBranchId.value === branch.id) {
+      editingSettingsBranchId.value = null;
+    }
+    recentlyDeletedBranches.value = [
+      ...recentlyDeletedBranches.value.filter(
+        b => !(b.root_person_id === branch.root_person_id && b.anchor_person_id === branch.anchor_person_id)
+      ),
+      branch,
+    ];
+    triggerSavedFeedback();
+  } finally {
+    isBranchBusy.value = false;
+  }
+}
+
+async function undoDeleteSettingsBranch(branch: ResolvedLineageBranch) {
+  try {
+    isBranchBusy.value = true;
+    await upsertLineageBranch({
+      root_person_id: branch.root_person_id,
+      anchor_person_id: branch.anchor_person_id,
+      name: branch.name || '',
+      short_code: branch.short_code || '',
+      color: branch.color || '',
+      notes: branch.notes || '',
+    });
+    recentlyDeletedBranches.value = recentlyDeletedBranches.value.filter(
+      b => !(b.root_person_id === branch.root_person_id && b.anchor_person_id === branch.anchor_person_id)
+    );
+    triggerSavedFeedback();
+  } finally {
+    isBranchBusy.value = false;
+  }
+}
+
+const branchCandidateSearch = ref('');
+const newBranchAnchorId = ref('');
+const newBranchName = ref('');
+const selectedBulkGen = ref<number>(2);
+
+const definedBranchAnchorIdSet = computed(() => {
+  const idx = activeAddBranchIndex.value;
+  return new Set(idx ? Array.from(idx.branchByAnchorId.keys()) : []);
+});
+
+const allCandidateAnchorsFiltered = computed(() => {
+  const idx = activeAddBranchIndex.value;
+  if (!idx) return [];
+  const q = branchCandidateSearch.value.trim().toLowerCase();
+  const list: Array<{ id: string; code: string; gen: number; label: string; isDefined: boolean }> = [];
+  for (const candId of idx.candidateAnchorIds) {
+    const meta = idx.resolvedMeta.get(candId);
+    if (!meta) continue;
+    const p = meta.person;
+    const fullName = `${p.surname || 'N.N.'}, ${p.given_name || 'N.N.'}`;
+    const label = `[${meta.henryCode}] ${fullName} (${candId})`;
+    if (!q || label.toLowerCase().includes(q)) {
+      list.push({
+        id: candId,
+        code: meta.henryCode,
+        gen: meta.generation,
+        label,
+        isDefined: idx.branchByAnchorId.has(candId),
+      });
+    }
+  }
+  list.sort((a, b) => a.gen - b.gen || a.code.localeCompare(b.code, undefined, { numeric: true }));
+  return list;
+});
+
+const bulkGenerationOptions = computed(() => {
+  const idx = activeAddBranchIndex.value;
+  if (!idx) return [] as Array<{ gen: number; count: number }>;
+  const counts = new Map<number, number>();
+  for (const candId of idx.candidateAnchorIds) {
+    if (idx.branchByAnchorId.has(candId)) continue;
+    const meta = idx.resolvedMeta.get(candId);
+    if (!meta || meta.generation < 2) continue;
+    counts.set(meta.generation, (counts.get(meta.generation) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([gen, count]) => ({ gen, count }));
+});
+
+const bulkCandidateIdsForSelectedGen = computed(() => {
+  const idx = activeAddBranchIndex.value;
+  if (!idx) return [] as string[];
+  const ids: string[] = [];
+  for (const candId of idx.candidateAnchorIds) {
+    if (idx.branchByAnchorId.has(candId)) continue;
+    const meta = idx.resolvedMeta.get(candId);
+    if (meta && meta.generation === selectedBulkGen.value) {
+      ids.push(candId);
+    }
+  }
+  return ids;
+});
+
+watch(bulkGenerationOptions, opts => {
+  if (opts.length > 0 && !opts.some(o => o.gen === selectedBulkGen.value)) {
+    selectedBulkGen.value = opts[0].gen;
+  }
+});
+
+async function addSingleBranchFromSettings(rootId: string) {
+  if (!rootId || !newBranchAnchorId.value) return;
+  try {
+    isBranchBusy.value = true;
+    await upsertLineageBranch({
+      root_person_id: rootId,
+      anchor_person_id: newBranchAnchorId.value,
+      name: newBranchName.value.trim(),
+    });
+    newBranchAnchorId.value = '';
+    newBranchName.value = '';
+    triggerSavedFeedback();
+  } finally {
+    isBranchBusy.value = false;
+  }
+}
+
+async function runBulkCreateBranchesForGen(rootId: string) {
+  if (!rootId || bulkCandidateIdsForSelectedGen.value.length === 0) return;
+  try {
+    isBranchBusy.value = true;
+    await bulkCreateLineageBranches(rootId, bulkCandidateIdsForSelectedGen.value);
+    triggerSavedFeedback();
+  } finally {
+    isBranchBusy.value = false;
+  }
 }
 
 // --- Table Matrix bulk actions ---
@@ -905,22 +1333,67 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
+            <!-- Hierarchische Stammahnen-, Stamm- & Substamm-Verwaltung -->
             <div class="settings-section">
-              <h3>{{ t('root_ancestor_config') }}</h3>
-              <div class="proband-list-box mb-2">
-                <label class="field-label">{{ t('proband_list') }}:</label>
-                <ul v-if="rootAncestors.length > 0" class="proband-list">
-                  <li v-for="r in rootAncestors" :key="r.person_id">
-                    <span class="proband-info">
-                      [{{ r.starting_code }}] {{ r.surname || 'N.N.' }}, {{ r.given_name || 'N.N.' }}
+              <div class="hierarchy-section-header">
+                <div>
+                  <h3>🌳 {{ t('root_ancestor_config') }} &amp; {{ t('lineage_branch_settings_title') }}</h3>
+                  <p class="section-desc">{{ t('lineage_branch_settings_desc') }}</p>
+                </div>
+                <button
+                  type="button"
+                  class="btn-sm btn-secondary-inline"
+                  @click="showAddProbandPanel = !showAddProbandPanel"
+                >
+                  {{ showAddProbandPanel ? '✕' : '➕ ' + t('add_proband') }}
+                </button>
+              </div>
+
+              <div v-if="rootAncestors.length > 0" class="hierarchy-tree-stack mb-2">
+                <div
+                  v-for="r in rootAncestors"
+                  :key="r.person_id"
+                  class="hierarchy-root-card"
+                >
+                  <!-- Ebene 1: Stammahn-Kopfzeile -->
+                  <div class="hierarchy-root-header">
+                    <button
+                      type="button"
+                      class="hierarchy-expand-btn"
+                      @click="toggleRootExpanded(r.person_id)"
+                      :aria-expanded="isRootExpanded(r.person_id)"
+                    >
+                      {{ isRootExpanded(r.person_id) ? '▾' : '▸' }}
+                    </button>
+                    <div class="hierarchy-root-title" @click="toggleRootExpanded(r.person_id)">
+                      <span
+                        v-if="r.color"
+                        class="branch-dot-sm"
+                        :style="{ backgroundColor: r.color }"
+                      ></span>
+                      <span class="branch-level-tag level-root">E1</span>
+                      <strong v-if="r.name?.trim()">
+                        {{ formatBranchRefLabel(r.starting_code, r.name, locale, 'name_with_progenitor') }}
+                      </strong>
+                      <strong v-else>
+                        [{{ r.starting_code }}] {{ r.surname || 'N.N.' }}, {{ r.given_name || 'N.N.' }}
+                      </strong>
+                      <span v-if="r.name?.trim()" class="branch-progenitor-hint">
+                        — {{ r.surname || 'N.N.' }}, {{ r.given_name || 'N.N.' }}
+                      </span>
+                      <span v-if="r.short_code?.trim()" class="branch-short-tag">{{ r.short_code }}</span>
                       <small>({{ r.person_id }})</small>
-                    </span>
+                      <span class="proband-branch-badge">
+                        🌿 {{ t('settings_proband_branch_count', { count: countBranchesForRoot(r.person_id) }) }}
+                      </span>
+                    </div>
+
                     <div v-if="confirmRemoveProbandId === r.person_id" class="inline-confirm-group">
                       <span class="inline-confirm-text">{{ t('settings_confirm_remove_proband') }}</span>
                       <button
                         type="button"
                         class="btn-sm btn-danger"
-                        @click="confirmRemoveProband(r.person_id)"
+                        @click="confirmRemoveProband(r.person_id, false)"
                       >
                         {{ t('settings_confirm_yes') }}
                       </button>
@@ -932,61 +1405,387 @@ onBeforeUnmount(() => {
                         {{ t('settings_confirm_cancel') }}
                       </button>
                     </div>
-                    <button
-                      v-else
-                      type="button"
-                      class="btn-sm btn-danger"
-                      @click="requestRemoveProband(r.person_id)"
+                    <div v-else class="hierarchy-root-actions">
+                      <button
+                        type="button"
+                        class="btn-sm btn-secondary-inline"
+                        :title="t('lineage_branch_edit_btn')"
+                        @click="startEditRootMetadata(r)"
+                      >
+                        ✏️
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-sm btn-secondary-inline"
+                        @click="toggleAddBranchForRoot(r.person_id)"
+                      >
+                        {{ addBranchOpenForRootId === r.person_id ? '✕' : '➕ ' + t('lineage_branch_add_one_short') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-sm btn-danger"
+                        @click="requestRemoveProband(r.person_id)"
+                      >
+                        {{ t('remove') }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Inline-Bearbeitung für Hauptstamm-Metadaten (E1) -->
+                  <div
+                    v-if="editingRootPersonId === r.person_id"
+                    :id="'settings-root-edit-box-' + r.person_id"
+                    class="settings-branch-edit-box root-edit-box"
+                  >
+                    <div class="branch-edit-row-header">
+                      <span class="branch-level-tag level-root">E1</span>
+                      <strong>[{{ r.starting_code }}] {{ r.surname || 'N.N.' }}, {{ r.given_name || 'N.N.' }} ({{ r.person_id }})</strong>
+                    </div>
+                    <div class="d-flex gap-2 mb-1">
+                      <input
+                        v-model="editRootName"
+                        type="text"
+                        class="flex-grow"
+                        :placeholder="t('lineage_branch_main_name_placeholder')"
+                      />
+                      <input
+                        v-model="editRootShortCode"
+                        type="text"
+                        maxlength="16"
+                        style="width: 96px"
+                        :placeholder="t('lineage_branch_short_code_label')"
+                      />
+                    </div>
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <div class="branch-swatches-inline">
+                        <button
+                          v-for="sw in LINEAGE_BRANCH_COLOR_PALETTE"
+                          :key="sw"
+                          type="button"
+                          class="swatch-circle"
+                          :class="{ active: editRootColor === sw }"
+                          :style="{ backgroundColor: sw }"
+                          @click="editRootColor = editRootColor === sw ? '' : sw"
+                        ></button>
+                      </div>
+                      <input
+                        v-model="editRootNotes"
+                        type="text"
+                        class="flex-grow"
+                        :placeholder="t('lineage_branch_notes_placeholder')"
+                      />
+                    </div>
+                    <div class="d-flex gap-2">
+                      <button
+                        type="button"
+                        class="btn-sm"
+                        @click="saveEditRootMetadata(r)"
+                      >
+                        💾 {{ t('save_btn') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-sm btn-secondary-inline"
+                        @click="cancelEditRootMetadata"
+                      >
+                        {{ t('settings_confirm_cancel') }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Ebene 2+: Eingerückte Stämme & Substämme unter diesem Stammahn -->
+                  <div v-if="isRootExpanded(r.person_id)" class="hierarchy-children-panel">
+                    <div
+                      v-if="(branchIndexByRootId.get(r.person_id)?.detachedBranches.length || 0) > 0"
+                      class="detached-branches-alert mb-2"
                     >
-                      {{ t('remove') }}
-                    </button>
-                  </li>
-                </ul>
-                <div v-else class="sub-empty">{{ t('no_probands') }}</div>
+                      <span>
+                        ⚠️ {{ t('lineage_branch_detached_warning', { count: branchIndexByRootId.get(r.person_id)?.detachedBranches.length || 0 }) }}
+                      </span>
+                      <button
+                        type="button"
+                        class="btn-sm btn-danger"
+                        @click="cleanupDetachedForRoot(r.person_id)"
+                      >
+                        🧹 {{ t('lineage_branch_cleanup_orphans_btn') }}
+                      </button>
+                    </div>
+
+                    <ul
+                      v-if="(branchIndexByRootId.get(r.person_id)?.branches.length || 0) > 0 || getRecentlyDeletedBranchesForRoot(r.person_id).length > 0"
+                      class="proband-list hierarchy-branch-ul"
+                    >
+                      <li
+                        v-for="br in (branchIndexByRootId.get(r.person_id)?.branches || [])"
+                        :key="br.id"
+                        class="hierarchy-branch-li"
+                        :class="{ 'branch-li-editing': editingSettingsBranchId === br.id }"
+                        :style="{ marginLeft: (br.depth * 18) + 'px' }"
+                      >
+                        <template v-if="editingSettingsBranchId !== br.id">
+                          <span class="proband-info settings-branch-main">
+                            <span class="tree-connector-glyph">└</span>
+                            <span
+                              class="branch-dot-sm"
+                              :style="{ backgroundColor: br.color || '#0f766e' }"
+                            ></span>
+                            <span class="branch-level-tag">E{{ br.headingLevel }}</span>
+                            <strong>
+                              {{ formatBranchRefLabel(br.henryCode, br.name, locale, 'name_with_progenitor') }}
+                            </strong>
+                            <span v-if="!br.name.trim()" class="branch-progenitor-hint">— {{ br.progenitorName }}</span>
+                            <span v-if="br.short_code" class="branch-short-tag">{{ br.short_code }}</span>
+                            <small class="branch-count-hint">({{ br.totalDescendantCount }})</small>
+                          </span>
+                          <div v-if="confirmDeleteSettingsBranchId === br.id" class="inline-confirm-group">
+                            <span class="inline-confirm-text">{{ t('lineage_branch_confirm_delete') }}</span>
+                            <button
+                              type="button"
+                              class="btn-sm btn-danger"
+                              :disabled="isBranchBusy"
+                              @click="confirmRemoveSettingsBranch(br)"
+                            >
+                              {{ t('settings_confirm_yes') }}
+                            </button>
+                            <button
+                              type="button"
+                              class="btn-sm btn-secondary-inline"
+                              @click="cancelRemoveSettingsBranch"
+                            >
+                              {{ t('settings_confirm_cancel') }}
+                            </button>
+                          </div>
+                          <div v-else class="settings-branch-actions">
+                            <button
+                              type="button"
+                              class="btn-sm btn-secondary-inline"
+                              :title="t('lineage_branch_edit_btn')"
+                              @click="startEditSettingsBranch(br)"
+                            >
+                              ✏️
+                            </button>
+                            <button
+                              type="button"
+                              class="btn-sm btn-danger"
+                              :title="t('lineage_branch_delete_btn')"
+                              :disabled="isBranchBusy"
+                              @click="requestRemoveSettingsBranch(br.id)"
+                            >
+                              {{ t('remove') }}
+                            </button>
+                          </div>
+                        </template>
+                        <div v-else id="settings-branch-edit-box" class="settings-branch-edit-box">
+                          <div class="branch-edit-row-header">
+                            <span class="branch-level-tag">E{{ br.headingLevel }}</span>
+                            <strong>[{{ br.henryCode }}] {{ br.progenitorName }}</strong>
+                          </div>
+                          <div class="d-flex gap-2 mb-1">
+                            <input
+                              v-model="editBranchName"
+                              type="text"
+                              class="flex-grow"
+                              :placeholder="t('lineage_branch_name_placeholder')"
+                            />
+                            <input
+                              v-model="editBranchShortCode"
+                              type="text"
+                              maxlength="16"
+                              style="width: 96px"
+                              :placeholder="t('lineage_branch_short_code_label')"
+                            />
+                          </div>
+                          <div class="d-flex align-items-center gap-2 mb-1">
+                            <div class="branch-swatches-inline">
+                              <button
+                                v-for="sw in LINEAGE_BRANCH_COLOR_PALETTE"
+                                :key="sw"
+                                type="button"
+                                class="swatch-circle"
+                                :class="{ active: editBranchColor === sw }"
+                                :style="{ backgroundColor: sw }"
+                                @click="editBranchColor = editBranchColor === sw ? '' : sw"
+                              ></button>
+                            </div>
+                            <input
+                              v-model="editBranchNotes"
+                              type="text"
+                              class="flex-grow"
+                              :placeholder="t('lineage_branch_notes_placeholder')"
+                            />
+                          </div>
+                          <div class="d-flex gap-2">
+                            <button
+                              type="button"
+                              class="btn-sm"
+                              :disabled="isBranchBusy"
+                              @click="saveEditSettingsBranch(br)"
+                            >
+                              💾 {{ t('save_btn') }}
+                            </button>
+                            <button
+                              type="button"
+                              class="btn-sm btn-secondary-inline"
+                              @click="cancelEditSettingsBranch"
+                            >
+                              {{ t('settings_confirm_cancel') }}
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+
+                      <!-- Kürzlich entfernte Stämme (grau hinterlegt mit Rückgängig bis zum Schließen) -->
+                      <li
+                        v-for="delBr in getRecentlyDeletedBranchesForRoot(r.person_id)"
+                        :key="'deleted-' + delBr.anchor_person_id"
+                        class="hierarchy-branch-li branch-row-deleted"
+                        :style="{ marginLeft: (delBr.depth * 18) + 'px' }"
+                      >
+                        <span class="proband-info settings-branch-main">
+                          <span class="tree-connector-glyph">└</span>
+                          <span class="branch-deleted-badge">{{ t('lineage_branch_deleted_tag') }}</span>
+                          <span class="branch-deleted-name">
+                            {{ formatBranchRefLabel(delBr.henryCode, delBr.name, locale, 'name_with_progenitor') }}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          class="btn-sm btn-secondary-inline"
+                          :disabled="isBranchBusy"
+                          @click="undoDeleteSettingsBranch(delBr)"
+                        >
+                          ↩️ {{ t('lineage_branch_undo_delete_btn') }}
+                        </button>
+                      </li>
+                    </ul>
+                    <div v-else class="hierarchy-empty-row">
+                      <span class="sub-empty">{{ t('lineage_branch_none_defined') }}</span>
+                    </div>
+
+                    <!-- Inline-Maske: Stamm oder Substamm unter diesem Stammahn hinzufügen -->
+                    <div
+                      v-if="addBranchOpenForRootId === r.person_id"
+                      :id="'settings-add-branch-box-' + r.person_id"
+                      class="hierarchy-inline-add-box"
+                    >
+                      <div class="proband-search-header">
+                        <label class="field-label">{{ t('lineage_branch_add_single_label') }}:</label>
+                        <span class="search-count-pill">
+                          {{ t('settings_proband_search_count', { count: allCandidateAnchorsFiltered.length }) }}
+                        </span>
+                      </div>
+                      <input
+                        v-model="branchCandidateSearch"
+                        type="text"
+                        class="w-100 mb-2"
+                        :placeholder="t('search_placeholder')"
+                      />
+                      <select
+                        v-model="newBranchAnchorId"
+                        class="w-100 mb-2"
+                        size="4"
+                      >
+                        <option
+                          v-for="cand in allCandidateAnchorsFiltered"
+                          :key="cand.id"
+                          :value="cand.id"
+                          :disabled="cand.isDefined"
+                        >
+                          {{ cand.isDefined ? '✓ ' : '' }}{{ cand.label }}{{ cand.isDefined ? ' — ' + t('settings_proband_already_added') : '' }}
+                        </option>
+                      </select>
+                      <div class="d-flex align-items-center mb-2">
+                        <input
+                          v-model="newBranchName"
+                          type="text"
+                          class="flex-grow"
+                          :placeholder="t('lineage_branch_name_placeholder')"
+                        />
+                        <button
+                          type="button"
+                          :disabled="!newBranchAnchorId || definedBranchAnchorIdSet.has(newBranchAnchorId) || isBranchBusy"
+                          @click="addSingleBranchFromSettings(r.person_id)"
+                        >
+                          {{ t('add_btn') }}
+                        </button>
+                      </div>
+
+                      <div v-if="bulkGenerationOptions.length > 0" class="d-flex align-items-center gap-2">
+                        <span class="field-label" style="margin: 0">{{ t('lineage_branch_bulk_label') }}:</span>
+                        <select v-model="selectedBulkGen">
+                          <option v-for="opt in bulkGenerationOptions" :key="opt.gen" :value="opt.gen">
+                            Gen {{ opt.gen }} ({{ opt.count }})
+                          </option>
+                        </select>
+                        <button
+                          type="button"
+                          class="btn-sm btn-secondary-inline"
+                          :disabled="isBranchBusy || bulkCandidateIdsForSelectedGen.length === 0"
+                          @click="runBulkCreateBranchesForGen(r.person_id)"
+                        >
+                          ✨ {{ t('lineage_branch_bulk_add_btn', { count: bulkCandidateIdsForSelectedGen.length }) }}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div v-else class="proband-list-box mb-2">
+                <div class="sub-empty">{{ t('no_probands') }}</div>
               </div>
 
-              <div class="proband-search-header">
-                <label class="field-label">{{ t('add_proband') }}:</label>
-                <span class="search-count-pill">
-                  {{ t('settings_proband_search_count', { count: filteredPersons.length }) }}
-                </span>
-              </div>
-              <input
-                :value="rootSearchQuery"
-                @input="emit('update:rootSearchQuery', ($event.target as HTMLInputElement).value)"
-                :placeholder="t('search_placeholder')"
-                class="w-100 mb-2"
-              />
-              <select
-                :value="selectedRootId"
-                @change="emit('update:selectedRootId', ($event.target as HTMLSelectElement).value)"
-                class="w-100 mb-2"
-                size="4"
-              >
-                <option
-                  v-for="p in filteredPersons"
-                  :key="p.id"
-                  :value="p.id"
-                  :disabled="rootAncestorIdSet.has(p.id)"
-                >
-                  {{ rootAncestorIdSet.has(p.id) ? '✓ ' : '' }}{{ p.surname || 'N.N.' }}, {{ p.given_name || 'N.N.' }} ({{ p.id }}){{ rootAncestorIdSet.has(p.id) ? ' — ' + t('settings_proband_already_added') : '' }}
-                </option>
-              </select>
-              <div class="d-flex align-items-center">
+              <!-- Einklappbare Maske: Neuen Stammahn hinzufügen -->
+              <div v-if="showAddProbandPanel || rootAncestors.length === 0" class="hierarchy-add-proband-box mb-2">
+                <div class="proband-search-header">
+                  <label class="field-label">{{ t('add_proband') }}:</label>
+                  <span class="search-count-pill">
+                    {{ t('settings_proband_search_count', { count: filteredPersons.length }) }}
+                  </span>
+                </div>
                 <input
-                  :value="newRootCode"
-                  @input="emit('update:newRootCode', ($event.target as HTMLInputElement).value)"
-                  :placeholder="t('starting_code')"
-                  class="flex-grow"
+                  :value="rootSearchQuery"
+                  @input="emit('update:rootSearchQuery', ($event.target as HTMLInputElement).value)"
+                  :placeholder="t('search_placeholder')"
+                  class="w-100 mb-2"
                 />
-                <button
-                  type="button"
-                  @click="emit('add-root-ancestor')"
-                  :disabled="!selectedRootId || !newRootCode"
+                <select
+                  :value="selectedRootId"
+                  @change="emit('update:selectedRootId', ($event.target as HTMLSelectElement).value)"
+                  class="w-100 mb-2"
+                  size="4"
                 >
-                  {{ t('add_btn') }}
-                </button>
+                  <option
+                    v-for="p in filteredPersons"
+                    :key="p.id"
+                    :value="p.id"
+                    :disabled="rootAncestorIdSet.has(p.id)"
+                  >
+                    {{ rootAncestorIdSet.has(p.id) ? '✓ ' : '' }}{{ p.surname || 'N.N.' }}, {{ p.given_name || 'N.N.' }} ({{ p.id }}){{ rootAncestorIdSet.has(p.id) ? ' — ' + t('settings_proband_already_added') : '' }}
+                  </option>
+                </select>
+                <div class="d-flex align-items-center gap-2">
+                  <input
+                    :value="newRootCode"
+                    @input="emit('update:newRootCode', ($event.target as HTMLInputElement).value)"
+                    :placeholder="t('starting_code')"
+                    style="width: 90px"
+                  />
+                  <input
+                    :value="newRootName || ''"
+                    @input="emit('update:newRootName', ($event.target as HTMLInputElement).value)"
+                    :placeholder="t('lineage_branch_main_name_placeholder')"
+                    class="flex-grow"
+                  />
+                  <button
+                    type="button"
+                    @click="emit('add-root-ancestor')"
+                    :disabled="!selectedRootId || !newRootCode"
+                  >
+                    {{ t('add_btn') }}
+                  </button>
+                </div>
               </div>
+
               <button
                 type="button"
                 class="mt-2 btn-full btn-calculate"
@@ -997,6 +1796,42 @@ onBeforeUnmount(() => {
               </button>
               <small class="auto-calc-hint">✨ {{ t('settings_auto_calc_hint') }}</small>
               <small class="auto-calc-hint">🎨 {{ t('settings_design_studio_hint') }}</small>
+            </div>
+
+            <!-- Inaktive / verwaiste Stämme -->
+            <div v-if="orphanedBranchGroups.length > 0" class="settings-section orphaned-branches-section">
+              <h3>⚠️ {{ t('lineage_branch_orphans_title') }}</h3>
+              <p class="section-desc">{{ t('lineage_branch_orphans_desc') }}</p>
+              <div
+                v-for="grp in orphanedBranchGroups"
+                :key="grp.rootId"
+                class="orphan-group-card"
+              >
+                <div class="orphan-group-info">
+                  <strong>{{ grp.rootLabel }}</strong>
+                  <span class="orphan-group-meta">
+                    {{ t('settings_proband_branch_count', { count: grp.branches.length }) }}:
+                    {{ grp.sampleNames.join(', ') }}<span v-if="grp.branches.length > 3"> …</span>
+                  </span>
+                </div>
+                <div class="orphan-group-actions">
+                  <button
+                    v-if="grp.personExists"
+                    type="button"
+                    class="btn-sm btn-secondary-inline"
+                    @click="reactivateOrphanedRoot(grp.rootId)"
+                  >
+                    ♻️ {{ t('lineage_branch_reactivate_btn') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-sm btn-danger"
+                    @click="cleanupOrphanGroup(grp.rootId)"
+                  >
+                    🧹 {{ t('lineage_branch_cleanup_orphans_btn') }}
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div v-if="activeTree" class="settings-section">
@@ -1737,6 +2572,62 @@ onBeforeUnmount(() => {
         <button type="button" class="btn-close" @click="emit('close')">
           {{ t('close') }}
         </button>
+      </div>
+    </div>
+
+    <!-- Explizite Bestätigungsmaske beim Entfernen eines Stammahns mit definierten Stämmen -->
+    <div v-if="pendingRemoveProbandWithBranches" class="remove-proband-confirm-overlay" @click.self="cancelRemoveProband">
+      <div class="remove-proband-confirm-card">
+        <h4>⚠️ {{ t('settings_remove_proband_modal_title') }}</h4>
+        <p class="remove-proband-modal-desc">
+          {{
+            t('settings_remove_proband_modal_desc', {
+              name: `${pendingRemoveProbandWithBranches.root.surname || 'N.N.'}, ${pendingRemoveProbandWithBranches.root.given_name || 'N.N.'} (${pendingRemoveProbandWithBranches.root.person_id})`,
+              count: pendingRemoveProbandWithBranches.branches.length,
+            })
+          }}
+        </p>
+        <div class="remove-proband-sample-list">
+          <span
+            v-for="b in pendingRemoveProbandWithBranches.branches.slice(0, 4)"
+            :key="b.id"
+            class="remove-proband-sample-pill"
+          >
+            {{ b.name.trim() || b.anchor_person_id }}
+          </span>
+          <span v-if="pendingRemoveProbandWithBranches.branches.length > 4" class="remove-proband-more">
+            +{{ pendingRemoveProbandWithBranches.branches.length - 4 }}
+          </span>
+        </div>
+
+        <label class="remove-proband-radio-option" :class="{ selected: !removeProbandDeleteBranches }">
+          <input type="radio" :value="false" v-model="removeProbandDeleteBranches" />
+          <div>
+            <strong>{{ t('settings_remove_proband_keep_orphans_title') }}</strong>
+            <small>{{ t('settings_remove_proband_keep_orphans_desc', { count: pendingRemoveProbandWithBranches.branches.length }) }}</small>
+          </div>
+        </label>
+
+        <label class="remove-proband-radio-option danger" :class="{ selected: removeProbandDeleteBranches }">
+          <input type="radio" :value="true" v-model="removeProbandDeleteBranches" />
+          <div>
+            <strong>{{ t('settings_remove_proband_delete_all_title', { count: pendingRemoveProbandWithBranches.branches.length }) }}</strong>
+            <small>{{ t('settings_remove_proband_delete_all_desc') }}</small>
+          </div>
+        </label>
+
+        <div class="remove-proband-modal-actions">
+          <button type="button" class="btn-secondary-inline" @click="cancelRemoveProband">
+            {{ t('settings_confirm_cancel') }}
+          </button>
+          <button
+            type="button"
+            class="btn-danger"
+            @click="confirmRemoveProband(pendingRemoveProbandWithBranches.root.person_id, removeProbandDeleteBranches)"
+          >
+            {{ t('settings_remove_proband_confirm_btn') }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -3194,5 +4085,339 @@ button:disabled {
     border-top: none;
     padding-top: 7px;
   }
+}
+
+.proband-branch-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.orphaned-branches-section {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+.orphan-group-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  margin-top: 6px;
+}
+.orphan-group-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+.orphan-group-meta {
+  font-size: 0.74rem;
+  color: #92400e;
+}
+.orphan-group-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.detached-branches-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  font-size: 0.76rem;
+  color: #92400e;
+}
+.hierarchy-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.hierarchy-tree-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hierarchy-root-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.hierarchy-root-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+.hierarchy-expand-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 5px;
+  font-size: 0.85rem;
+  color: #475569;
+  cursor: pointer;
+  line-height: 1;
+}
+.hierarchy-expand-btn:hover {
+  color: #0f172a;
+}
+.hierarchy-root-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: #0f172a;
+  cursor: pointer;
+}
+.hierarchy-root-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.branch-level-tag.level-root {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.hierarchy-children-panel {
+  padding: 6px 10px 8px 14px;
+  margin-left: 14px;
+  border-left: 2px solid #cbd5e1;
+}
+.hierarchy-branch-ul {
+  margin-top: 0;
+}
+.hierarchy-branch-li {
+  padding-left: 4px;
+}
+.tree-connector-glyph {
+  color: #94a3b8;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.78rem;
+  margin-right: 1px;
+}
+.hierarchy-empty-row {
+  padding: 4px 2px;
+}
+.root-edit-box {
+  padding: 9px 11px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+.hierarchy-inline-add-box,
+.hierarchy-add-proband-box {
+  margin-top: 8px;
+  padding: 10px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+.branch-list-box {
+  max-height: none;
+  overflow-y: visible;
+}
+.branch-li-editing {
+  background: #f8fafc;
+  padding: 8px !important;
+  border-radius: 6px;
+}
+.branch-edit-row-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: #1e293b;
+  margin-bottom: 4px;
+}
+.branch-row-deleted {
+  background: #f1f5f9;
+  color: #64748b !important;
+  padding: 0.4rem 0.5rem !important;
+  border-radius: 4px;
+  opacity: 0.88;
+}
+.branch-deleted-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #475569;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.branch-deleted-name {
+  text-decoration: line-through;
+  color: #64748b;
+}
+.settings-branch-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.branch-dot-sm {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.branch-level-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #475569;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.branch-progenitor-hint {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+.branch-short-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.branch-count-hint {
+  color: #64748b;
+  font-size: 0.72rem;
+}
+.settings-branch-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.settings-branch-edit-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.branch-swatches-inline {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.swatch-circle {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.swatch-circle.active {
+  border-color: #0f172a;
+}
+.branch-add-subpanel {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+}
+.remove-proband-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10050;
+}
+.remove-proband-confirm-card {
+  background: #ffffff;
+  border-radius: 10px;
+  width: min(490px, 92vw);
+  padding: 18px 20px;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.remove-proband-confirm-card h4 {
+  margin: 0;
+  font-size: 1rem;
+  color: #991b1b;
+}
+.remove-proband-modal-desc {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #334155;
+  line-height: 1.45;
+}
+.remove-proband-sample-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.remove-proband-sample-pill {
+  font-size: 0.74rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+}
+.remove-proband-more {
+  font-size: 0.74rem;
+  color: #64748b;
+  align-self: center;
+}
+.remove-proband-radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  cursor: pointer;
+  background: #f8fafc;
+}
+.remove-proband-radio-option.selected {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}
+.remove-proband-radio-option.danger.selected {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+.remove-proband-radio-option div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.remove-proband-radio-option strong {
+  font-size: 0.82rem;
+  color: #0f172a;
+}
+.remove-proband-radio-option small {
+  font-size: 0.74rem;
+  color: #475569;
+  line-height: 1.35;
+}
+.remove-proband-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }
 </style>

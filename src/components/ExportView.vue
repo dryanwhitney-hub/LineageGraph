@@ -13,6 +13,10 @@ interface RootAncestorConfig {
   starting_code: string;
   given_name: string | null;
   surname: string | null;
+  name?: string;
+  short_code?: string;
+  color?: string;
+  notes?: string;
 }
 
 const props = defineProps<{
@@ -24,6 +28,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'select-proband', personId: string): void;
+  (
+    e: 'update-root-metadata',
+    payload: { personId: string; name: string; shortCode?: string; color?: string; notes?: string }
+  ): void;
 }>();
 
 const { t } = useI18n();
@@ -165,6 +173,7 @@ watch(
       v-model:selected-export-root-id="selectedExportRootId"
       v-model:export-start-code="exportStartCode"
       @select-proband="id => emit('select-proband', id)"
+      @update-root-metadata="payload => emit('update-root-metadata', payload)"
     />
 
     <!-- Modul-Ansicht 4: Standardkonformer GEDCOM 5.5.1 Export -->

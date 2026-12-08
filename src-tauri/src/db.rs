@@ -156,6 +156,10 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
         CREATE TABLE IF NOT EXISTS root_ancestors (
             person_id TEXT PRIMARY KEY,
             starting_code TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            short_code TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
             FOREIGN KEY(person_id) REFERENCES individuals(id) ON DELETE CASCADE
         );
 
@@ -193,6 +197,8 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
         CREATE TABLE IF NOT EXISTS latex_book_configs (
             root_person_id TEXT PRIMARY KEY,
             selected_branch_ids_json TEXT NOT NULL DEFAULT '[]',
+            excluded_branch_ids_json TEXT NOT NULL DEFAULT '[]',
+            branches_migrated INTEGER NOT NULL DEFAULT 0,
             lineage_policy TEXT NOT NULL DEFAULT 'patrilinear',
             template_id TEXT NOT NULL DEFAULT 'builtin_book_classic',
             template_config_json TEXT,
@@ -204,6 +210,22 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             updated_at TEXT NOT NULL,
             FOREIGN KEY(root_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS lineage_branches (
+            id TEXT PRIMARY KEY,
+            root_person_id TEXT NOT NULL,
+            anchor_person_id TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            short_code TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(root_person_id, anchor_person_id),
+            FOREIGN KEY(root_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE,
+            FOREIGN KEY(anchor_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_lineage_branches_root ON lineage_branches(root_person_id);
+        CREATE INDEX IF NOT EXISTS idx_lineage_branches_anchor ON lineage_branches(anchor_person_id);
 
         CREATE TABLE IF NOT EXISTS research_tasks (
             id TEXT PRIMARY KEY,
@@ -536,12 +558,104 @@ pub fn ensure_design_v3_schema(conn: &Connection) -> Result<()> {
         }
     }
 
+    let ra_cols = table_column_names(conn, "root_ancestors")?;
+    if !ra_cols.is_empty() {
+        for (col, ddl) in [
+            ("name", "ALTER TABLE root_ancestors ADD COLUMN name TEXT NOT NULL DEFAULT ''"),
+            ("short_code", "ALTER TABLE root_ancestors ADD COLUMN short_code TEXT NOT NULL DEFAULT ''"),
+            ("color", "ALTER TABLE root_ancestors ADD COLUMN color TEXT NOT NULL DEFAULT ''"),
+            ("notes", "ALTER TABLE root_ancestors ADD COLUMN notes TEXT NOT NULL DEFAULT ''"),
+        ] {
+            if !ra_cols.contains(col) {
+                conn.execute(ddl, [])?;
+            }
+        }
+    }
+
     let lbc_cols = table_column_names(conn, "latex_book_configs")?;
-    if !lbc_cols.is_empty() && !lbc_cols.contains("template_config_json") {
-        conn.execute(
-            "ALTER TABLE latex_book_configs ADD COLUMN template_config_json TEXT",
-            [],
-        )?;
+    let lb_cols = table_column_names(conn, "lineage_branches")?;
+    if !lbc_cols.is_empty() {
+        if !lbc_cols.contains("template_config_json") {
+            conn.execute(
+                "ALTER TABLE latex_book_configs ADD COLUMN template_config_json TEXT",
+                [],
+            )?;
+        }
+        if !lbc_cols.contains("excluded_branch_ids_json") {
+            conn.execute(
+                "ALTER TABLE latex_book_configs ADD COLUMN excluded_branch_ids_json TEXT NOT NULL DEFAULT '[]'",
+                [],
+            )?;
+        }
+        if !lbc_cols.contains("branches_migrated") {
+            conn.execute(
+                "ALTER TABLE latex_book_configs ADD COLUMN branches_migrated INTEGER NOT NULL DEFAULT 0",
+                [],
+            )?;
+        }
+
+        // One-time idempotent migration of selected_branch_ids_json -> lineage_branches
+        if !lb_cols.is_empty() {
+            let pending_migrations: Vec<(String, String, String)> = {
+                let mut stmt = conn.prepare(
+                    "SELECT root_person_id, selected_branch_ids_json, updated_at
+                     FROM latex_book_configs
+                     WHERE COALESCE(branches_migrated, 0) = 0",
+                )?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })?;
+                rows.filter_map(Result::ok).collect()
+            };
+
+            for (root_person_id, json_str, updated_at) in pending_migrations {
+                if let Ok(anchor_ids) = serde_json::from_str::<Vec<String>>(&json_str) {
+                    for anchor_id in anchor_ids {
+                        let anchor_trimmed = anchor_id.trim();
+                        if anchor_trimmed.is_empty() || anchor_trimmed == root_person_id {
+                            continue;
+                        }
+                        // Ensure both referenced individuals exist before inserting into lineage_branches
+                        let root_exists: bool = conn
+                            .query_row(
+                                "SELECT EXISTS(SELECT 1 FROM individuals WHERE id = ?1)",
+                                [&root_person_id],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or(false);
+                        let anchor_exists: bool = conn
+                            .query_row(
+                                "SELECT EXISTS(SELECT 1 FROM individuals WHERE id = ?1)",
+                                [anchor_trimmed],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or(false);
+                        if root_exists && anchor_exists {
+                            let branch_id = uuid::Uuid::new_v4().to_string();
+                            let ts = if updated_at.trim().is_empty() {
+                                chrono::Utc::now().to_rfc3339()
+                            } else {
+                                updated_at.clone()
+                            };
+                            conn.execute(
+                                "INSERT OR IGNORE INTO lineage_branches
+                                 (id, root_person_id, anchor_person_id, name, short_code, color, notes, created_at, updated_at)
+                                 VALUES (?1, ?2, ?3, '', '', '', '', ?4, ?4)",
+                                rusqlite::params![branch_id, root_person_id, anchor_trimmed, ts],
+                            )?;
+                        }
+                    }
+                }
+                conn.execute(
+                    "UPDATE latex_book_configs SET branches_migrated = 1 WHERE root_person_id = ?1",
+                    [&root_person_id],
+                )?;
+            }
+        }
     }
 
     Ok(())

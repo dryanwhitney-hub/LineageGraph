@@ -12,11 +12,14 @@ import {
   type DesignTreeBundleDto,
 } from '../../composables/useDesignStudioStore';
 import type { LineagePolicy } from '../../domain/design/sceneTypes';
+import { useLineageBranches } from '../../composables/useLineageBranches';
+import { formatBranchRefLabel } from '../../domain/lineage/branchHierarchy';
 import {
   DEFAULT_LATEX_TEMPLATES,
   generateLatexExport,
   generateStarterMainTex,
   normalizeLatexTemplateConfig,
+  type DetectedBranchInfo,
   type LatexExportResult,
   type LatexTemplateConfig,
   type LatexTemplateEntry,
@@ -29,11 +32,17 @@ interface RootAncestorConfig {
   starting_code: string;
   given_name: string | null;
   surname: string | null;
+  name?: string;
+  short_code?: string;
+  color?: string;
+  notes?: string;
 }
 
 interface LatexBookConfigDto {
   root_person_id: string;
   selected_branch_ids_json: string;
+  excluded_branch_ids_json: string;
+  branches_migrated: boolean;
   lineage_policy: string;
   template_id: string;
   template_config_json: string | null;
@@ -94,6 +103,10 @@ const emit = defineEmits<{
   (e: 'update:selectedExportRootId', value: string): void;
   (e: 'update:exportStartCode', value: string): void;
   (e: 'select-proband', personId: string): void;
+  (
+    e: 'update-root-metadata',
+    payload: { personId: string; name: string; shortCode?: string; color?: string; notes?: string }
+  ): void;
 }>();
 
 const { t, locale } = useI18n();
@@ -115,11 +128,59 @@ const lineagePolicy = ref<LineagePolicy>('patrilinear');
 const latexMaxGenerations = ref<number>(20);
 const includeAncestorsBlock = ref<boolean>(false);
 const selectedBranchIds = ref<string[]>([]);
+const excludedBranchIds = ref<string[]>([]);
 const useManualBranchSelection = ref<boolean>(true);
 const branchSplitGeneration = ref<number>(3);
 const branchFilterQuery = ref('');
 const bookTitle = ref('');
 const bookSubtitle = ref('');
+
+const {
+  allLineageBranches,
+  loadLineageBranches,
+  upsertLineageBranch,
+  deleteLineageBranch,
+  bulkCreateLineageBranches,
+  getBranchesForRoot,
+} = useLineageBranches();
+
+const showAddCentralBranchDrawer = ref(false);
+const addBranchAnchorId = ref('');
+const addBranchCustomName = ref('');
+const editingCentralAnchorId = ref<string | null>(null);
+const editingCentralName = ref('');
+const editingRootFriendlyInline = ref(false);
+const editingRootFriendlyName = ref('');
+const confirmDeleteCentralBranchId = ref<string | null>(null);
+const isBranchMutationRunning = ref(false);
+
+function startInlineRootRename() {
+  if (!latexExportResult.value) return;
+  editingCentralAnchorId.value = null;
+  editingRootFriendlyName.value = latexExportResult.value.rootCustomName || '';
+  editingRootFriendlyInline.value = true;
+}
+
+function cancelInlineRootRename() {
+  editingRootFriendlyInline.value = false;
+  editingRootFriendlyName.value = '';
+}
+
+function saveInlineRootRename() {
+  if (!latexExportResult.value) return;
+  const activeRoot = props.rootAncestors.find(
+    r => r.person_id === latexExportResult.value?.rootPersonId
+  );
+  emit('update-root-metadata', {
+    personId: latexExportResult.value.rootPersonId,
+    name: editingRootFriendlyName.value.trim(),
+    shortCode: activeRoot?.short_code || '',
+    color: activeRoot?.color || '',
+    notes: activeRoot?.notes || '',
+  });
+  editingRootFriendlyInline.value = false;
+  editingRootFriendlyName.value = '';
+}
 
 // Optionale Design-Studio-Teilbäume für den aktuellen Stammahn (nur Einmal-Übernahme)
 const designSubtreeAnchorIds = ref<string[]>([]);
@@ -309,6 +370,7 @@ async function handleDeleteLatexTemplate() {
 async function loadBookConfigForRoot(rootId: string) {
   if (!rootId) return;
   isHydratingConfig = true;
+  let needsTemplateVersionPersist = false;
   try {
     loadLocalBookTargetDir(rootId);
     const cfg = await invoke<LatexBookConfigDto | null>('get_latex_book_config', {
@@ -322,6 +384,14 @@ async function loadBookConfigForRoot(rootId: string) {
           : [];
       } catch {
         selectedBranchIds.value = [];
+      }
+      try {
+        const parsedExcl = JSON.parse(cfg.excluded_branch_ids_json || '[]');
+        excludedBranchIds.value = Array.isArray(parsedExcl)
+          ? parsedExcl.filter((x): x is string => typeof x === 'string')
+          : [];
+      } catch {
+        excludedBranchIds.value = [];
       }
       useManualBranchSelection.value = true;
       lineagePolicy.value =
@@ -338,6 +408,9 @@ async function loadBookConfigForRoot(rootId: string) {
         try {
           const parsedTpl = JSON.parse(cfg.template_config_json) as Partial<LatexTemplateConfig>;
           if (parsedTpl && typeof parsedTpl === 'object') {
+            if (typeof parsedTpl.templateVersion !== 'number' || parsedTpl.templateVersion < 2) {
+              needsTemplateVersionPersist = true;
+            }
             activeLatexTemplate.value = normalizeLatexTemplateConfig({
               ...parsedTpl,
               id: selectedLatexTemplateId.value,
@@ -351,6 +424,7 @@ async function loadBookConfigForRoot(rootId: string) {
     } else {
       // Standard-Initialzustand für einen neuen Stammahn (keine Vor-Selektion überschreiben)
       selectedBranchIds.value = [];
+      excludedBranchIds.value = [];
       useManualBranchSelection.value = true;
       lineagePolicy.value = 'patrilinear';
       latexMaxGenerations.value = 20;
@@ -364,6 +438,9 @@ async function loadBookConfigForRoot(rootId: string) {
     console.warn('Could not load latex book config:', err);
   } finally {
     isHydratingConfig = false;
+    if (needsTemplateVersionPersist) {
+      scheduleSaveBookConfig();
+    }
   }
 }
 
@@ -375,6 +452,8 @@ async function persistBookConfigNow(explicitRootId?: string) {
       config: {
         root_person_id: rootId,
         selected_branch_ids_json: JSON.stringify(selectedBranchIds.value),
+        excluded_branch_ids_json: JSON.stringify(excludedBranchIds.value),
+        branches_migrated: true,
         lineage_policy: lineagePolicy.value,
         template_id: selectedLatexTemplateId.value,
         template_config_json: JSON.stringify(activeLatexTemplate.value),
@@ -416,6 +495,7 @@ function scheduleSaveBookConfig() {
 watch(
   [
     selectedBranchIds,
+    excludedBranchIds,
     lineagePolicy,
     selectedLatexTemplateId,
     activeLatexTemplate,
@@ -443,7 +523,11 @@ async function hydrateForCurrentTreeAndRoot(rootId: string, treeName: string, fo
 
   await loadLatexTemplates();
   if (reqId !== hydrateRequestSeq) return;
-  await Promise.all([loadBookConfigForRoot(rootId), loadDesignSubtreesForRoot(rootId)]);
+  await Promise.all([
+    loadBookConfigForRoot(rootId),
+    loadDesignSubtreesForRoot(rootId),
+    loadLineageBranches(),
+  ]);
   if (reqId !== hydrateRequestSeq) return;
 
   if (bookTargetDir.value.trim()) {
@@ -482,6 +566,11 @@ watch(
   }
 );
 
+const centralBranchesForRoot = computed(() => {
+  void allLineageBranches.value;
+  return getBranchesForRoot(effectiveRootPersonId.value);
+});
+
 // Export-Ergebnis live berechnen (abgesichert, damit ein Daten-Fehler niemals das UI/Modals blockiert)
 const latexExportResult = computed<LatexExportResult | null>(() => {
   if (!effectiveRootPersonId.value || props.persons.length === 0) return null;
@@ -496,6 +585,8 @@ const latexExportResult = computed<LatexExportResult | null>(() => {
       maxGenerations: Math.max(1, Math.min(50, Number(latexMaxGenerations.value) || 20)),
       includeAncestorsBlock: includeAncestorsBlock.value,
       selectedBranchIds: selectedBranchIds.value,
+      definedBranches: centralBranchesForRoot.value,
+      excludedBranchIds: excludedBranchIds.value,
       useManualBranchSelection: useManualBranchSelection.value,
       branchSplitGeneration: branchSplitGeneration.value,
       existingIntroFiles: directoryInspection.value?.existing_intro_files || [],
@@ -543,15 +634,31 @@ const previewSheetStyle = computed(() => ({
   '--entry-spacing-em': `${activeLatexTemplate.value.entrySpacingEm ?? 0.45}em`,
 }));
 
-// Hierarchische Stamm-Auswahl
-const filteredAvailableBranches = computed(() => {
+// Hierarchische Stamm-Auswahl (zentrale lineage_branches + pro-Buch Ausschlussliste)
+const centralAnchorIdSet = computed(
+  () => new Set(centralBranchesForRoot.value.map(b => b.anchor_person_id))
+);
+
+const centralAvailableBranches = computed(() => {
   const all = latexExportResult.value?.allAvailableBranches || [];
+  return all.filter(b => centralAnchorIdSet.value.has(b.personId));
+});
+
+const unbranchedCandidates = computed(() => {
+  const all = latexExportResult.value?.allAvailableBranches || [];
+  return all.filter(b => !centralAnchorIdSet.value.has(b.personId));
+});
+
+const filteredCentralBranches = computed(() => {
   const q = branchFilterQuery.value.trim().toLowerCase();
-  if (!q) return all;
-  return all.filter(
+  const list = centralAvailableBranches.value;
+  if (!q) return list;
+  return list.filter(
     b =>
+      b.customName.toLowerCase().includes(q) ||
       b.name.toLowerCase().includes(q) ||
       b.code.toLowerCase().includes(q) ||
+      b.shortCode.toLowerCase().includes(q) ||
       `gen. ${b.generation}`.includes(q)
   );
 });
@@ -560,31 +667,105 @@ const activeBranchIdSet = computed(
   () => new Set((latexExportResult.value?.activeSplitBranches || []).map(b => b.personId))
 );
 
-function preselectBranchesByGeneration(gen: number) {
-  branchSplitGeneration.value = gen;
-  useManualBranchSelection.value = true;
-  const all = latexExportResult.value?.allAvailableBranches || [];
-  selectedBranchIds.value = all.filter(b => b.generation === gen).map(b => b.personId);
-}
-
-function adoptDesignSubtreesAsBranches() {
-  if (designSubtreeAnchorIds.value.length === 0) return;
-  useManualBranchSelection.value = true;
-  selectedBranchIds.value = [...designSubtreeAnchorIds.value];
-}
-
-function clearAllBranchSelections() {
-  useManualBranchSelection.value = true;
-  selectedBranchIds.value = [];
-}
-
-function toggleBranchSelection(personId: string) {
-  useManualBranchSelection.value = true;
-  if (selectedBranchIds.value.includes(personId)) {
-    selectedBranchIds.value = selectedBranchIds.value.filter(id => id !== personId);
+function toggleBranchExclusion(personId: string) {
+  if (excludedBranchIds.value.includes(personId)) {
+    excludedBranchIds.value = excludedBranchIds.value.filter(id => id !== personId);
   } else {
-    selectedBranchIds.value = [...selectedBranchIds.value, personId];
+    excludedBranchIds.value = [...excludedBranchIds.value, personId];
   }
+}
+
+async function addCentralBranchesByGeneration(gen: number) {
+  if (!effectiveRootPersonId.value) return;
+  const ids = (latexExportResult.value?.allAvailableBranches || [])
+    .filter(b => b.generation === gen && !centralAnchorIdSet.value.has(b.personId))
+    .map(b => b.personId);
+  if (ids.length === 0) return;
+  try {
+    isBranchMutationRunning.value = true;
+    await bulkCreateLineageBranches(effectiveRootPersonId.value, ids);
+  } finally {
+    isBranchMutationRunning.value = false;
+  }
+}
+
+async function adoptDesignSubtreesAsBranches() {
+  if (!effectiveRootPersonId.value || designSubtreeAnchorIds.value.length === 0) return;
+  try {
+    isBranchMutationRunning.value = true;
+    await bulkCreateLineageBranches(effectiveRootPersonId.value, designSubtreeAnchorIds.value);
+  } finally {
+    isBranchMutationRunning.value = false;
+  }
+}
+
+async function addSingleCentralBranchFromExport() {
+  if (!effectiveRootPersonId.value || !addBranchAnchorId.value) return;
+  try {
+    isBranchMutationRunning.value = true;
+    await upsertLineageBranch({
+      root_person_id: effectiveRootPersonId.value,
+      anchor_person_id: addBranchAnchorId.value,
+      name: addBranchCustomName.value.trim(),
+    });
+    excludedBranchIds.value = excludedBranchIds.value.filter(id => id !== addBranchAnchorId.value);
+    addBranchAnchorId.value = '';
+    addBranchCustomName.value = '';
+  } finally {
+    isBranchMutationRunning.value = false;
+  }
+}
+
+function startInlineBranchRename(b: DetectedBranchInfo) {
+  editingCentralAnchorId.value = b.personId;
+  editingCentralName.value = b.customName || '';
+}
+
+function cancelInlineBranchRename() {
+  editingCentralAnchorId.value = null;
+  editingCentralName.value = '';
+}
+
+async function saveInlineBranchRename(b: DetectedBranchInfo) {
+  if (!effectiveRootPersonId.value) return;
+  try {
+    isBranchMutationRunning.value = true;
+    await upsertLineageBranch({
+      id: b.centralBranchId || null,
+      root_person_id: effectiveRootPersonId.value,
+      anchor_person_id: b.personId,
+      name: editingCentralName.value.trim(),
+      short_code: b.shortCode || '',
+      color: b.color || '',
+      notes: b.notes || '',
+    });
+    editingCentralAnchorId.value = null;
+    editingCentralName.value = '';
+  } finally {
+    isBranchMutationRunning.value = false;
+  }
+}
+
+async function removeCentralBranchFromExport(b: DetectedBranchInfo) {
+  if (!b.centralBranchId) return;
+  try {
+    isBranchMutationRunning.value = true;
+    confirmDeleteCentralBranchId.value = null;
+    await deleteLineageBranch(b.centralBranchId);
+    excludedBranchIds.value = excludedBranchIds.value.filter(id => id !== b.personId);
+  } finally {
+    isBranchMutationRunning.value = false;
+  }
+}
+
+function getBranchIntroDisplayLabel(b: DetectedBranchInfo): string {
+  const refLbl = formatBranchRefLabel(
+    b.code,
+    b.customName,
+    effectiveExportLocale.value,
+    activeLatexTemplate.value.branchHeadingStyle || 'name_with_progenitor'
+  );
+  return `${refLbl} — ${b.name}`;
 }
 
 // Verzeichnis-Inspektion (debounced & race-safe)
@@ -927,44 +1108,71 @@ onUnmounted(() => {
           </label>
         </section>
 
-        <!-- Karte 2: Hierarchischer Stamm-Zuschnitt & Intros -->
+        <!-- Karte 2: Hierarchische Stämme & Intros (aus zentralen lineage_branches) -->
         <section v-if="latexExportResult" class="export-card">
           <div class="card-header-row">
             <h4 class="card-title">2. {{ t('export_latex_branch_split_title') }}</h4>
-            <span class="mini-count-badge">
-              {{ latexExportResult.activeSplitBranches.length }} {{ t('export_latex_branches_lbl') }}
-            </span>
+            <div class="card-header-badges">
+              <span class="mini-count-badge">
+                {{ latexExportResult.activeSplitBranches.length }} / {{ centralAvailableBranches.length }} {{ t('export_latex_branches_lbl') }}
+              </span>
+              <button
+                type="button"
+                class="btn-mini-action"
+                @click="showAddCentralBranchDrawer = !showAddCentralBranchDrawer"
+              >
+                {{ showAddCentralBranchDrawer ? '✕' : '➕ ' + t('lineage_branch_add_central_short') }}
+              </button>
+            </div>
           </div>
 
-          <div class="branch-quick-actions">
+          <div v-if="showAddCentralBranchDrawer" class="branch-central-add-box">
             <div class="gen-preselect-row">
-              <span class="mini-lbl">{{ t('export_latex_preselect_gen') }}:</span>
+              <span class="mini-lbl">{{ t('lineage_branch_quick_create_gen') }}:</span>
               <button
                 v-for="g in latexExportResult.detectedGenerations.filter(x => x.generation >= 2 && x.branchesWithChildrenCount > 0)"
                 :key="g.generation"
                 type="button"
                 class="gen-chip-btn"
-                @click="preselectBranchesByGeneration(g.generation)"
+                :disabled="isBranchMutationRunning"
+                @click="addCentralBranchesByGeneration(g.generation)"
               >
-                Gen. {{ g.generation }} ({{ g.branchesWithChildrenCount }})
-              </button>
-              <button
-                v-if="selectedBranchIds.length > 0"
-                type="button"
-                class="gen-chip-btn clear-chip"
-                @click="clearAllBranchSelections"
-              >
-                ✕ {{ t('export_latex_clear_branches_btn') }}
+                + Gen. {{ g.generation }} ({{ g.branchesWithChildrenCount }})
               </button>
             </div>
             <button
               v-if="designSubtreeAnchorIds.length > 0"
               type="button"
               class="btn-mini-action"
+              :disabled="isBranchMutationRunning"
               @click="adoptDesignSubtreesAsBranches"
             >
               🎨 {{ t('export_latex_adopt_design_subtrees') }} ({{ designSubtreeAnchorIds.length }})
             </button>
+            <div v-if="unbranchedCandidates.length > 0" class="central-single-add-row">
+              <select v-model="addBranchAnchorId" class="export-select compact">
+                <option value="">{{ t('lineage_branch_select_candidate_placeholder') }}</option>
+                <option v-for="cand in unbranchedCandidates" :key="cand.personId" :value="cand.personId">
+                  [{{ cand.code }}] {{ cand.name }} (G{{ cand.generation }})
+                </option>
+              </select>
+              <div class="central-single-add-inputs">
+                <input
+                  v-model="addBranchCustomName"
+                  type="text"
+                  class="export-input compact"
+                  :placeholder="t('lineage_branch_name_placeholder')"
+                />
+                <button
+                  type="button"
+                  class="btn-mini-action"
+                  :disabled="!addBranchAnchorId || isBranchMutationRunning"
+                  @click="addSingleCentralBranchFromExport"
+                >
+                  ➕ {{ t('add_btn') }}
+                </button>
+              </div>
+            </div>
           </div>
 
           <input
@@ -975,65 +1183,174 @@ onUnmounted(() => {
           />
 
           <div class="branch-checklist">
-            <!-- Hauptkapitel (Ebene 1) mit Intro-Aktion -->
+            <!-- Hauptkapitel (Ebene 1) mit Friendly Name & Intro-Aktion -->
             <div class="branch-check-row root-chapter-row">
-              <div class="branch-main-info">
-                <span class="level-badge level-1">E1</span>
-                <span class="branch-code-badge">[{{ latexExportResult.rootCode }}]</span>
-                <span class="branch-name-txt">{{ latexExportResult.rootFullName }}</span>
+              <template v-if="!editingRootFriendlyInline">
+                <div class="branch-main-info">
+                  <span
+                    v-if="latexExportResult.rootColor"
+                    class="export-branch-color-dot"
+                    :style="{ backgroundColor: latexExportResult.rootColor }"
+                  ></span>
+                  <span class="level-badge level-1">E1</span>
+                  <span class="branch-code-badge">[{{ latexExportResult.rootCode }}]</span>
+                  <span class="branch-name-txt">
+                    {{ latexExportResult.rootCustomName || latexExportResult.rootFullName }}
+                    <small v-if="latexExportResult.rootCustomName" class="branch-progenitor-sub">
+                      ({{ latexExportResult.rootFullName }})
+                    </small>
+                  </span>
+                  <span v-if="latexExportResult.rootShortCode" class="branch-code-badge">
+                    {{ latexExportResult.rootShortCode }}
+                  </span>
+                </div>
+                <div class="branch-row-inline-actions">
+                  <button
+                    v-if="rootAncestors.some(r => r.person_id === latexExportResult?.rootPersonId)"
+                    type="button"
+                    class="btn-branch-icon"
+                    :title="t('lineage_branch_edit_btn')"
+                    @click.stop="startInlineRootRename"
+                  >
+                    ✏️
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-intro-inline"
+                    :class="{ exists: latexExportResult.rootIntroExists }"
+                    :disabled="isOpeningIntroPath === latexExportResult.rootIntroRelPath"
+                    :title="latexExportResult.rootIntroRelPath"
+                    @click="createOrOpenIntroFile(latexExportResult.rootIntroRelPath, `${latexExportResult.rootCustomName || t('lineage_branch_level_main')} [${latexExportResult.rootCode}] — ${latexExportResult.rootFullName}`)"
+                  >
+                    {{ latexExportResult.rootIntroExists ? '✍️ ' + t('export_latex_intro_open_short') : '➕ ' + t('export_latex_intro_create_short') }}
+                  </button>
+                </div>
+              </template>
+              <div v-else class="branch-inline-rename-row">
+                <input
+                  v-model="editingRootFriendlyName"
+                  type="text"
+                  class="export-input compact"
+                  :placeholder="t('lineage_branch_main_name_placeholder')"
+                  @keyup.enter="saveInlineRootRename"
+                  @keyup.esc="cancelInlineRootRename"
+                />
+                <button type="button" class="btn-branch-icon" @click="saveInlineRootRename">💾</button>
+                <button type="button" class="btn-branch-icon" @click="cancelInlineRootRename">✕</button>
               </div>
-              <button
-                type="button"
-                class="btn-intro-inline"
-                :class="{ exists: latexExportResult.rootIntroExists }"
-                :disabled="isOpeningIntroPath === latexExportResult.rootIntroRelPath"
-                :title="latexExportResult.rootIntroRelPath"
-                @click="createOrOpenIntroFile(latexExportResult.rootIntroRelPath, `Hauptstamm [${latexExportResult.rootCode}] — ${latexExportResult.rootFullName}`)"
-              >
-                {{ latexExportResult.rootIntroExists ? '✍️ ' + t('export_latex_intro_open_short') : '➕ ' + t('export_latex_intro_create_short') }}
-              </button>
             </div>
 
-            <!-- Hierarchische Stamm-Kandidaten -->
+            <!-- Zentrale Stämme & Substämme (Checkbox = in diesem Buch enthalten) -->
             <div
-              v-for="b in filteredAvailableBranches"
+              v-for="b in filteredCentralBranches"
               :key="b.personId"
               class="branch-check-row"
-              :class="{ selected: activeBranchIdSet.has(b.personId) }"
+              :class="{ selected: activeBranchIdSet.has(b.personId), excluded: !activeBranchIdSet.has(b.personId) }"
               :style="{ paddingLeft: `${8 + Math.min(b.treeDepth, 5) * 14}px` }"
             >
-              <label class="branch-check-label">
+              <template v-if="editingCentralAnchorId !== b.personId">
+                <label class="branch-check-label">
+                  <input
+                    type="checkbox"
+                    :checked="activeBranchIdSet.has(b.personId)"
+                    @change="toggleBranchExclusion(b.personId)"
+                  />
+                  <span
+                    v-if="b.color"
+                    class="export-branch-color-dot"
+                    :style="{ backgroundColor: b.color }"
+                  ></span>
+                  <span
+                    v-if="activeBranchIdSet.has(b.personId)"
+                    class="level-badge"
+                    :class="`level-${Math.min(b.headingLevel, 4)}`"
+                  >
+                    E{{ b.headingLevel }}
+                  </span>
+                  <span class="branch-code-badge">[{{ b.code }}]</span>
+                  <span class="branch-name-txt" :title="b.customName ? `${b.customName} (${b.name})` : b.name">
+                    {{ b.customName || b.name }}
+                    <small v-if="b.customName" class="branch-progenitor-sub">({{ b.name }})</small>
+                  </span>
+                  <span v-if="b.shortCode" class="branch-code-badge">{{ b.shortCode }}</span>
+                  <span class="branch-meta-txt">G{{ b.generation }} · {{ b.totalDescendantCount }}</span>
+                </label>
+                <div class="branch-row-inline-actions">
+                  <template v-if="b.centralBranchId && confirmDeleteCentralBranchId === b.centralBranchId">
+                    <button
+                      type="button"
+                      class="btn-branch-icon danger"
+                      :disabled="isBranchMutationRunning"
+                      @click.stop="removeCentralBranchFromExport(b)"
+                    >
+                      {{ t('settings_confirm_yes') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-branch-icon"
+                      @click.stop="confirmDeleteCentralBranchId = null"
+                    >
+                      ✕
+                    </button>
+                  </template>
+                  <template v-else>
+                    <button
+                      type="button"
+                      class="btn-branch-icon"
+                      :title="t('lineage_branch_edit_btn')"
+                      @click.stop="startInlineBranchRename(b)"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      v-if="b.centralBranchId"
+                      type="button"
+                      class="btn-branch-icon danger"
+                      :title="t('lineage_branch_delete_btn')"
+                      :disabled="isBranchMutationRunning"
+                      @click.stop="confirmDeleteCentralBranchId = b.centralBranchId"
+                    >
+                      🗑️
+                    </button>
+                    <button
+                      v-if="activeBranchIdSet.has(b.personId)"
+                      type="button"
+                      class="btn-intro-inline"
+                      :class="{ exists: b.introExists }"
+                      :disabled="isOpeningIntroPath === b.introRelPath"
+                      :title="b.introRelPath"
+                      @click.stop="createOrOpenIntroFile(b.introRelPath, getBranchIntroDisplayLabel(b))"
+                    >
+                      {{ b.introExists ? '✍️' : '➕' }}
+                    </button>
+                  </template>
+                </div>
+              </template>
+              <div v-else class="branch-inline-rename-row">
                 <input
-                  type="checkbox"
-                  :checked="activeBranchIdSet.has(b.personId)"
-                  @change="toggleBranchSelection(b.personId)"
+                  v-model="editingCentralName"
+                  type="text"
+                  class="export-input compact"
+                  :placeholder="t('lineage_branch_name_placeholder')"
+                  @keyup.enter="saveInlineBranchRename(b)"
+                  @keyup.esc="cancelInlineBranchRename"
                 />
-                <span
-                  v-if="activeBranchIdSet.has(b.personId)"
-                  class="level-badge"
-                  :class="`level-${Math.min(b.headingLevel, 4)}`"
+                <button
+                  type="button"
+                  class="btn-branch-icon"
+                  :disabled="isBranchMutationRunning"
+                  @click="saveInlineBranchRename(b)"
                 >
-                  E{{ b.headingLevel }}
-                </span>
-                <span class="branch-code-badge">[{{ b.code }}]</span>
-                <span class="branch-name-txt" :title="b.name">{{ b.name }}</span>
-                <span class="branch-meta-txt">G{{ b.generation }} · {{ b.totalDescendantCount }}</span>
-              </label>
-              <button
-                v-if="activeBranchIdSet.has(b.personId)"
-                type="button"
-                class="btn-intro-inline"
-                :class="{ exists: b.introExists }"
-                :disabled="isOpeningIntroPath === b.introRelPath"
-                :title="b.introRelPath"
-                @click.stop="createOrOpenIntroFile(b.introRelPath, `Stamm [${b.code}] — ${b.name}`)"
-              >
-                {{ b.introExists ? '✍️' : '➕' }}
-              </button>
+                  💾
+                </button>
+                <button type="button" class="btn-branch-icon" @click="cancelInlineBranchRename">
+                  ✕
+                </button>
+              </div>
             </div>
 
-            <div v-if="filteredAvailableBranches.length === 0" class="hint-text pad-xs">
-              {{ t('export_latex_no_branches') }}
+            <div v-if="filteredCentralBranches.length === 0" class="hint-text pad-xs">
+              {{ centralAvailableBranches.length === 0 ? t('lineage_branch_export_empty_hint') : t('export_latex_no_branches') }}
             </div>
           </div>
         </section>
@@ -1914,5 +2231,81 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   color: #64748b;
+}
+
+.card-header-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.branch-central-add-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.central-single-add-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.central-single-add-inputs {
+  display: flex;
+  gap: 4px;
+}
+
+.export-branch-color-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.branch-progenitor-sub {
+  color: #64748b;
+  font-weight: 400;
+}
+
+.branch-row-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.btn-branch-icon {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.btn-branch-icon:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.btn-branch-icon.danger:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.branch-inline-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.branch-check-row.excluded {
+  opacity: 0.65;
 }
 </style>

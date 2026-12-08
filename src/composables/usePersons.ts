@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { DEFAULT_CARD_CONFIG, type DesignCardConfig } from '../types/design';
 import type { AddPersonPayload } from '../components/modals/AddPersonModal.vue';
+import { useLineageBranches } from './useLineageBranches';
 
 export interface ProbandData {
   henry_code: string;
@@ -109,6 +110,10 @@ export interface RootAncestorConfig {
   starting_code: string;
   given_name: string | null;
   surname: string | null;
+  name?: string;
+  short_code?: string;
+  color?: string;
+  notes?: string;
 }
 
 export interface SpouseResolution {
@@ -527,6 +532,7 @@ export function usePersons(
 
   const selectedRootId = ref<string>('');
   const newRootCode = ref<string>('1');
+  const newRootName = ref<string>('');
   const rootSearchQuery = ref<string>('');
   const activeProbandTab = ref<string | null>(null);
 
@@ -1128,32 +1134,73 @@ export function usePersons(
     } catch (e) {}
   }
 
-  async function addRootAncestor() {
-    if (!selectedRootId.value || !newRootCode.value) return;
+  async function addRootAncestor(
+    overridePersonId?: string,
+    overrideStartingCode?: string,
+    overrideName?: string
+  ) {
+    const pid = (overridePersonId ?? selectedRootId.value).trim();
+    const code = (overrideStartingCode ?? newRootCode.value).trim() || '1';
+    const branchName = (overrideName ?? newRootName.value).trim();
+    if (!pid || !code) return;
     try {
       isLoading.value = true;
       await invoke('add_root_ancestor', {
-        personId: selectedRootId.value,
-        startingCode: newRootCode.value,
+        personId: pid,
+        startingCode: code,
+        name: branchName || null,
+        shortCode: null,
+        color: null,
+        notes: null,
       });
-      selectedRootId.value = '';
-      newRootCode.value = '1';
+      if (!overridePersonId) {
+        selectedRootId.value = '';
+        newRootCode.value = '1';
+        newRootName.value = '';
+      }
       await invoke('calculate_henry_codes_from_roots');
       await loadPersons();
       await loadRootAncestors();
+      await useLineageBranches().loadLineageBranches();
     } catch (e) {
     } finally {
       isLoading.value = false;
     }
   }
 
-  async function removeRootAncestor(personId: string) {
+  async function updateRootAncestorMetadata(payload: {
+    personId: string;
+    name: string;
+    shortCode?: string;
+    color?: string;
+    notes?: string;
+  }): Promise<RootAncestorConfig | null> {
+    const updated = await invoke<RootAncestorConfig>('update_root_ancestor_metadata', {
+      personId: payload.personId,
+      name: (payload.name || '').trim(),
+      shortCode: (payload.shortCode || '').trim(),
+      color: (payload.color || '').trim(),
+      notes: (payload.notes || '').trim(),
+    });
+    const idx = rootAncestors.value.findIndex(r => r.person_id === updated.person_id);
+    if (idx >= 0) {
+      const next = [...rootAncestors.value];
+      next[idx] = updated;
+      rootAncestors.value = next;
+    } else {
+      await loadRootAncestors();
+    }
+    return updated;
+  }
+
+  async function removeRootAncestor(personId: string, deleteBranches = false) {
     try {
       isLoading.value = true;
-      await invoke('remove_root_ancestor', { personId });
+      await invoke('remove_root_ancestor', { personId, deleteBranches });
       await invoke('calculate_henry_codes_from_roots');
       await loadPersons();
       await loadRootAncestors();
+      await useLineageBranches().loadLineageBranches();
     } catch (e) {
     } finally {
       isLoading.value = false;
@@ -1187,6 +1234,7 @@ export function usePersons(
       if (!isEditing.value) {
         await loadPersons();
         await loadRootAncestors();
+        await useLineageBranches().loadLineageBranches();
         if (selectedPerson.value) {
           await loadDetails(selectedPerson.value.id);
         }
@@ -1197,6 +1245,7 @@ export function usePersons(
       const [freshPersons, freshRoots] = await Promise.all([
         invoke<Person[]>('get_all_persons'),
         invoke<RootAncestorConfig[]>('get_root_ancestors'),
+        useLineageBranches().loadLineageBranches(),
       ]);
       rootAncestors.value = freshRoots;
 
@@ -1781,6 +1830,7 @@ export function usePersons(
         editedPersons.value = new Map();
         baseEditedPersons.value = new Map();
         rootAncestors.value = [];
+        useLineageBranches().clearLineageBranches();
         options?.onEnsureTableView?.();
         return;
       }
@@ -1790,6 +1840,7 @@ export function usePersons(
         await invoke('calculate_henry_codes_from_roots');
       }
       await loadPersons();
+      await useLineageBranches().loadLineageBranches();
       if (rootAncestors.value.length > 0) {
         options?.onSetProbandTab?.(rootAncestors.value[0].person_id);
       } else {
@@ -2012,6 +2063,7 @@ export function usePersons(
     parentEditError,
     selectedRootId,
     newRootCode,
+    newRootName,
     rootSearchQuery,
     activeProbandTab,
     isEditing,
@@ -2053,6 +2105,7 @@ export function usePersons(
     loadRootAncestors,
     syncFromExternalChanges,
     addRootAncestor,
+    updateRootAncestorMetadata,
     removeRootAncestor,
     calculateCodes,
     loadDetails,
