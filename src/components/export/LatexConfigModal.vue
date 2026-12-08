@@ -582,6 +582,10 @@ function insertTokenIntoSpouseMask(token: string) {
                   <input type="checkbox" v-model="template.standardOptions.showBranchContinuation" />
                   <span>{{ t('export_latex_std_fld_branch_ref') }}</span>
                 </label>
+                <label class="export-checkbox-label compact">
+                  <input type="checkbox" v-model="template.standardOptions.showBranchShortCode" />
+                  <span>{{ t('export_latex_std_fld_branch_short_code') }}</span>
+                </label>
               </div>
             </div>
 

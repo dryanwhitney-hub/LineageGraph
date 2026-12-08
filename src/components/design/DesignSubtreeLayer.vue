@@ -12,6 +12,7 @@ import type {
 import { toCssMatrix } from '../../domain/design/affineTransform';
 import { DOCKED_GROUP_GAP_X } from '../../domain/design/contourLayoutEngine';
 import type { DraggableEdgeSegment } from '../../domain/design/edgeRouter';
+import type { ResolvedLineageBranch } from '../../domain/lineage/branchHierarchy';
 import DesignConnectorLayer from './DesignConnectorLayer.vue';
 import DesignPersonCard from './DesignPersonCard.vue';
 
@@ -48,6 +49,8 @@ const props = defineProps<{
   } | null;
   isBgMovable: (bg: SceneBackgroundLayer) => boolean;
   isCardInActiveDrag: (card: ScenePersonCard) => boolean;
+  branchByAnchorId?: Map<string, ResolvedLineageBranch>;
+  branchById?: Map<string, ResolvedLineageBranch>;
 }>();
 
 const emit = defineEmits<{
@@ -256,6 +259,8 @@ function subtreeContainerTransform(frame: SceneSubtreeFrame): string | undefined
     :is-dimmed="Boolean((highlightedPathIds && highlightedPathIds.size > 0 && !highlightedPathIds.has(card.personId)) || (filterNeedsReviewOnly && !card.needsReview))"
     :is-group-dragging="isCardInActiveDrag(card)"
     :is-locked-in-parent="card.ownerDocumentId !== activeDocumentId"
+    :branch-anchor="branchByAnchorId?.get(card.personId)"
+    :branch-by-id="branchById"
     @select="(_pid, ev) => emit('card-select', card, ev)"
     @card-dblclick="(_pid, ev) => emit('card-dblclick', card, ev)"
     @enter-subtree="subId => emit('enter-subtree', subId)"
@@ -351,6 +356,8 @@ function subtreeContainerTransform(frame: SceneSubtreeFrame): string | undefined
       :drag-preview-snap-guide="dragPreviewSnapGuide"
       :is-bg-movable="isBgMovable"
       :is-card-in-active-drag="isCardInActiveDrag"
+      :branch-by-anchor-id="branchByAnchorId"
+      :branch-by-id="branchById"
       @bg-mousedown="(bg, ev) => emit('bg-mousedown', bg, ev)"
       @subtree-select="f => emit('subtree-select', f)"
       @subtree-mousedown="(f, ev) => emit('subtree-mousedown', f, ev)"

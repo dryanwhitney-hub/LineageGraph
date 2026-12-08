@@ -26,7 +26,7 @@ import { useShortestPath } from './composables/useShortestPath';
 import { useAppUpdater } from './composables/useAppUpdater';
 import { useResearchAssistant } from './composables/useResearchAssistant';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const {
   currentVersion,
@@ -134,6 +134,9 @@ const {
   sortAsc,
   columnFilters,
   tableQuickSearch,
+  tableBranchFilter,
+  tableBranchIncludeSubBranches,
+  resolvedTableBranchIndex,
   activeFilterCount,
   clearAllColumnFilters,
   activeTableColumns,
@@ -212,6 +215,7 @@ const {
   onEnsureTableView: () => {
     currentView.value = 'table';
   },
+  locale: () => locale.value,
 });
 
 const {
@@ -295,6 +299,9 @@ const {
   scopeType: researchScopeType,
   selectedGapType: selectedResearchGapType,
   selectedStatus: selectedResearchStatus,
+  selectedBranchId: selectedResearchBranchId,
+  includeSubBranches: researchIncludeSubBranches,
+  resolvedBranchIndex: researchResolvedBranchIndex,
   searchQuery: researchSearchQuery,
   sortBy: researchSortBy,
   filteredTasks: filteredResearchTasks,
@@ -306,7 +313,12 @@ const {
   loadIsolatedBranches,
 } = useResearchAssistant(
   () => activeProbandTab.value,
-  () => selectedPerson.value?.id || null
+  () => selectedPerson.value?.id || null,
+  {
+    persons: () => persons.value,
+    rootAncestors: () => rootAncestors.value,
+    locale: () => locale.value,
+  }
 );
 
 function onResearchNavigateTree(personId: string) {
@@ -1067,6 +1079,10 @@ onUnmounted(() => {
         :sort-asc="sortAsc"
         :column-filters="columnFilters"
         v-model:quick-search="tableQuickSearch"
+        :active-proband-tab="activeProbandTab"
+        :branch-index="resolvedTableBranchIndex"
+        v-model:branch-filter="tableBranchFilter"
+        v-model:branch-include-sub-branches="tableBranchIncludeSubBranches"
         :active-filter-count="activeFilterCount"
         :save-error-alert="saveErrorAlert"
         :male-persons="malePersons"
@@ -1184,6 +1200,9 @@ onUnmounted(() => {
         v-model:scope-type="researchScopeType"
         v-model:selected-gap-type="selectedResearchGapType"
         v-model:selected-status="selectedResearchStatus"
+        v-model:selected-branch-id="selectedResearchBranchId"
+        v-model:include-sub-branches="researchIncludeSubBranches"
+        :branch-index="researchResolvedBranchIndex"
         v-model:search-query="researchSearchQuery"
         v-model:sort-by="researchSortBy"
         @update:active-proband-id="pid => setProbandTab(pid)"

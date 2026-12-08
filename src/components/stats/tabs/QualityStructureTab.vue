@@ -6,6 +6,7 @@ import D3GroupedBarChart from '../charts/D3GroupedBarChart.vue';
 import D3LineChart from '../charts/D3LineChart.vue';
 import type { Person } from '../../../composables/usePersons';
 import type {
+  BranchComparisonRow,
   GroupedSeriesBucket,
   ImplexCandidate,
   ImplexGenerationRow,
@@ -36,6 +37,7 @@ const props = defineProps<{
     implexSummary: ImplexSummary;
     implexSeries: LineSeries[];
     implexCandidates: ImplexCandidate[];
+    branchComparison: BranchComparisonRow[];
     brickWalls: {
       mode: 'generations' | 'centuries';
       probandName: string | null;
@@ -175,6 +177,11 @@ function formatPct(val: number): string {
   return `${val.toFixed(1)}%`;
 }
 
+const maxBranchTotalCount = computed(() => {
+  const list = props.qualityStructure.branchComparison || [];
+  return Math.max(1, ...list.map(r => r.totalCount));
+});
+
 function formatPerson(p: Person): string {
   return [p.given_name, p.surname].filter(Boolean).join(' ').trim() || p.id;
 }
@@ -218,6 +225,78 @@ function formatPerson(p: Person): string {
         </span>
       </div>
     </div>
+
+    <!-- Stamm-Vergleich (wenn Stammahn mit definierten Stämmen aktiv) -->
+    <section
+      v-if="qualityStructure.branchComparison && qualityStructure.branchComparison.length > 0"
+      class="stat-card full-span"
+    >
+      <div class="card-head">
+        <h3>🌿 {{ t('stats_branch_comparison_title') }}</h3>
+        <span class="sample-badge">{{ qualityStructure.branchComparison.length }}</span>
+      </div>
+      <div class="implex-table-wrap">
+        <table class="compact-table branch-compare-table">
+          <thead>
+            <tr>
+              <th>{{ t('col_branch') }}</th>
+              <th>{{ t('stats_branch_direct_col') }}</th>
+              <th>{{ t('stats_branch_total_col') }}</th>
+              <th>{{ t('stats_branch_share_col') }}</th>
+              <th>{{ t('stats_kpi_completeness') }}</th>
+              <th>{{ t('stats_kpi_lifespan') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in qualityStructure.branchComparison"
+              :key="row.id"
+              :class="{ 'clickable-row': row.totalPersonIds.length > 0 }"
+              @click="
+                row.totalPersonIds.length > 0 &&
+                  emit('drilldown', {
+                    title: `${row.name} [${row.henryCode}]`,
+                    personIds: row.totalPersonIds,
+                  })
+              "
+            >
+              <td>
+                <div class="branch-cell-wrap" :style="{ paddingLeft: `${row.depth * 14}px` }">
+                  <span
+                    class="branch-compare-dot"
+                    :style="{ backgroundColor: row.color || '#64748b' }"
+                  ></span>
+                  <span v-if="row.shortCode" class="branch-compare-short">{{ row.shortCode }}</span>
+                  <strong>{{ row.name }}</strong>
+                  <span class="branch-compare-code">[{{ row.henryCode }}]</span>
+                </div>
+              </td>
+              <td class="num-cell">{{ row.directCount }}</td>
+              <td class="num-cell"><strong>{{ row.totalCount }}</strong></td>
+              <td class="branch-bar-cell">
+                <div class="branch-bar-track">
+                  <div
+                    class="branch-bar-fill"
+                    :style="{
+                      width: `${Math.round((row.totalCount / maxBranchTotalCount) * 100)}%`,
+                      backgroundColor: row.color || '#2563eb',
+                    }"
+                  ></div>
+                </div>
+              </td>
+              <td class="num-cell">{{ row.coreCompletenessPct.toFixed(0) }}%</td>
+              <td class="num-cell">
+                <template v-if="row.avgLifespan !== null">
+                  {{ row.avgLifespan.toFixed(1) }} {{ t('stats_years_unit') }}
+                  <span class="cross-gen-hint">(n={{ row.ageSampleSize }})</span>
+                </template>
+                <span v-else>—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <!-- Vollständigkeit der Lebensdaten -->
     <section class="stat-card">
@@ -757,5 +836,51 @@ function formatPerson(p: Person): string {
   color: #94a3b8;
   font-size: 0.84rem;
   padding: 0.75rem 0;
+}
+
+.branch-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.branch-compare-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.branch-compare-short {
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.branch-compare-code {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.branch-bar-cell {
+  width: 140px;
+}
+
+.branch-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+
+.branch-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  min-width: 3px;
 }
 </style>

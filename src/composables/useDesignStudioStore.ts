@@ -4,6 +4,8 @@ import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { FALLBACK_LOCALE, resolveLocale } from '../locales/registry';
 import type { Person, RootAncestorConfig } from './usePersons';
+import { useLineageBranches } from './useLineageBranches';
+import { LINEAGE_BRANCH_COLOR_PALETTE } from '../domain/lineage/branchHierarchy';
 import {
   DEFAULT_BACKGROUND_CONFIG,
   DEFAULT_CARD_CONFIG,
@@ -886,6 +888,22 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     }
     return map;
   });
+
+  const activeRootStartCode = computed<string>(() => {
+    const rootId = effectiveRootId.value;
+    if (!rootId) return '1';
+    const r = rootAncestors.value.find(x => x.person_id === rootId);
+    return r?.starting_code || '1';
+  });
+
+  const { allLineageBranches, upsertLineageBranch, useResolvedBranchIndex } = useLineageBranches();
+  const resolvedBranchIndex = useResolvedBranchIndex(() => ({
+    rootPersonId: effectiveRootId.value || activeDocument.value?.rootPersonId,
+    lineagePolicy: activeDocument.value?.lineagePolicy || 'patrilinear',
+    persons: persons.value,
+    startCode: activeRootStartCode.value,
+    locale: resolveLocale(locale.value) ?? FALLBACK_LOCALE,
+  }));
 
   function getPersonHenryCode(personId: string): string {
     if (!personId) return '';
@@ -2699,7 +2717,45 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
   // Sub-Bäume (Beliebig schachtelbar, Dual-Modus Inline vs. Verweis-Kapsel)
   // ============================================================================
 
-  async function createAndMountSubtree(anchorPersonId: string, customName?: string) {
+  async function saveSubtreeAnchorAsCentralBranch(
+    anchorPersonId: string,
+    subtreeName?: string
+  ): Promise<boolean> {
+    const rootId = effectiveRootId.value || activeDocument.value?.rootPersonId;
+    if (!rootId || !anchorPersonId || anchorPersonId === rootId) return false;
+    if (resolvedBranchIndex.value?.branchByAnchorId.has(anchorPersonId)) {
+      return false;
+    }
+    const existingCount = allLineageBranches.value.filter(b => b.root_person_id === rootId).length;
+    const rawName = (subtreeName || '').trim();
+    const isAutoSubtreeName = /^\[[^\]]+\]\s*Zweig\s+/i.test(rawName) || /^Zweig\s+/i.test(rawName);
+    const branchName = rawName && !isAutoSubtreeName ? rawName : '';
+    const paletteColor = LINEAGE_BRANCH_COLOR_PALETTE[existingCount % LINEAGE_BRANCH_COLOR_PALETTE.length];
+
+    try {
+      await upsertLineageBranch({
+        root_person_id: rootId,
+        anchor_person_id: anchorPersonId,
+        name: branchName,
+        color: paletteColor,
+      });
+      showStatus(
+        branchName
+          ? `Zentraler Stamm "${branchName}" gespeichert.`
+          : `Zentraler Stamm für ${anchorPersonId} gespeichert.`
+      );
+      return true;
+    } catch (err) {
+      showError(`Zentraler Stamm konnte nicht gespeichert werden: ${String(err)}`);
+      return false;
+    }
+  }
+
+  async function createAndMountSubtree(
+    anchorPersonId: string,
+    customName?: string,
+    opts?: { saveAsCentralBranch?: boolean }
+  ) {
     const doc = activeDocument.value;
     if (!doc || !anchorPersonId || anchorPersonId === doc.rootPersonId) return;
 
@@ -2712,7 +2768,9 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     const pName = p ? `${p.given_name || ''} ${p.surname || ''}`.trim() : anchorPersonId;
     const henry = getPersonHenryCode(anchorPersonId);
     const defaultSubName = henry ? `[${henry}] Zweig ${pName}` : `Zweig ${pName}`;
-    const subName = (customName || defaultSubName).trim();
+    const knownBranchName = (resolvedBranchIndex.value?.branchByAnchorId.get(anchorPersonId)?.name || '').trim();
+    const resolvedCustomName = (customName ?? knownBranchName).trim();
+    const subName = (resolvedCustomName || defaultSubName).trim();
 
     try {
       // Sofort ein echtes Sub-Dokument in SQLite anlegen, damit IDs & Foreign Keys konsistent sind
@@ -2767,6 +2825,9 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
       saveDraftToLocal();
       await refreshDocumentCatalogs();
       showStatus(`Sub-Baum "${subName}" erstellt und an ${pName} eingebunden.`);
+      if (opts?.saveAsCentralBranch) {
+        await saveSubtreeAnchorAsCentralBranch(anchorPersonId, resolvedCustomName || subName);
+      }
     } catch (err) {
       showError(`Sub-Baum konnte nicht erstellt werden: ${String(err)}`);
     }
@@ -2932,6 +2993,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
   }
 
   function unmountSubtree(anchorPersonId: string) {
+    // Design-Layout != genealogische Stammdaten: zentrale lineage_branches bleiben unberührt.
     const doc = activeDocument.value;
     if (!doc || !doc.subtreeMounts[anchorPersonId]) return;
     pushUndoSnapshot();
@@ -4292,6 +4354,9 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     scheduleGlobalRoutingRefresh,
 
     // Subtrees & Henry Lookup
+    resolvedBranchIndex,
+    allLineageBranches,
+    saveSubtreeAnchorAsCentralBranch,
     getPersonHenryCode,
     createAndMountSubtree,
     mountExistingSubtree,

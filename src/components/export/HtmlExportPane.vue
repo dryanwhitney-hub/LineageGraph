@@ -9,6 +9,8 @@ import {
   generateInteractiveTreeHtml,
   type ExportPersonInput,
 } from '../../utils/htmlExport';
+import { useLineageBranches } from '../../composables/useLineageBranches';
+import type { Person } from '../../composables/usePersons';
 
 interface RootAncestorConfig {
   person_id: string;
@@ -32,6 +34,17 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const { useResolvedBranchIndex } = useLineageBranches();
+
+const resolvedBranchIndex = useResolvedBranchIndex(() => ({
+  rootPersonId: props.selectedExportRootId || null,
+  persons: props.persons.map(p => ({
+    ...p,
+    proband_data: (p as unknown as Person).proband_data || {},
+  })),
+  startCode: props.exportStartCode || '1',
+  locale: resolveLocale(locale.value) ?? FALLBACK_LOCALE,
+}));
 
 const personSearchQuery = ref<string>('');
 const showCustomPersonPicker = ref<boolean>(props.rootAncestors.length === 0);
@@ -178,7 +191,8 @@ const exportTreeResult = computed(() => {
   return buildInteractiveExportTree(
     props.persons,
     props.selectedExportRootId,
-    props.exportStartCode || '1'
+    props.exportStartCode || '1',
+    resolvedBranchIndex.value
   );
 });
 
@@ -194,6 +208,7 @@ const generatedHtml = computed<string>(() => {
     creatorName: creatorName.value,
     creatorContact: creatorContact.value,
     enableFeedbackForm: enableFeedbackForm.value,
+    branches: res.branches,
   });
 });
 

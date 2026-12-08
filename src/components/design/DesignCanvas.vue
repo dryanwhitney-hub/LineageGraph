@@ -69,6 +69,9 @@ function attachViewportRef(el: unknown) {
 }
 
 const selectedWaypoint = ref<{ edgeKey: string; index: number } | null>(null);
+const saveNewSubtreeAsBranch = ref<boolean>(false);
+const resolvedBranchByAnchorId = computed(() => props.store.resolvedBranchIndex.value?.branchByAnchorId);
+const resolvedBranchById = computed(() => props.store.resolvedBranchIndex.value?.branchById);
 
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -1886,6 +1889,8 @@ function onMountExistingChange(ev: Event) {
         :drag-preview-snap-guide="dragPreview?.kind === 'edge' ? dragPreview.snapGuide : null"
         :is-bg-movable="isBgMovable"
         :is-card-in-active-drag="isCardInActiveDrag"
+        :branch-by-anchor-id="resolvedBranchByAnchorId"
+        :branch-by-id="resolvedBranchById"
         @bg-mousedown="(bg, ev) => onBackgroundMouseDown(bg, ev)"
         @subtree-select="selectSubtree"
         @subtree-mousedown="(frame, ev) => onSubtreeMouseDown(frame, ev)"
@@ -2312,6 +2317,20 @@ function onMountExistingChange(ev: Event) {
               {{ selectedMountRule.displayMode === 'inline' ? '📁 Als Kapsel' : '🌿 Inline' }}
             </button>
             <button
+              v-if="!resolvedBranchByAnchorId?.has(selectedCard.personId) && selectedCard.personId !== store.effectiveRootId.value"
+              type="button"
+              class="f-btn"
+              :title="t('design_branches_save_central_btn')"
+              @click="
+                store.saveSubtreeAnchorAsCentralBranch(
+                  selectedCard.personId,
+                  store.documentsById.value[selectedMountRule.subDocumentId]?.name
+                )
+              "
+            >
+              🌿 + {{ t('design_branch_short_label') }}
+            </button>
+            <button
               type="button"
               class="f-btn is-danger"
               :title="t('design_tt_subtree_unmount')"
@@ -2529,6 +2548,20 @@ function onMountExistingChange(ev: Event) {
               {{ selectedMountRule.displayMode === 'inline' ? '📁 Als Kapsel' : '🌿 Inline' }}
             </button>
             <button
+              v-if="!resolvedBranchByAnchorId?.has(selectedCard.personId) && selectedCard.personId !== store.effectiveRootId.value"
+              type="button"
+              class="f-btn"
+              :title="t('design_branches_save_central_btn')"
+              @click="
+                store.saveSubtreeAnchorAsCentralBranch(
+                  selectedCard.personId,
+                  store.documentsById.value[selectedMountRule.subDocumentId]?.name
+                )
+              "
+            >
+              🌿 + {{ t('design_branch_short_label') }}
+            </button>
+            <button
               type="button"
               class="f-btn is-danger"
               :title="t('design_tt_subtree_unmount')"
@@ -2542,10 +2575,22 @@ function onMountExistingChange(ev: Event) {
               type="button"
               class="f-btn is-accent"
               title="Diesen Zweig als eigenen, verschachtelbaren Sub-Baum auslagern"
-              @click="store.createAndMountSubtree(selectedCard.personId)"
+              @click="
+                store.createAndMountSubtree(selectedCard.personId, undefined, {
+                  saveAsCentralBranch: saveNewSubtreeAsBranch,
+                })
+              "
             >
               🌿 + Sub-Baum
             </button>
+            <label
+              v-if="!resolvedBranchByAnchorId?.has(selectedCard.personId) && selectedCard.personId !== store.effectiveRootId.value"
+              class="f-check-inline"
+              :title="t('design_save_as_central_branch_cb')"
+            >
+              <input type="checkbox" v-model="saveNewSubtreeAsBranch" />
+              <span>{{ t('design_save_as_central_branch_short') }}</span>
+            </label>
             <select
               v-if="availableExistingSubtrees.length > 0"
               class="f-select"
@@ -3035,6 +3080,20 @@ function onMountExistingChange(ev: Event) {
 }
 .z-btn:hover {
   background: #e2e8f0;
+}
+.f-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  cursor: pointer;
+  user-select: none;
 }
 
 .zoom-pct {

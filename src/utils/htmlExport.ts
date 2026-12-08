@@ -13,6 +13,12 @@ import {
   resolveLocale,
   type SupportedLocale,
 } from '../locales/registry';
+import type { LineageBranchIndex } from '../domain/lineage/branchHierarchy';
+
+function sanitizeCssColor(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : '#0f766e';
+}
 
 const HTML_EXPORT_KEYS = [
   'searchPlaceholder',
@@ -28,6 +34,10 @@ const HTML_EXPORT_KEYS = [
   'btnSpousesOn',
   'btnSpousesOff',
   'btnSpousesTip',
+  'btnBranches',
+  'btnBranchesTip',
+  'branchesAll',
+  'branchFocusClear',
   'detailsHead',
   'detailsHint',
   'leg1',
@@ -149,6 +159,19 @@ export interface ExportSpouseNode {
   implex_name: string;
 }
 
+export interface ExportBranchSummary {
+  id: string;
+  anchor_person_id: string;
+  anchor_henry_code: string;
+  name: string;
+  short_code: string;
+  color: string;
+  depth: number;
+  parent_branch_id: string | null;
+  ancestor_branch_ids: string[];
+  total_count: number;
+}
+
 export interface ExportTreeNode {
   id: string;
   henry_code: string;
@@ -157,6 +180,12 @@ export interface ExportTreeNode {
   last_name: string;
   sex: string;
   branch: string | number;
+  lineage_branch_id?: string;
+  lineage_branch_name?: string;
+  lineage_branch_short_code?: string;
+  lineage_branch_color?: string;
+  is_branch_anchor?: boolean;
+  lineage_ancestor_branch_ids?: string[];
   generation: number;
   birth_date: string;
   birth_place: string;
@@ -308,11 +337,13 @@ function resolveFatherMother(
 export function buildInteractiveExportTree(
   persons: ExportPersonInput[],
   rootPersonId: string,
-  startCode = '1'
+  startCode = '1',
+  branchIndex?: LineageBranchIndex | null
 ): {
   rootNode: ExportTreeNode | null;
   stats: ExportStats;
   henryCodeMap: Map<string, { code: string; generation: number; branch: string | number }>;
+  branches: ExportBranchSummary[];
 } {
   const cleanStartCode = (startCode || '1').trim() || '1';
   const personMap = new Map<string, ExportPersonInput>();
@@ -326,6 +357,7 @@ export function buildInteractiveExportTree(
       rootNode: null,
       stats: { totalNodes: 0, maxGeneration: 0, implexCount: 0, marriageCount: 0, branchCount: 0 },
       henryCodeMap: new Map(),
+      branches: [],
     };
   }
 
@@ -530,6 +562,11 @@ export function buildInteractiveExportTree(
       .filter(cid => henryCodeMap.has(cid))
       .map(cid => buildNode(cid));
 
+    const assignedBranch = branchIndex?.personToBranchMap.get(personId);
+    const assignedBranchName = assignedBranch
+      ? assignedBranch.name?.trim() || assignedBranch.progenitorName || assignedBranch.henryCode
+      : '';
+
     return {
       id: p.id,
       henry_code: hInfo.code,
@@ -538,6 +575,16 @@ export function buildInteractiveExportTree(
       last_name: p.surname || '',
       sex: p.sex || '',
       branch: hInfo.branch,
+      ...(assignedBranch
+        ? {
+            lineage_branch_id: assignedBranch.id,
+            lineage_branch_name: assignedBranchName,
+            lineage_branch_short_code: (assignedBranch.short_code || '').trim(),
+            lineage_branch_color: sanitizeCssColor(assignedBranch.color),
+            is_branch_anchor: assignedBranch.anchor_person_id === personId,
+            lineage_ancestor_branch_ids: [...assignedBranch.ancestorBranchIds],
+          }
+        : {}),
       generation: hInfo.generation,
       birth_date: p.birth_date || '',
       birth_place: p.birth_place || '',
@@ -563,6 +610,26 @@ export function buildInteractiveExportTree(
 
   const rootNode = buildNode(rootPersonId);
 
+  const exportedBranches: ExportBranchSummary[] = [];
+  if (branchIndex && branchIndex.branches.length > 0) {
+    for (const br of branchIndex.branches) {
+      const hEntry = henryCodeMap.get(br.anchor_person_id);
+      if (!hEntry) continue;
+      exportedBranches.push({
+        id: br.id,
+        anchor_person_id: br.anchor_person_id,
+        anchor_henry_code: hEntry.code || br.henryCode,
+        name: br.name?.trim() || br.progenitorName || `[${hEntry.code || br.henryCode}]`,
+        short_code: (br.short_code || '').trim(),
+        color: sanitizeCssColor(br.color),
+        depth: br.depth,
+        parent_branch_id: br.parentBranchId,
+        ancestor_branch_ids: [...br.ancestorBranchIds],
+        total_count: br.totalDescendantCount,
+      });
+    }
+  }
+
   return {
     rootNode,
     stats: {
@@ -573,6 +640,7 @@ export function buildInteractiveExportTree(
       branchCount: branchSet.size,
     },
     henryCodeMap,
+    branches: exportedBranches,
   };
 }
 
@@ -587,6 +655,7 @@ export function generateInteractiveTreeHtml(
     creatorName?: string;
     creatorContact?: string;
     enableFeedbackForm?: boolean;
+    branches?: ExportBranchSummary[];
   }
 ): string {
   const familyLabel = (rootNode.last_name || rootNode.name || 'Familie').trim();
@@ -648,6 +717,11 @@ export function generateInteractiveTreeHtml(
   // Safely serialize D3 library and JSON data so "</script" cannot break the HTML parser
   const safeD3Js = d3RawJs.replace(/<\/script/gi, '<\\/script');
   const jsonStr = JSON.stringify(rootNode).replace(/<\/script/gi, '<\\/script');
+  const sanitizedBranches: ExportBranchSummary[] = (options?.branches || []).map(b => ({
+    ...b,
+    color: sanitizeCssColor(b.color),
+  }));
+  const safeBranchesJson = JSON.stringify(sanitizedBranches).replace(/<\/script/gi, '<\\/script');
 
   const exportDateIso = new Date().toISOString().slice(0, 10);
   const safeExportMetaJson = JSON.stringify({
@@ -1205,6 +1279,125 @@ export function generateInteractiveTreeHtml(
         .node .henry-badge {
             font-weight: 700;
             fill: #1d4ed8;
+        }
+
+        .node .branch-tag {
+            font-size: 10.5px;
+            font-weight: 700;
+        }
+
+        .node.branch-dimmed {
+            opacity: 0.25;
+        }
+
+        .node.branch-focused .text-name .name-part {
+            font-weight: 700;
+        }
+
+        .branch-menu-wrapper {
+            position: relative;
+        }
+
+        .branch-dropdown-panel {
+            display: none;
+            position: absolute;
+            top: calc(100% + 6px);
+            right: 0;
+            min-width: 270px;
+            max-width: 360px;
+            max-height: 320px;
+            overflow-y: auto;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.16);
+            z-index: 260;
+            padding: 4px;
+        }
+
+        .branch-dropdown-panel.open {
+            display: block;
+        }
+
+        .branch-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 10px;
+            border-radius: 6px;
+            font-size: 12.5px;
+            color: #1e293b;
+            cursor: pointer;
+        }
+
+        .branch-menu-item:hover {
+            background: #eff6ff;
+        }
+
+        .branch-menu-item.active {
+            background: #e0f2fe;
+            font-weight: 700;
+        }
+
+        .branch-menu-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            display: inline-block;
+        }
+
+        .branch-menu-short {
+            font-size: 10.5px;
+            font-weight: 700;
+            background: #e0f2fe;
+            color: #0369a1;
+            padding: 1px 5px;
+            border-radius: 4px;
+            flex-shrink: 0;
+        }
+
+        .branch-menu-name {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .branch-menu-count {
+            font-size: 11px;
+            color: #475569;
+            background: #f1f5f9;
+            padding: 1px 6px;
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+
+        .branch-menu-focus-btn {
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #475569;
+            border-radius: 4px;
+            padding: 2px 6px;
+            font-size: 11px;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        .branch-menu-focus-btn.active {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #ffffff;
+        }
+
+        .branch-sidebar-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 4px;
+            vertical-align: middle;
         }
 
         .node.selected .text-name {
@@ -1973,6 +2166,10 @@ export function generateInteractiveTreeHtml(
         </div>
 
         <div class="toolbar-btn-group" id="toolbar-desktop-actions">
+            ${sanitizedBranches.length > 0 ? `<div class="branch-menu-wrapper" id="branch-menu-wrapper">
+                <button type="button" class="btn" id="btn-branches" aria-haspopup="true" aria-expanded="false">🌿 Stämme</button>
+                <div class="branch-dropdown-panel" id="branch-dropdown-menu"></div>
+            </div>` : ''}
             <button type="button" class="btn" id="btn-isolate" title="Nur den ausgewählten Ast und dessen Vorfahren anzeigen">🔍 Äste isolieren</button>
             <button type="button" class="btn" id="btn-collapse" title="Alle Knoten im Stammbaum einklappen">📁 Einklappen</button>
             <button type="button" class="btn" id="btn-expand-step" title="Eine Generation weiter ausklappen">➕ +1 Generation</button>
@@ -2095,6 +2292,9 @@ ${safeExportMetaJson}
     <script id="tree-data-json" type="application/json">
 ${jsonStr}
     </script>
+    <script id="branches-data-json" type="application/json">
+${safeBranchesJson}
+    </script>
     <script>
 /* D3.js v7.9.2 - Fully Self-Contained Offline Bundle */
 ${safeD3Js}
@@ -2120,9 +2320,11 @@ const safeStorage = {
 };
 
 const treeData = JSON.parse(document.getElementById("tree-data-json").textContent || "{}");
+const branchesData = JSON.parse(document.getElementById("branches-data-json")?.textContent || "[]") || [];
 
 let currentLang = safeStorage.getItem("lineagegraph_export_lang") || ${JSON.stringify(initialLang)};
 let showSpouses = safeStorage.getItem("lineagegraph_export_spouses") === "1";
+let focusedBranchId = "";
 
 const i18n = ${safeI18nJson};
 const langBcp47 = ${safeBcp47Json};
@@ -2337,6 +2539,16 @@ function updateStaticUI() {
                     toggleBtn.innerText = "👥 " + (showSpouses ? t("btnSpousesOn") : t("btnSpousesOff"));
                     toggleBtn.title = t("btnSpousesTip");
                     toggleBtn.classList.toggle("active-toggle", showSpouses);
+                    const branchesBtn = document.getElementById("btn-branches");
+                    if (branchesBtn) {
+                        const activeBr = branchesData.find(b => b.id === focusedBranchId);
+                        branchesBtn.innerText = activeBr
+                            ? "🌿 " + (activeBr.short_code || activeBr.name)
+                            : "🌿 " + t("btnBranches");
+                        branchesBtn.title = t("btnBranchesTip");
+                        branchesBtn.classList.toggle("active-toggle", Boolean(focusedBranchId));
+                    }
+                    if (typeof renderBranchMenu === "function") renderBranchMenu();
                     const hasFb = Boolean(exportMeta.enableFeedbackForm);
                     const infoIcon = hasFb ? "💬" : "ℹ️";
                     const infoLabel = hasFb ? t("infoAndFeedbackBtn") : t("infoBtn");
@@ -2594,7 +2806,9 @@ function getNodeTextWidth(d) {
                     if (d._measuredWidth && d._measuredWidth > 0 && d._lastSpouseState === showSpouses) {
                         return d._measuredWidth;
                     }
-                    const line1 = \`\${d.data.henry_code ? d.data.henry_code + '. ' : ''}\${d.data.name}\${d.data.path_stopped ? " ↪" : ""}\`;
+                    const branchLabel = d.data.is_branch_anchor ? (d.data.lineage_branch_short_code || d.data.lineage_branch_name || "") : "";
+                    const branchTagStr = branchLabel ? \` [\${branchLabel}]\` : "";
+                    const line1 = \`\${d.data.henry_code ? d.data.henry_code + '. ' : ''}\${d.data.name}\${branchTagStr}\${d.data.path_stopped ? " ↪" : ""}\`;
                     let maxEst = line1.length * 9.5;
 
                     const dates = extractDatesLine(d.data);
@@ -2692,11 +2906,30 @@ function computeGenerationOffsets(visibleNodes) {
 
 function escapeHtml(str) {
                     if (!str) return "";
-                    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                    return String(str)
+                        .replace(/&/g, "&amp;")
+                        .replace(/</g, "&lt;")
+                        .replace(/>/g, "&gt;")
+                        .replace(/"/g, "&quot;")
+                        .replace(/'/g, "&#39;");
+}
+
+function sanitizeColorCss(val) {
+                    const s = String(val || "").trim();
+                    return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : "#0f766e";
+}
+
+function isNodeInFocusedBranch(d) {
+                    if (!focusedBranchId || !d || !d.data) return true;
+                    if (d.data.lineage_branch_id === focusedBranchId) return true;
+                    return Array.isArray(d.data.lineage_ancestor_branch_ids) && d.data.lineage_ancestor_branch_ids.includes(focusedBranchId);
 }
 
 function refreshSelectionClasses() {
-                    g.selectAll("g.node").classed("selected", d => d === selectedNode);
+                    g.selectAll("g.node")
+                        .classed("selected", d => d === selectedNode)
+                        .classed("branch-focused", d => Boolean(focusedBranchId) && isNodeInFocusedBranch(d))
+                        .classed("branch-dimmed", d => Boolean(focusedBranchId) && !isNodeInFocusedBranch(d));
 }
 
 function renderLink(s, d) {
@@ -2784,13 +3017,34 @@ function update(source) {
                     const textName = textGroup.append("text").attr("class", "text-name").attr("x", 12).attr("y", -6);
                     textName.append("tspan").attr("class", "henry-badge").text(d => d.data.henry_code ? (d.data.henry_code + ". ") : "");
                     textName.append("tspan").attr("class", "name-part").text(d => d.data.name);
+                    textName.append("tspan")
+                        .attr("class", "branch-tag")
+                        .attr("fill", d => d.data.lineage_branch_color || "#0f766e")
+                        .text(d => {
+                            if (!d.data.is_branch_anchor) return "";
+                            const tag = d.data.lineage_branch_short_code || d.data.lineage_branch_name || "";
+                            return tag ? (" [" + tag + "]") : "";
+                        });
                     textName.append("tspan").attr("fill", "#f59e0b").text(d => d.data.path_stopped ? " ↪" : "");
+
+                    nodeEnter.append("rect")
+                        .attr("class", "branch-color-bar")
+                        .attr("x", 8.5)
+                        .attr("y", -14)
+                        .attr("width", 2.5)
+                        .attr("height", 20)
+                        .attr("rx", 1.2)
+                        .style("fill", d => d.data.lineage_branch_color || "transparent")
+                        .style("display", d => d.data.lineage_branch_color ? "block" : "none");
 
                     textGroup.append("text").attr("class", "text-dates").attr("x", 12).attr("y", 6);
                     textGroup.append("g").attr("class", "spouses-group");
 
                     const nodeUpdate = nodeEnter.merge(node);
-                    nodeUpdate.classed("selected", d => d === selectedNode);
+                    nodeUpdate
+                        .classed("selected", d => d === selectedNode)
+                        .classed("branch-focused", d => Boolean(focusedBranchId) && isNodeInFocusedBranch(d))
+                        .classed("branch-dimmed", d => Boolean(focusedBranchId) && !isNodeInFocusedBranch(d));
 
                     nodeUpdate.each(function(d) {
                         const group = d3.select(this);
@@ -2939,9 +3193,15 @@ function renderDetails(p) {
                     const parentNode = d3Node ? d3Node.parent : null;
 
                     let html = \`<h2>\${escapeHtml(p.name)}</h2>\`;
+                    const branchBadgeText = p.lineage_branch_name
+                        ? (p.lineage_branch_short_code ? \`[\${p.lineage_branch_short_code}] \${p.lineage_branch_name}\` : p.lineage_branch_name)
+                        : String(p.branch);
+                    const branchDotHtml = p.lineage_branch_color
+                        ? \`<span class="branch-sidebar-dot" style="background:\${sanitizeColorCss(p.lineage_branch_color)};"></span>\`
+                        : "";
                     html += \`<div class="badge-line">
                         <span class="badge">\${t("badgeHenry")}: \${escapeHtml(p.henry_code)}</span>
-                        <span class="badge">\${t("badgeBranch")}: \${escapeHtml(String(p.branch))}</span>
+                        <span class="badge">\${branchDotHtml}\${t("badgeBranch")}: \${escapeHtml(branchBadgeText)}</span>
                         <span class="badge">\${t("badgeGen")}: \${escapeHtml(String(p.generation))}</span>
                     </div>\`;
 
@@ -3233,9 +3493,89 @@ searchResults.addEventListener("click", (e) => {
                     jumpToHenry(item.dataset.code, spIdx);
 });
 
+const branchMenuBtn = document.getElementById("btn-branches");
+const branchDropdownMenu = document.getElementById("branch-dropdown-menu");
+
+function closeBranchMenu() {
+                    if (branchDropdownMenu) branchDropdownMenu.classList.remove("open");
+                    if (branchMenuBtn) branchMenuBtn.setAttribute("aria-expanded", "false");
+}
+
+function renderBranchMenu() {
+                    if (!branchDropdownMenu || branchesData.length === 0) return;
+                    let html = \`<div class="branch-menu-item \${!focusedBranchId ? "active" : ""}" data-branch-action="clear">
+                        <span>🌿</span>
+                        <span class="branch-menu-name">\${escapeHtml(t("branchesAll"))}</span>
+                    </div>\`;
+                    html += branchesData.map(br => {
+                        const padLeft = 10 + (Number(br.depth) || 0) * 14;
+                        const safeColor = sanitizeColorCss(br.color);
+                        const isActive = focusedBranchId === br.id;
+                        const shortHtml = br.short_code ? \`<span class="branch-menu-short">\${escapeHtml(br.short_code)}</span>\` : "";
+                        return \`<div class="branch-menu-item \${isActive ? "active" : ""}" style="padding-left:\${padLeft}px" data-branch-jump="\${escapeHtml(br.anchor_henry_code)}" data-branch-id="\${escapeHtml(br.id)}">
+                            <span class="branch-menu-dot" style="background:\${safeColor};"></span>
+                            \${shortHtml}
+                            <span class="branch-menu-name">\${escapeHtml(br.name)}</span>
+                            <span class="branch-menu-count">\${Number(br.total_count) || 0}</span>
+                            <button type="button" class="branch-menu-focus-btn \${isActive ? "active" : ""}" data-branch-focus="\${escapeHtml(br.id)}" title="\${escapeHtml(t("btnBranchesTip"))}">👁️</button>
+                        </div>\`;
+                    }).join("");
+                    branchDropdownMenu.innerHTML = html;
+}
+
+if (branchMenuBtn && branchDropdownMenu) {
+                    renderBranchMenu();
+                    branchMenuBtn.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        const willOpen = !branchDropdownMenu.classList.contains("open");
+                        closeMobileMenu();
+                        if (willOpen) {
+                            renderBranchMenu();
+                            branchDropdownMenu.classList.add("open");
+                            branchMenuBtn.setAttribute("aria-expanded", "true");
+                        } else {
+                            closeBranchMenu();
+                        }
+                    });
+                    branchDropdownMenu.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        const focusBtn = e.target.closest("[data-branch-focus]");
+                        if (focusBtn) {
+                            const bId = focusBtn.getAttribute("data-branch-focus") || "";
+                            focusedBranchId = focusedBranchId === bId ? "" : bId;
+                            if (focusedBranchId) {
+                                const br = branchesData.find(x => x.id === focusedBranchId);
+                                if (br && br.anchor_henry_code) {
+                                    const target = nodeByHenry[br.anchor_henry_code];
+                                    if (target) expandPathTo(target);
+                                }
+                            }
+                            update(root);
+                            refreshSelectionClasses();
+                            updateStaticUI();
+                            return;
+                        }
+                        const itemEl = e.target.closest(".branch-menu-item");
+                        if (!itemEl) return;
+                        if (itemEl.getAttribute("data-branch-action") === "clear") {
+                            focusedBranchId = "";
+                            refreshSelectionClasses();
+                            updateStaticUI();
+                            closeBranchMenu();
+                            return;
+                        }
+                        const code = itemEl.getAttribute("data-branch-jump");
+                        closeBranchMenu();
+                        if (code) jumpToHenry(code);
+                    });
+}
+
 document.addEventListener("click", (e) => {
                     if (!e.target.closest("#menu-dropdown-wrapper")) {
                         closeMobileMenu();
+                    }
+                    if (!e.target.closest("#branch-menu-wrapper")) {
+                        closeBranchMenu();
                     }
                     if (!e.target.closest(".search-wrapper")) {
                         searchResults.style.display = "none";

@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { formatDisplayDate } from '../composables/useDateFormat';
+import {
+  formatBranchHierarchyTooltip,
+  type ResolvedLineageBranch,
+} from '../domain/lineage/branchHierarchy';
 
 interface ProbandData { henry_code: string; generation: number; }
 interface SpouseConnection { id: string; date: string | null; place: string | null; divorce_date: string | null; is_divorced: boolean; }
@@ -46,7 +51,11 @@ const props = defineProps<{
   highlightedPathIds?: Set<string>;
   isRoot?: boolean;
   isFreeView?: boolean;
+  personToBranchMap?: Map<string, ResolvedLineageBranch>;
+  branchById?: Map<string, ResolvedLineageBranch>;
 }>();
+
+const { locale } = useI18n();
 
 const emit = defineEmits<{
   (e: 'select', person: Person): void;
@@ -102,6 +111,39 @@ const divorceText = computed(() => {
   if (r.divorce_date) return `gesch. ${formatDisplayDate(r.divorce_date)}`;
   if (r.is_divorced) return 'gesch.';
   return '';
+});
+
+const assignedBranch = computed<ResolvedLineageBranch | null>(() => {
+  if (props.node.is_side_branch || props.isFreeView || !props.personToBranchMap) return null;
+  return props.personToBranchMap.get(props.node.person.id) ?? null;
+});
+
+const isBranchAnchor = computed<boolean>(() => {
+  return Boolean(
+    assignedBranch.value && assignedBranch.value.anchor_person_id === props.node.person.id
+  );
+});
+
+const assignedBranchTooltip = computed<string>(() => {
+  if (!assignedBranch.value) return '';
+  return formatBranchHierarchyTooltip(assignedBranch.value, props.branchById, locale.value);
+});
+
+const branchAccentStyle = computed<Record<string, string> | undefined>(() => {
+  const color = assignedBranch.value?.color?.trim();
+  if (!color || props.highlightedPathIds?.has(props.node.person.id)) return undefined;
+  return {
+    borderLeftWidth: '5px',
+    borderLeftColor: color,
+  };
+});
+
+const anchorBadgeLabel = computed<string>(() => {
+  const br = assignedBranch.value;
+  if (!br) return '';
+  if (br.short_code?.trim()) return br.short_code.trim();
+  if (br.name?.trim()) return br.name.trim();
+  return `[${br.henryCode}]`;
 });
 
 function handleBadgeClick() {
@@ -547,6 +589,8 @@ watch(
           :expanded-nodes="expandedNodes" :expanded-side-nodes="expandedSideNodes"
           :highlighted-path-ids="highlightedPathIds"
           :is-free-view="isFreeView"
+          :person-to-branch-map="personToBranchMap"
+          :branch-by-id="branchById"
           @select="p => emit('select', p)" @toggle="id => emit('toggle', id)"
           @toggle-side="(id, type) => emit('toggle-side', id, type)" @load-parent="n => emit('load-parent', n)"
           @collapse-ancestors="id => emit('collapse-ancestors', id)"
@@ -568,8 +612,11 @@ watch(
               'active': selectedId === node.person.id,
               'side-branch-card': node.is_side_branch,
               'spouse-branch-card': node.side_branch_type === 'spouse',
-              'path-highlight-card': highlightedPathIds?.has(node.person.id)
+              'path-highlight-card': highlightedPathIds?.has(node.person.id),
+              'branch-anchor-card': isBranchAnchor
             }"
+            :style="branchAccentStyle"
+            :title="assignedBranch ? assignedBranchTooltip : undefined"
             @click.stop="emit('select', node.person)"
           >
             <!-- Top-Button: Bei aktuellem Wurzelknoten Elterngeneration ausklappen (▲), bei ausgeklappten Vorfahren alle Vorfahrengenerationen zu diesem Eintrag einklappen (▼) -->
@@ -588,15 +635,25 @@ watch(
             
             <div class="node-header">
               <strong>{{ node.person.surname || 'N.N.' }}, {{ node.person.given_name || 'N.N.' }}</strong>
-              <span 
-                class="badge" 
-                :class="{ 'clickable-badge': node.is_side_branch, 'spouse-path-badge': node.side_branch_type === 'spouse' }"
-                @click.stop="handleBadgeClick"
-                :title="node.is_side_branch ? 'Eintrag und zugehörige Generationen im Stammbaum öffnen' : ''"
-                v-if="node.active_henry"
-              >
-                [{{ node.active_henry }}] <template v-if="node.side_branch_type === 'spouse'">🔗</template>
-              </span>
+              <div class="node-badges-row" v-if="node.active_henry || (isBranchAnchor && assignedBranch)">
+                <span 
+                  class="badge" 
+                  :class="{ 'clickable-badge': node.is_side_branch, 'spouse-path-badge': node.side_branch_type === 'spouse' }"
+                  @click.stop="handleBadgeClick"
+                  :title="node.is_side_branch ? 'Eintrag und zugehörige Generationen im Stammbaum öffnen' : ''"
+                  v-if="node.active_henry"
+                >
+                  [{{ node.active_henry }}] <template v-if="node.side_branch_type === 'spouse'">🔗</template>
+                </span>
+                <span
+                  v-if="isBranchAnchor && assignedBranch"
+                  class="branch-anchor-pill"
+                  :style="assignedBranch.color ? { backgroundColor: assignedBranch.color } : undefined"
+                  :title="assignedBranchTooltip"
+                >
+                  🌿 {{ anchorBadgeLabel }}
+                </span>
+              </div>
             </div>
             <div class="dates">(* {{ formatDisplayDate(node.person.birth_date) || '?' }}<span v-if="node.person.death_date"> - † {{ formatDisplayDate(node.person.death_date) }}</span>)</div>
             
@@ -639,6 +696,8 @@ watch(
               :expanded-nodes="expandedNodes" :expanded-side-nodes="expandedSideNodes"
               :highlighted-path-ids="highlightedPathIds"
               :is-free-view="isFreeView"
+              :person-to-branch-map="personToBranchMap"
+              :branch-by-id="branchById"
               @select="p => emit('select', p)" @toggle="id => emit('toggle', id)"
               @toggle-side="(id, type) => emit('toggle-side', id, type)" @load-parent="n => emit('load-parent', n)"
               @collapse-ancestors="id => emit('collapse-ancestors', id)"
@@ -664,6 +723,8 @@ watch(
         :highlighted-path-ids="highlightedPathIds"
         :is-root="false"
         :is-free-view="isFreeView"
+        :person-to-branch-map="personToBranchMap"
+        :branch-by-id="branchById"
         @select="p => emit('select', p)" @toggle="(id) => emit('toggle', id)"
         @toggle-side="(id, type) => emit('toggle-side', id, type)" @load-parent="n => emit('load-parent', n)"
         @collapse-ancestors="id => emit('collapse-ancestors', id)"
@@ -868,7 +929,28 @@ li.is-side-branch-node {
 }
 
 .node-header { display: flex; flex-direction: column; align-items: center; margin-bottom: 5px; }
-.badge { background: #34495e; color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; margin-top: 4px; }
+.node-badges-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.badge { background: #34495e; color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; }
+.branch-anchor-pill {
+  background: #0f766e;
+  color: #ffffff;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  max-width: 145px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
+}
 .clickable-badge { cursor: pointer; transition: background 0.2s, transform 0.1s; }
 .clickable-badge:hover { background: #e67e22; color: white; transform: scale(1.05); }
 .spouse-path-badge { background: #576574; }

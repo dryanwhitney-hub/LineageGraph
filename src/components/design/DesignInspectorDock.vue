@@ -81,9 +81,12 @@ const subtreeMountOptions = computed(() => {
   for (const card of scene.value?.cards ?? []) {
     personNameById.set(card.personId, card.fullName);
   }
+  const branchByAnchorId = props.store.resolvedBranchIndex.value?.branchByAnchorId;
   return Object.values(doc.subtreeMounts).map(mount => ({
     mount,
     label: personNameById.get(mount.anchorPersonId) || mount.anchorPersonId,
+    subDocName: props.store.documentsById.value[mount.subDocumentId]?.name || '',
+    branch: branchByAnchorId?.get(mount.anchorPersonId) ?? null,
   }));
 });
 
@@ -881,6 +884,24 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
                 <span v-if="!entry.mount.targetZoneId && resolvedZoneNameFor(entry.mount.anchorPersonId)" class="mapping-resolved-hint">
                   ↳ Auto: {{ resolvedZoneNameFor(entry.mount.anchorPersonId) }}
                 </span>
+                <div class="mapping-branch-meta">
+                  <span v-if="entry.branch" class="mapping-branch-pill">
+                    <span
+                      class="branch-dot"
+                      :style="{ backgroundColor: entry.branch.color || '#64748b' }"
+                    ></span>
+                    {{ entry.branch.short_code || entry.branch.name || `[${entry.branch.henryCode}]` }}
+                  </span>
+                  <button
+                    v-else-if="entry.mount.anchorPersonId !== store.effectiveRootId.value"
+                    type="button"
+                    class="dock-mini-btn"
+                    :title="t('design_branches_save_central_btn')"
+                    @click="store.saveSubtreeAnchorAsCentralBranch(entry.mount.anchorPersonId, entry.subDocName)"
+                  >
+                    🌿 {{ t('design_dock_save_as_branch') }}
+                  </button>
+                </div>
               </div>
             </div>
           </section>
@@ -1430,6 +1451,32 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
   font-size: 11px;
   color: #6b5c4c;
   line-height: 1.4;
+}
+
+.mapping-branch-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.mapping-branch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #1e293b;
+  background: #f1f5f9;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.mapping-branch-pill .branch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
 }
 
 .zone-list,

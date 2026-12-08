@@ -11,6 +11,10 @@ import type {
   LineagePolicy,
 } from '../../domain/design/sceneTypes';
 import {
+  formatBranchHierarchyTooltip,
+  type ResolvedLineageBranch,
+} from '../../domain/lineage/branchHierarchy';
+import {
   generateSceneGraphPdfBytes,
   generateSceneGraphSvg,
   renderSceneSvgToRaster,
@@ -83,10 +87,158 @@ const personLabelById = computed(() => {
 const isExportPopoverOpen = ref(false);
 const showSaveAsModal = ref(false);
 const showLoadModal = ref(false);
+const showBranchesModal = ref(false);
 const showCryptoModal = ref(false);
+const isBatchOffloadingBranches = ref(false);
 const isInspectorCollapsed = computed(() => props.store.isInspectorCollapsed.value);
 const activeInspectorTab = computed(() => props.store.activeInspectorTab.value);
 const showTargetZones = computed(() => props.store.showTargetZones.value);
+
+const resolvedBranchIndex = computed(() => props.store.resolvedBranchIndex.value);
+const resolvedBranches = computed<ResolvedLineageBranch[]>(
+  () => resolvedBranchIndex.value?.branches ?? []
+);
+
+const directOwnerPersonIds = computed<Set<string>>(() => {
+  const doc = activeDoc.value;
+  const sg = sceneGraph.value;
+  const ids = new Set<string>();
+  if (!doc || !sg) return ids;
+  for (const card of sg.cards) {
+    if (card.ownerDocumentId === doc.id && !card.isCapsule && card.personId !== doc.rootPersonId) {
+      ids.add(card.personId);
+    }
+  }
+  return ids;
+});
+
+interface BundleMountLocation {
+  anchorPersonId: string;
+  subDocumentId: string;
+  displayMode: 'inline' | 'capsule';
+  parentDocId: string;
+}
+
+const bundleMountMap = computed<Map<string, BundleMountLocation>>(() => {
+  const map = new Map<string, BundleMountLocation>();
+  const doc = activeDoc.value;
+  if (!doc) return map;
+  const visitedDocs = new Set<string>();
+  const scanDoc = (dId: string) => {
+    if (visitedDocs.has(dId)) return;
+    visitedDocs.add(dId);
+    const d = dId === doc.id ? doc : props.store.documentsById.value[dId];
+    if (!d) return;
+    for (const mount of Object.values(d.subtreeMounts || {})) {
+      if (!map.has(mount.anchorPersonId)) {
+        map.set(mount.anchorPersonId, {
+          anchorPersonId: mount.anchorPersonId,
+          subDocumentId: mount.subDocumentId,
+          displayMode: mount.displayMode,
+          parentDocId: d.id,
+        });
+      }
+      scanDoc(mount.subDocumentId);
+    }
+  };
+  scanDoc(doc.id);
+  return map;
+});
+
+function getBranchMountStatus(br: ResolvedLineageBranch): {
+  kind: 'mounted_here' | 'mounted_in_sub' | 'mountable_here' | 'inside_mounted_parent' | 'unavailable';
+  subDocumentId?: string;
+  displayMode?: 'inline' | 'capsule';
+  parentBranchName?: string;
+} {
+  const doc = activeDoc.value;
+  if (!doc) return { kind: 'unavailable' };
+  const directMount = doc.subtreeMounts[br.anchor_person_id];
+  if (directMount) {
+    return {
+      kind: 'mounted_here',
+      subDocumentId: directMount.subDocumentId,
+      displayMode: directMount.displayMode,
+    };
+  }
+  const anywhere = bundleMountMap.value.get(br.anchor_person_id);
+  if (anywhere) {
+    return {
+      kind: 'mounted_in_sub',
+      subDocumentId: anywhere.subDocumentId,
+      displayMode: anywhere.displayMode,
+    };
+  }
+  if (directOwnerPersonIds.value.has(br.anchor_person_id)) {
+    return { kind: 'mountable_here' };
+  }
+  const branchById = resolvedBranchIndex.value?.branchById;
+  for (let i = br.ancestorBranchIds.length - 1; i >= 0; i--) {
+    const ancBr = branchById?.get(br.ancestorBranchIds[i]);
+    if (ancBr) {
+      const ancMount = bundleMountMap.value.get(ancBr.anchor_person_id);
+      if (ancMount) {
+        return {
+          kind: 'inside_mounted_parent',
+          subDocumentId: ancMount.subDocumentId,
+          parentBranchName: ancBr.name?.trim() || ancBr.progenitorName || `[${ancBr.henryCode}]`,
+        };
+      }
+    }
+  }
+  return { kind: 'unavailable' };
+}
+
+const batchOffloadCandidates = computed<ResolvedLineageBranch[]>(() => {
+  const mountableIds = new Set<string>();
+  const directList: ResolvedLineageBranch[] = [];
+  for (const br of resolvedBranches.value) {
+    if (getBranchMountStatus(br).kind === 'mountable_here') {
+      mountableIds.add(br.id);
+      directList.push(br);
+    }
+  }
+  return directList.filter(br => !br.ancestorBranchIds.some(aid => mountableIds.has(aid)));
+});
+
+const unmountedDirectBranchCount = computed(() => {
+  return resolvedBranches.value.filter(br => getBranchMountStatus(br).kind === 'mountable_here').length;
+});
+
+const unregisteredSubtreeMounts = computed(() => {
+  const doc = activeDoc.value;
+  if (!doc) return [];
+  const registered = resolvedBranchIndex.value?.branchByAnchorId;
+  return Object.values(doc.subtreeMounts)
+    .filter(m => !registered?.has(m.anchorPersonId))
+    .map(m => {
+      const subDocName = props.store.documentsById.value[m.subDocumentId]?.name || '';
+      return {
+        mount: m,
+        subDocName,
+        personLabel: personLabelById.value.get(m.anchorPersonId) || m.anchorPersonId,
+        henryCode: props.store.getPersonHenryCode(m.anchorPersonId),
+      };
+    });
+});
+
+async function offloadSingleBranch(br: ResolvedLineageBranch) {
+  await props.store.createAndMountSubtree(br.anchor_person_id, br.name?.trim() || undefined);
+}
+
+async function offloadAllPendingBranches() {
+  if (isBatchOffloadingBranches.value) return;
+  const targets = [...batchOffloadCandidates.value];
+  if (targets.length === 0) return;
+  isBatchOffloadingBranches.value = true;
+  try {
+    for (const br of targets) {
+      await props.store.createAndMountSubtree(br.anchor_person_id, br.name?.trim() || undefined);
+    }
+  } finally {
+    isBatchOffloadingBranches.value = false;
+  }
+}
 
 const saveAsName = ref('');
 const exportFormat = ref<'svg' | 'pdf' | 'png' | 'jpg'>('pdf');
@@ -452,6 +604,17 @@ async function executeCryptoAction() {
           📂 Laden
         </button>
         <button
+          v-if="activeDoc"
+          type="button"
+          class="tb-btn"
+          :class="{ 'has-dot': unmountedDirectBranchCount > 0 }"
+          :title="t('design_tt_tb_branches')"
+          @click="showBranchesModal = true"
+        >
+          🌿 {{ t('design_tb_branches') }}
+          <span v-if="resolvedBranches.length > 0" class="tb-count-pill">{{ resolvedBranches.length }}</span>
+        </button>
+        <button
           type="button"
           class="tb-btn is-secure"
           title="Vollständiges Projekt verschlüsselt teilen oder importieren (.lgproj AES-256)"
@@ -609,6 +772,135 @@ async function executeCryptoAction() {
         >
           👁️ {{ hiddenPersonsCount }} ausgeblendete Kachel(n) wiederherstellen
         </button>
+      </div>
+    </div>
+
+    <!-- Modal: Definierte zentrale Stämme <-> Sub-Bäume -->
+    <div v-if="showBranchesModal" class="design-modal-backdrop" @click.self="showBranchesModal = false">
+      <div class="design-modal-card wide">
+        <div class="modal-head-row">
+          <h3>🌿 {{ t('design_branches_modal_title') }} ({{ resolvedBranches.length }})</h3>
+          <button
+            v-if="batchOffloadCandidates.length > 0"
+            type="button"
+            class="m-btn primary"
+            :disabled="isBatchOffloadingBranches"
+            :title="t('design_branches_offload_all_tt')"
+            @click="offloadAllPendingBranches"
+          >
+            {{
+              isBatchOffloadingBranches
+                ? '⏳ …'
+                : t('design_branches_offload_all', { count: batchOffloadCandidates.length })
+            }}
+          </button>
+        </div>
+        <p class="modal-desc">{{ t('design_branches_modal_desc') }}</p>
+
+        <div v-if="resolvedBranches.length === 0" class="empty-cat">
+          {{ t('design_branches_modal_empty') }}
+        </div>
+
+        <div v-else class="branches-catalog-list">
+          <div
+            v-for="br in resolvedBranches"
+            :key="br.id"
+            class="catalog-row branch-catalog-row"
+            :style="{ paddingLeft: `${10 + br.depth * 14}px` }"
+            :title="formatBranchHierarchyTooltip(br, resolvedBranchIndex?.branchById, locale)"
+          >
+            <div class="cat-info">
+              <div class="branch-cat-head">
+                <span
+                  class="branch-color-dot"
+                  :style="{ backgroundColor: br.color || '#64748b' }"
+                ></span>
+                <span v-if="br.short_code" class="cat-short-badge">{{ br.short_code }}</span>
+                <span class="cat-henry-badge">[{{ br.henryCode }}]</span>
+                <strong>{{ br.name?.trim() || br.progenitorName }}</strong>
+              </div>
+              <small>
+                {{ br.progenitorName }} · {{ br.totalDescendantCount }} {{ t('design_branches_entries_lbl') }}
+              </small>
+            </div>
+            <div class="cat-actions">
+              <template v-if="getBranchMountStatus(br).kind === 'mounted_here'">
+                <span class="branch-status-pill mounted">
+                  ✓ {{ getBranchMountStatus(br).displayMode === 'capsule' ? t('design_branches_status_capsule') : t('design_branches_status_inline') }}
+                </span>
+                <button
+                  type="button"
+                  class="m-btn primary"
+                  @click="store.enterSubtree(getBranchMountStatus(br).subDocumentId!); showBranchesModal = false"
+                >
+                  {{ t('design_branches_open_btn') }}
+                </button>
+              </template>
+              <template v-else-if="getBranchMountStatus(br).kind === 'mounted_in_sub'">
+                <span class="branch-status-pill mounted">{{ t('design_branches_status_nested_mounted') }}</span>
+                <button
+                  type="button"
+                  class="m-btn"
+                  @click="store.enterSubtree(getBranchMountStatus(br).subDocumentId!); showBranchesModal = false"
+                >
+                  {{ t('design_branches_open_btn') }}
+                </button>
+              </template>
+              <template v-else-if="getBranchMountStatus(br).kind === 'mountable_here'">
+                <button
+                  type="button"
+                  class="m-btn primary"
+                  :disabled="isBatchOffloadingBranches"
+                  @click="offloadSingleBranch(br)"
+                >
+                  🌿 {{ t('design_branches_offload_btn') }}
+                </button>
+              </template>
+              <template v-else-if="getBranchMountStatus(br).kind === 'inside_mounted_parent'">
+                <span class="branch-status-pill sub">
+                  {{ t('design_branches_inside_parent', { name: getBranchMountStatus(br).parentBranchName }) }}
+                </span>
+                <button
+                  type="button"
+                  class="m-btn"
+                  @click="store.enterSubtree(getBranchMountStatus(br).subDocumentId!); showBranchesModal = false"
+                >
+                  {{ t('design_branches_open_parent_btn') }}
+                </button>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="unregisteredSubtreeMounts.length > 0" class="unregistered-mounts-sec">
+          <h4>{{ t('design_branches_unregistered_title') }} ({{ unregisteredSubtreeMounts.length }})</h4>
+          <div
+            v-for="item in unregisteredSubtreeMounts"
+            :key="item.mount.anchorPersonId"
+            class="catalog-row"
+          >
+            <div class="cat-info">
+              <strong>
+                <span v-if="item.henryCode" class="cat-henry-badge">[{{ item.henryCode }}]</span>
+                {{ item.subDocName || item.personLabel }}
+              </strong>
+              <small>{{ item.personLabel }}</small>
+            </div>
+            <div class="cat-actions">
+              <button
+                type="button"
+                class="m-btn primary"
+                @click="store.saveSubtreeAnchorAsCentralBranch(item.mount.anchorPersonId, item.subDocName)"
+              >
+                🌿 {{ t('design_branches_save_central_btn') }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="m-btn" @click="showBranchesModal = false">Schließen</button>
+        </div>
       </div>
     </div>
 
@@ -1293,6 +1585,90 @@ async function executeCryptoAction() {
   font-family: monospace;
   font-size: 10.5px;
   font-weight: 700;
+}
+
+.modal-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tb-count-pill {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.branches-catalog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.branch-cat-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.branch-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.cat-short-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.branch-status-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.branch-status-pill.mounted {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.branch-status-pill.sub {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.unregistered-mounts-sec {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.unregistered-mounts-sec h4 {
+  margin: 0;
+  font-size: 12px;
+  color: #334155;
 }
 
 .cat-actions {

@@ -228,6 +228,12 @@ pub struct LatexBookFileStatusDto {
     pub action: String, // "create" | "update" | "delete"
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct LatexIntroAnchorDto {
+    pub rel_path: String,
+    pub anchor_person_id: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct LatexDirectoryInspectionDto {
     pub dir_path: String,
@@ -237,6 +243,7 @@ pub struct LatexDirectoryInspectionDto {
     pub files: Vec<LatexBookFileStatusDto>,
     pub obsolete_files: Vec<String>,
     pub existing_intro_files: Vec<String>,
+    pub existing_intro_anchors: Vec<LatexIntroAnchorDto>,
     pub error: Option<String>,
 }
 
@@ -4881,6 +4888,28 @@ fn validate_latex_intro_subpath(rel_path: &str) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
+fn extract_latex_intro_anchor(path: &Path) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let reader = std::io::BufReader::new(file);
+    for line in std::io::BufRead::lines(reader).take(8).flatten() {
+        let trimmed = line.trim_start_matches('\u{FEFF}').trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !trimmed.starts_with('%') {
+            break;
+        }
+        let after_pct = trimmed[1..].trim_start();
+        if let Some(rest) = after_pct.strip_prefix("lg-anchor:") {
+            let anchor = rest.trim();
+            if !anchor.is_empty() {
+                return Some(anchor.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn inspect_latex_book_directory_impl(
     dir: &Path,
     expected_files: Vec<LatexBookFileCheckRequest>,
@@ -4941,8 +4970,9 @@ fn inspect_latex_book_directory_impl(
     }
     obsolete_files.sort();
 
-    // Bestehende Intro-Fragmente unter texte/intros/ scannen
+    // Bestehende Intro-Fragmente unter texte/intros/ scannen (inkl. % lg-anchor-Header)
     let mut existing_intro_files = Vec::new();
+    let mut existing_intro_anchors = Vec::new();
     let intros_dir = dir.join("texte").join("intros");
     if dir_exists && intros_dir.is_dir() {
         if let Ok(entries) = fs::read_dir(&intros_dir) {
@@ -4951,7 +4981,14 @@ fn inspect_latex_book_directory_impl(
                 if path.is_file() {
                     if let Some(name) = entry.file_name().to_str() {
                         if name.starts_with("intro_") && name.ends_with(".tex") {
-                            existing_intro_files.push(format!("texte/intros/{}", name));
+                            let rel = format!("texte/intros/{}", name);
+                            if let Some(anchor_person_id) = extract_latex_intro_anchor(&path) {
+                                existing_intro_anchors.push(LatexIntroAnchorDto {
+                                    rel_path: rel.clone(),
+                                    anchor_person_id,
+                                });
+                            }
+                            existing_intro_files.push(rel);
                         }
                     }
                 }
@@ -4959,6 +4996,7 @@ fn inspect_latex_book_directory_impl(
         }
     }
     existing_intro_files.sort();
+    existing_intro_anchors.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
 
     Ok(LatexDirectoryInspectionDto {
         dir_path: dir.to_string_lossy().into_owned(),
@@ -4968,6 +5006,7 @@ fn inspect_latex_book_directory_impl(
         files,
         obsolete_files,
         existing_intro_files,
+        existing_intro_anchors,
         error,
     })
 }
@@ -5080,6 +5119,7 @@ fn ensure_latex_intro_file_impl(
     dir: &Path,
     rel_intro_path: &str,
     heading_comment: &str,
+    anchor_person_id: Option<&str>,
 ) -> Result<LatexIntroFileResultDto, String> {
     let trimmed_rel = rel_intro_path.trim().to_string();
     let rel = validate_latex_intro_subpath(&trimmed_rel)?;
@@ -5093,9 +5133,15 @@ fn ensure_latex_intro_file_impl(
                 format!("Konnte Intro-Ordner '{}' nicht anlegen: {}", parent.display(), e)
             })?;
         }
+        let anchor_line = anchor_person_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("% lg-anchor: {}\n", s.replace(['\r', '\n'], " ")))
+            .unwrap_or_default();
         let initial_content = format!(
-            "% Einleitungstext: {}\n% Reines Inhaltsfragment (kein \\chapter, kein \\input).\n% Text und Bilder (\\includegraphics{{...}}) einfach direkt hier schreiben.\n\n",
-            heading_comment.replace('\n', " ")
+            "{}% Einleitungstext: {}\n% Reines Inhaltsfragment (kein \\chapter, kein \\input).\n% Text und Bilder (\\includegraphics{{...}}) einfach direkt hier schreiben.\n\n",
+            anchor_line,
+            heading_comment.replace(['\r', '\n'], " ")
         );
         fs::write(&target, initial_content).map_err(|e| {
             format!("Konnte Intro-Datei '{}' nicht anlegen: {}", target.display(), e)
@@ -5199,6 +5245,7 @@ async fn create_or_open_latex_intro_file(
     dir_path: String,
     rel_intro_path: String,
     heading_comment: String,
+    anchor_person_id: Option<String>,
 ) -> Result<LatexIntroFileResultDto, String> {
     let trimmed_dir = dir_path.trim().to_string();
     if trimmed_dir.is_empty() || trimmed_dir.contains('\0') {
@@ -5206,7 +5253,12 @@ async fn create_or_open_latex_intro_file(
     }
     let res = tauri::async_runtime::spawn_blocking(move || {
         let dir = PathBuf::from(&trimmed_dir);
-        ensure_latex_intro_file_impl(&dir, &rel_intro_path, &heading_comment)
+        ensure_latex_intro_file_impl(
+            &dir,
+            &rel_intro_path,
+            &heading_comment,
+            anchor_person_id.as_deref(),
+        )
     })
     .await
     .map_err(|e| format!("Hintergrund-Task fehlgeschlagen: {}", e))??;
@@ -7516,23 +7568,35 @@ mod tests {
         assert!(init_latex_starter_project_impl(&base_temp, "% main v2\n", false).is_err());
         assert_eq!(fs::read_to_string(base_temp.join("main.tex")).unwrap(), "% main v1\n");
 
-        // 2. Intro file created once and never overwritten
+        // 2. Intro file created once with lg-anchor header and never overwritten
         let intro1 = ensure_latex_intro_file_impl(
             &base_temp,
             "texte/intros/intro_I12_Froning.tex",
             "Stamm [12]",
+            Some("I12"),
         )
         .unwrap();
         assert!(intro1.created);
-        fs::write(&intro1.file_path, "Mein eigener Text.\n").unwrap();
+        let initial_intro = fs::read_to_string(&intro1.file_path).unwrap();
+        assert!(initial_intro.starts_with("% lg-anchor: I12\n"));
+
+        fs::write(
+            &intro1.file_path,
+            "% lg-anchor: I12\nMein eigener Text.\n",
+        )
+        .unwrap();
         let intro2 = ensure_latex_intro_file_impl(
             &base_temp,
             "texte/intros/intro_I12_Froning.tex",
             "Stamm [12]",
+            Some("I12"),
         )
         .unwrap();
         assert!(!intro2.created);
-        assert_eq!(fs::read_to_string(&intro1.file_path).unwrap(), "Mein eigener Text.\n");
+        assert_eq!(
+            fs::read_to_string(&intro1.file_path).unwrap(),
+            "% lg-anchor: I12\nMein eigener Text.\n"
+        );
 
         // 3. Initial sync writes export/ files
         let sync1 = sync_latex_export_directory_impl(
@@ -7583,6 +7647,13 @@ mod tests {
         assert!(insp.main_tex_exists);
         assert_eq!(insp.obsolete_files, vec!["export/stammbaum/stamm_12_Froning.tex"]);
         assert_eq!(insp.existing_intro_files, vec!["texte/intros/intro_I12_Froning.tex"]);
+        assert_eq!(
+            insp.existing_intro_anchors,
+            vec![LatexIntroAnchorDto {
+                rel_path: "texte/intros/intro_I12_Froning.tex".into(),
+                anchor_person_id: "I12".into(),
+            }]
+        );
 
         // 5. Second sync prunes obsolete stamm_12_Froning.tex without touching main.tex or intro
         let sync2 = sync_latex_export_directory_impl(
@@ -7607,7 +7678,10 @@ mod tests {
         assert_eq!(sync2.deleted_files, vec!["export/stammbaum/stamm_12_Froning.tex"]);
         assert!(!base_temp.join("export/stammbaum/stamm_12_Froning.tex").exists());
         assert_eq!(fs::read_to_string(base_temp.join("main.tex")).unwrap(), "% main v1\n");
-        assert_eq!(fs::read_to_string(&intro1.file_path).unwrap(), "Mein eigener Text.\n");
+        assert_eq!(
+            fs::read_to_string(&intro1.file_path).unwrap(),
+            "% lg-anchor: I12\nMein eigener Text.\n"
+        );
 
         let _ = fs::remove_dir_all(&base_temp);
     }

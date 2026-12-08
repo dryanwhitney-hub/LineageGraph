@@ -21,6 +21,8 @@ export const KNOWN_LATEX_VAR_NAMES = new Set<string>([
   'xref',
   'implex',
   'stamm_verweis',
+  'stamm_kuerzel',
+  'stamm_name',
   'lebensdaten',
   'geburtsdatum',
   'geburtsjahr',

@@ -12,6 +12,12 @@ import type {
 } from '../../types/research';
 import { useResearchPortals } from '../../composables/useResearchPortals';
 import { formatDisplayDate } from '../../composables/useDateFormat';
+import {
+  BRANCH_FILTER_UNASSIGNED,
+  formatBranchHierarchyTooltip,
+  type LineageBranchIndex,
+  type ResolvedLineageBranch,
+} from '../../domain/lineage/branchHierarchy';
 
 interface PersonCandidate {
   id: string;
@@ -71,6 +77,9 @@ const props = defineProps<{
   scopeType: string;
   selectedGapType: string;
   selectedStatus: string;
+  selectedBranchId?: string;
+  includeSubBranches?: boolean;
+  branchIndex?: LineageBranchIndex | null;
   searchQuery: string;
   sortBy: 'priority' | 'name' | 'generation';
   isolatedBranchesData?: IsolatedBranchesResultDto | null;
@@ -84,6 +93,8 @@ const emit = defineEmits<{
   (e: 'update:selectedPersonId', id: string): void;
   (e: 'update:selectedGapType', val: string): void;
   (e: 'update:selectedStatus', val: string): void;
+  (e: 'update:selectedBranchId', val: string): void;
+  (e: 'update:includeSubBranches', val: boolean): void;
   (e: 'update:searchQuery', val: string): void;
   (e: 'update:sortBy', val: 'priority' | 'name' | 'generation'): void;
   (e: 'refresh'): void;
@@ -382,6 +393,23 @@ async function handleExternalLink(url: string | null) {
   }
 }
 
+function getPersonBranch(personId: string): ResolvedLineageBranch | null {
+  if (!props.activeProbandId || !props.branchIndex) return null;
+  return props.branchIndex.personToBranchMap.get(personId) ?? null;
+}
+
+function getBranchTooltipText(br: ResolvedLineageBranch): string {
+  return formatBranchHierarchyTooltip(br, props.branchIndex?.branchById, locale.value);
+}
+
+const isProbandScopeActive = computed(() => {
+  return (
+    props.scopeType === 'proband_ancestors' ||
+    props.scopeType === 'proband_descendants' ||
+    props.scopeType === 'proband'
+  );
+});
+
 function getPriorityLabelText(label: string) {
   switch (label) {
     case 'urgent':
@@ -553,6 +581,37 @@ function getGapTypeName(type: string) {
               [{{ r.starting_code }}] {{ r.surname || 'N.N.' }}, {{ r.given_name || 'N.N.' }} ({{ r.person_id }})
             </option>
           </select>
+        </div>
+
+        <!-- Stamm-Filter (aktiv bei Probanden-Scope & definierten Stämmen) -->
+        <div
+          v-if="isProbandScopeActive && activeProbandId && branchIndex && branchIndex.branches.length > 0"
+          class="filter-group"
+        >
+          <label class="filter-label">🌿 {{ t('col_branch') }}:</label>
+          <select
+            :value="selectedBranchId ?? 'all'"
+            @change="emit('update:selectedBranchId', ($event.target as HTMLSelectElement).value)"
+            class="filter-select"
+          >
+            <option value="all">{{ t('table_branch_all') }}</option>
+            <option :value="BRANCH_FILTER_UNASSIGNED">{{ t('stats_branch_vorlauf_only') }}</option>
+            <option v-for="br in branchIndex.branches" :key="br.id" :value="br.id">
+              {{ '— '.repeat(br.depth) }}{{ br.short_code ? `[${br.short_code}] ` : '' }}{{ br.name?.trim() || br.progenitorName }} [{{ br.henryCode }}]
+            </option>
+          </select>
+          <label
+            v-if="selectedBranchId && selectedBranchId !== 'all' && selectedBranchId !== BRANCH_FILTER_UNASSIGNED"
+            class="toggle-hide-completed"
+            :title="t('table_branch_include_subs_tt')"
+          >
+            <input
+              type="checkbox"
+              :checked="includeSubBranches !== false"
+              @change="emit('update:includeSubBranches', ($event.target as HTMLInputElement).checked)"
+            />
+            <span>{{ t('table_branch_include_subs') }}</span>
+          </label>
         </div>
 
         <!-- Personen-Auswahl (aktiv bei Einzelfigur/Personen-Scope) -->
@@ -768,6 +827,18 @@ function getGapTypeName(type: string) {
 
                 <span v-if="grp.proband_code" class="badge badge-henry" :title="t('table.henryCode', 'Henry Code')">
                   {{ grp.proband_code }} (Gen. {{ grp.generation ?? '?' }})
+                </span>
+
+                <span
+                  v-if="getPersonBranch(grp.person_id)"
+                  class="badge-branch-mini"
+                  :title="getBranchTooltipText(getPersonBranch(grp.person_id)!)"
+                >
+                  <span
+                    class="branch-mini-dot"
+                    :style="{ backgroundColor: getPersonBranch(grp.person_id)!.color || '#64748b' }"
+                  ></span>
+                  {{ getPersonBranch(grp.person_id)!.short_code || getPersonBranch(grp.person_id)!.name || `[${getPersonBranch(grp.person_id)!.henryCode}]` }}
                 </span>
 
                 <!-- Health / Completeness Meter -->
@@ -1828,6 +1899,27 @@ function getGapTypeName(type: string) {
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid #e2e8f0;
+}
+
+.badge-branch-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.branch-mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
 }
 .badge-health {
   font-size: 0.72rem;

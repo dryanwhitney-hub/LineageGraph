@@ -4,6 +4,11 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { DEFAULT_CARD_CONFIG, type DesignCardConfig } from '../types/design';
 import type { AddPersonPayload } from '../components/modals/AddPersonModal.vue';
 import { useLineageBranches } from './useLineageBranches';
+import {
+  BRANCH_FILTER_UNASSIGNED,
+  matchesLineageBranchFilter,
+  type ResolvedLineageBranch,
+} from '../domain/lineage/branchHierarchy';
 
 export interface ProbandData {
   henry_code: string;
@@ -499,6 +504,7 @@ export interface UsePersonsOptions {
   onResetTreeViewState?: () => void;
   onSetProbandTab?: (personId: string | null) => void;
   onEnsureTableView?: () => void;
+  locale?: () => string;
 }
 
 export function usePersons(
@@ -588,6 +594,7 @@ export function usePersons(
   const columns = ref<ColumnConfig[]>([
     { key: 'henry_code', labelKey: 'col_henry', visible: true, detailVisible: true, editable: false },
     { key: 'generation', labelKey: 'col_gen', visible: true, detailVisible: true, editable: false },
+    { key: 'branch', labelKey: 'col_branch', visible: false, detailVisible: false, editable: false },
     { key: 'surname', labelKey: 'col_surname', visible: true, detailVisible: true, editable: true },
     { key: 'given_name', labelKey: 'col_given', visible: true, detailVisible: true, editable: true },
     { key: 'birth_date', labelKey: 'col_birth', visible: true, detailVisible: true, editable: true, isDate: true },
@@ -693,6 +700,30 @@ export function usePersons(
   const sortAsc = ref<boolean>(true);
   const columnFilters = ref<Record<string, ColumnFilter>>({});
   const tableQuickSearch = ref<string>('');
+  const tableBranchFilter = ref<string>('');
+  const tableBranchIncludeSubBranches = ref<boolean>(true);
+
+  const resolvedTableBranchIndex = useLineageBranches().useResolvedBranchIndex(() => ({
+    rootPersonId: activeProbandTab.value,
+    persons: persons.value,
+    startCode: getActiveStartCode(),
+    locale: options?.locale ? options.locale() : 'de',
+  }));
+
+  watch(activeProbandTab, () => {
+    tableBranchFilter.value = '';
+    tableBranchIncludeSubBranches.value = true;
+  });
+
+  watch(resolvedTableBranchIndex, idx => {
+    if (
+      tableBranchFilter.value &&
+      tableBranchFilter.value !== BRANCH_FILTER_UNASSIGNED &&
+      !idx?.branchById.has(tableBranchFilter.value)
+    ) {
+      tableBranchFilter.value = '';
+    }
+  });
 
   function ensureColumnFilters() {
     columns.value.forEach(c => {
@@ -705,6 +736,7 @@ export function usePersons(
 
   const activeFilterCount = computed(() => {
     let count = tableQuickSearch.value.trim() ? 1 : 0;
+    if (activeProbandTab.value && tableBranchFilter.value) count++;
     for (const col of activeTableColumns.value) {
       const f = columnFilters.value[col.key];
       if (!f) continue;
@@ -719,6 +751,8 @@ export function usePersons(
 
   function clearAllColumnFilters() {
     tableQuickSearch.value = '';
+    tableBranchFilter.value = '';
+    tableBranchIncludeSubBranches.value = true;
     columns.value.forEach(c => {
       columnFilters.value[c.key] = { text: '', dateOp: 'before', date1: '', date2: '' };
     });
@@ -773,13 +807,17 @@ export function usePersons(
 
   const activeTableColumns = computed(() => {
     return columns.value.filter(
-      c => c.visible && (c.key !== 'henry_code' || activeProbandTab.value !== null)
+      c =>
+        c.visible &&
+        ((c.key !== 'henry_code' && c.key !== 'branch') || activeProbandTab.value !== null)
     );
   });
 
   const activeDetailColumns = computed(() => {
     return columns.value.filter(
-      c => c.detailVisible && (c.key !== 'henry_code' || activeProbandTab.value !== null)
+      c =>
+        c.detailVisible &&
+        ((c.key !== 'henry_code' && c.key !== 'branch') || activeProbandTab.value !== null)
     );
   });
 
@@ -799,9 +837,22 @@ export function usePersons(
     return activeProbandTab.value ? p.proband_data[activeProbandTab.value]?.generation : null;
   }
 
+  function getPersonBranch(p: Person): ResolvedLineageBranch | null {
+    if (!activeProbandTab.value || !resolvedTableBranchIndex.value) return null;
+    return resolvedTableBranchIndex.value.personToBranchMap.get(p.id) ?? null;
+  }
+
   function getPersonAttr(person: Person, key: string): any {
     if (key === 'henry_code') return getCode(person);
     if (key === 'generation') return getGen(person);
+    if (key === 'branch') {
+      const br = getPersonBranch(person);
+      if (!br) return null;
+      const title = br.name?.trim() || br.progenitorName || br.henryCode;
+      return br.short_code
+        ? `${br.short_code} · ${title} [${br.henryCode}]`
+        : `${title} [${br.henryCode}]`;
+    }
     if (key === 'father') {
       if (!person.father_id) return null;
       const f = personsMap.value.get(person.father_id);
@@ -1039,6 +1090,13 @@ export function usePersons(
     if (activeProbandTab.value)
       filtered = filtered.filter(p => p.proband_data[activeProbandTab.value!]);
 
+    if (activeProbandTab.value && tableBranchFilter.value && resolvedTableBranchIndex.value) {
+      const idx = resolvedTableBranchIndex.value;
+      const bId = tableBranchFilter.value;
+      const incSub = tableBranchIncludeSubBranches.value;
+      filtered = filtered.filter(p => matchesLineageBranchFilter(p.id, idx, bId, incSub));
+    }
+
     const q = tableQuickSearch.value.trim().toLowerCase();
     if (q) {
       filtered = filtered.filter(p => {
@@ -1087,7 +1145,9 @@ export function usePersons(
     });
 
     const effectiveSortKey =
-      sortKey.value === 'henry_code' && !activeProbandTab.value ? 'surname' : sortKey.value;
+      (sortKey.value === 'henry_code' || sortKey.value === 'branch') && !activeProbandTab.value
+        ? 'surname'
+        : sortKey.value;
     const mapped = filtered.map((p, idx) => ({ idx, val: getPersonAttr(p, effectiveSortKey) ?? '' }));
     mapped.sort((a, b) => {
       if (a.val < b.val) return sortAsc.value ? -1 : 1;
@@ -2081,6 +2141,9 @@ export function usePersons(
     sortAsc,
     columnFilters,
     tableQuickSearch,
+    tableBranchFilter,
+    tableBranchIncludeSubBranches,
+    resolvedTableBranchIndex,
     activeFilterCount,
     clearAllColumnFilters,
     activeTableColumns,
@@ -2096,6 +2159,7 @@ export function usePersons(
     sortBy,
     getCode,
     getGen,
+    getPersonBranch,
     getPersonAttr,
     setPersonAttr,
     getRelCode,

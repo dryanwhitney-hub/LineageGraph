@@ -48,6 +48,7 @@ export interface LatexStandardStyleOptions {
   showXref: boolean;
   showImplex: boolean;
   showBranchContinuation: boolean;
+  showBranchShortCode: boolean;
   showSpouseLifeDates: boolean;
   showSpouseOccupation: boolean;
   showMarriageDetails: boolean;
@@ -93,6 +94,11 @@ export interface LatexRootAncestorInput {
   notes?: string;
 }
 
+export interface LatexIntroAnchorInfo {
+  rel_path: string;
+  anchor_person_id: string;
+}
+
 export interface LatexExportOptions {
   rootPersonId: string;
   startCode: string;
@@ -107,6 +113,7 @@ export interface LatexExportOptions {
   useManualBranchSelection?: boolean;
   branchSplitGeneration?: number;
   existingIntroFiles?: string[];
+  existingIntroAnchors?: LatexIntroAnchorInfo[];
   template: LatexTemplateConfig;
   locale: SupportedLocale;
 }
@@ -313,6 +320,22 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     category: 'identity',
   },
   {
+    token: '{stamm_kuerzel}',
+    labelKey: 'var_stamm_kuerzel',
+    labelDe: 'Stamm-Kürzel (aus Stammdaten)',
+    labelEn: 'Branch Short Code (from lineage metadata)',
+    example: 'HF',
+    category: 'identity',
+  },
+  {
+    token: '{stamm_name}',
+    labelKey: 'var_stamm_name',
+    labelDe: 'Stammname (aus Stammdaten)',
+    labelEn: 'Branch Name (from lineage metadata)',
+    example: 'Hauptstamm Froning',
+    category: 'identity',
+  },
+  {
     token: '{lebensdaten}',
     labelKey: 'var_lebensdaten',
     labelDe: 'Lebensdaten komplett (* / †)',
@@ -484,6 +507,7 @@ export const DEFAULT_STANDARD_STYLE_OPTIONS: LatexStandardStyleOptions = {
   showXref: false,
   showImplex: true,
   showBranchContinuation: true,
+  showBranchShortCode: false,
   showSpouseLifeDates: true,
   showSpouseOccupation: true,
   showMarriageDetails: true,
@@ -524,6 +548,9 @@ export function compileStandardOptionsToMasks(
   const entryParts: string[] = [];
   if (showGenerationBadge) {
     entryParts.push('{if generation_badge}\\textsf{\\footnotesize {generation_badge}} {endif}');
+  }
+  if (opts.showBranchShortCode) {
+    entryParts.push('{if stamm_kuerzel}\\textsf{\\footnotesize [{stamm_kuerzel}]} {endif}');
   }
   if (opts.showParentHint) {
     if (opts.showLifeDates) {
@@ -720,6 +747,10 @@ export function normalizeLatexTemplateConfig(
   const mergedStandard: LatexStandardStyleOptions = {
     ...DEFAULT_STANDARD_STYLE_OPTIONS,
     ...(raw.standardOptions || {}),
+    showBranchShortCode:
+      typeof raw.standardOptions?.showBranchShortCode === 'boolean'
+        ? raw.standardOptions.showBranchShortCode
+        : DEFAULT_STANDARD_STYLE_OPTIONS.showBranchShortCode,
   };
 
   const hasExplicitEditorMode = raw.editorMode === 'standard' || raw.editorMode === 'expert';
@@ -1045,8 +1076,10 @@ function adjustStartCode(code: string | null | undefined, startCode: string | nu
  * Löst den Intro-Pfad nach folgendem Muster auf:
  *   - Primär (wenn Stammname gesetzt): `texte/intros/intro_<stamm-name>.tex`
  *   - Fallback (ohne Stammname): `texte/intros/intro_<henry_code>_<name>.tex`
- * Existiert eine der Ziel-Dateien (oder eine Legacy-Datei `intro_<safePersonId>_*.tex`) bereits
- * auf der Festplatte, wird deren Existenz erkannt und ein vorhandener Pfad weiterverwendet.
+ * Suchpriorität für bestehende Dateien:
+ *   1. Exakter Pfad-Treffer unter `primaryRel`
+ *   2. Stabiler `% lg-anchor: <person_id>`-Header-Treffer (auch nach Stamm-Umbenennung!)
+ *   3. Fallback-Pfad (`intro_<henry_code>_<name>.tex`) oder Legacy-Muster (`intro_<safePersonId>_*.tex`)
  */
 export function resolveIntroPathForPerson(
   personId: string,
@@ -1054,7 +1087,8 @@ export function resolveIntroPathForPerson(
   progenitorFullName: string,
   customBranchName = '',
   existingIntroFiles: string[] = [],
-  usedIntroPaths?: Set<string>
+  usedIntroPaths?: Set<string>,
+  existingIntroAnchors: LatexIntroAnchorInfo[] = []
 ): { relPath: string; exists: boolean; safePersonId: string } {
   const safePersonId = sanitizeLatexLabel(personId);
   const safeCode = sanitizeLatexLabel(henryCode || '1');
@@ -1081,13 +1115,28 @@ export function resolveIntroPathForPerson(
     return fallbackUnique;
   };
 
-  if (existingIntroFiles.includes(primaryRel)) {
+  if (existingIntroFiles.includes(primaryRel) && !usedIntroPaths?.has(primaryRel)) {
     usedIntroPaths?.add(primaryRel);
     return { relPath: primaryRel, exists: true, safePersonId };
   }
 
-  // Falls noch keine Datei unter dem primären Pfad liegt: prüfen, ob noch eine ältere
-  // Datei unter Fallback- oder Legacy-ID-Muster existiert (schützt bereits geschriebene Intros).
+  // Priorität 2: Stabiler Anchor-Header (% lg-anchor: <person_id>) — überlebt Umbenennungen des Stamms
+  const anchorMatch = existingIntroAnchors.find(a => {
+    const anchorId = (a.anchor_person_id || '').trim();
+    if (!anchorId || usedIntroPaths?.has(a.rel_path)) return false;
+    if (existingIntroFiles.length > 0 && !existingIntroFiles.includes(a.rel_path)) return false;
+    return (
+      anchorId === personId ||
+      anchorId === safePersonId ||
+      sanitizeLatexLabel(anchorId) === safePersonId
+    );
+  });
+  if (anchorMatch) {
+    usedIntroPaths?.add(anchorMatch.rel_path);
+    return { relPath: anchorMatch.rel_path, exists: true, safePersonId };
+  }
+
+  // Priorität 3: Ältere Datei unter Fallback- oder Legacy-ID-Muster
   if (trimmedCustom && existingIntroFiles.includes(fallbackRel) && !usedIntroPaths?.has(fallbackRel)) {
     usedIntroPaths?.add(fallbackRel);
     return { relPath: fallbackRel, exists: true, safePersonId };
@@ -1311,6 +1360,48 @@ function buildAncestorsNodes(
 
   results.sort((a, b) => Number(a.kekuleCode) - Number(b.kekuleCode));
   return results;
+}
+
+function resolveInheritedBranchMeta(
+  node: ResolvedExportNode,
+  nodesById: Map<string, ResolvedExportNode>,
+  options: LatexExportOptions
+): { branchShortCode: string; branchName: string } {
+  if (!nodesById.has(node.person.id)) {
+    return { branchShortCode: '', branchName: '' };
+  }
+  const definedBranchByAnchor = new Map<string, LineageBranch>();
+  for (const br of options.definedBranches || []) {
+    if (!br.root_person_id || br.root_person_id === options.rootPersonId) {
+      definedBranchByAnchor.set(br.anchor_person_id, br);
+    }
+  }
+  const rootMetaByPersonId = new Map<string, LatexRootAncestorInput>();
+  for (const r of options.rootAncestors || []) {
+    rootMetaByPersonId.set(r.person_id, r);
+  }
+
+  let cursor: string | null = node.person.id;
+  const seen = new Set<string>();
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    const branch = definedBranchByAnchor.get(cursor);
+    if (branch) {
+      return {
+        branchShortCode: (branch.short_code || '').trim(),
+        branchName: (branch.name || '').trim(),
+      };
+    }
+    const rootMeta = rootMetaByPersonId.get(cursor);
+    if (rootMeta) {
+      return {
+        branchShortCode: (rootMeta.short_code || '').trim(),
+        branchName: (rootMeta.name || '').trim(),
+      };
+    }
+    cursor = nodesById.get(cursor)?.parentId || null;
+  }
+  return { branchShortCode: '', branchName: '' };
 }
 
 function buildPersonEvalContext(
@@ -1590,6 +1681,8 @@ function buildPersonEvalContext(
     }
   }
 
+  const { branchShortCode, branchName } = resolveInheritedBranchMeta(node, nodesById, options);
+
   const rawVars: Record<string, string> = {
     henry_id: node.henryCode,
     kekule_id: node.kekuleCode,
@@ -1607,6 +1700,8 @@ function buildPersonEvalContext(
     xref: p.id,
     implex: node.implexNoticeLatex ? '1' : '',
     stamm_verweis: stammVerweisLatex ? '1' : '',
+    stamm_kuerzel: branchShortCode,
+    stamm_name: branchName,
     lebensdaten: lifeDates,
     geburtsdatum: birthDate,
     geburtsjahr: birthYear,
@@ -2456,6 +2551,7 @@ export function generateLatexExport(
   const allPersonMap = new Map(domainPersons.map(p => [p.id, p]));
   const designSubtreeSet = new Set<string>(options.designSubtreeAnchorIds || []);
   const existingIntroFiles = options.existingIntroFiles || [];
+  const existingIntroAnchors = options.existingIntroAnchors || [];
 
   const tree = buildDescendantTree(domainPersons, options);
   const rootNode = tree.nodesById.get(tree.orderedRootId);
@@ -2475,7 +2571,8 @@ export function generateLatexExport(
     rootFullName,
     rootCustomName,
     existingIntroFiles,
-    usedIntroPaths
+    usedIntroPaths,
+    existingIntroAnchors
   );
 
   // Prüfen, ob oberhalb des Stammahns Vorfahren existieren
@@ -2590,7 +2687,8 @@ export function generateLatexExport(
       fullName,
       definedBr?.name || '',
       existingIntroFiles,
-      usedIntroPaths
+      usedIntroPaths,
+      existingIntroAnchors
     );
 
     allAvailableBranches.push({
@@ -2832,6 +2930,8 @@ export function generateSampleLatexPreview(
         starting_code: '1',
         given_name: 'Johann Henrich',
         surname: 'Froning',
+        name: 'Hauptstamm Froning',
+        short_code: 'HF',
       },
     ],
     maxGenerations: 5,

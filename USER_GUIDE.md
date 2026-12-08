@@ -24,7 +24,7 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
     - [2.1.5 Kinder zuweisen und Familienverbindungen lösen](#215-kinder-zuweisen-und-familienverbindungen-lösen)
     - [2.1.6 Revisionssichere Änderungsverfolgung](#216-revisionssichere-änderungsverfolgung)
   - [2.2 Genealogische Ordnungen & Verwandtschaftsanalyse](#22-genealogische-ordnungen--verwandtschaftsanalyse)
-    - [2.2.1 Stammahnen (Probanden) festlegen & Sichten wechseln](#221-stammahnen-probanden-festlegen--sichten-wechseln)
+    - [2.2.1 Stammahnen (Probanden) & zentrale Stämme / Substämme verwalten](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten)
     - [2.2.2 Das Henry-Zählsystem verstehen & berechnen](#222-das-henry-zählsystem-verstehen--berechnen)
     - [2.2.3 Kürzesten Verwandtschaftspfad zwischen zwei Personen ermitteln](#223-kürzesten-verwandtschaftspfad-zwischen-zwei-personen-ermitteln)
   - [2.3 Benutzeroberfläche & interaktive Ansichten](#23-benutzeroberfläche--interaktive-ansichten)
@@ -332,25 +332,25 @@ In der Tabelle und im Detail-Panel sehen Sie in der Spalte *„Letzte Änderung�
 
 ## 2.2 Genealogische Ordnungen & Verwandtschaftsanalyse
 
-### 2.2.1 Stammahnen (Probanden) festlegen & Sichten wechseln
+### 2.2.1 Stammahnen (Probanden) & zentrale Stämme / Substämme verwalten
 
 #### Was macht die Funktion?
-In großen Familienbüchern gibt es oft mehrere Stammväter oder -mütter. Sie können beliebig viele Personen als sogenannte **Stammahnen** ([Probanden](#glossar-proband)) definieren und ihnen ein individuelles Startkürzel geben (z. B. `1`, `2`, `A` oder `Linie-Nord`).
+In großen Familienbüchern gibt es oft mehrere Stammväter oder -mütter sowie innerhalb einer großen Linie wieder klar benannte Familienzweige. Sie können beliebig viele Personen als **Stammahnen** ([Probanden](#glossar-proband)) definieren (inklusive Startkürzel wie `1`, `2`, `A`, Eigenname, Stamm-Kürzel und Akzentfarbe) und darunter beliebige Nachkommen als zentrale **Stämme & Substämme** anlegen.
+
+Diese zentrale Stamm-Struktur steht anschließend automatisch und konsistent in der **Tabellenansicht**, im **Stammbaum-Canvas**, im **Design Studio**, in der **Statistik**, im **Forschungsassistenten** sowie im **HTML- und LaTeX-Export** bereit.
 
 > [!NOTE] Begriffserklärung: Was ist ein Proband?
 > In der traditionellen Genealogie bezeichnet ein **Proband** (von lat. *probandus* = „der zu Prüfende“) die primäre Ausgangsperson (*Kekule-Nummer 1*), von der aus eine Ahnentafel oder Nachkommenlinie erforscht wird.
 >
-> In **LineageGraph** wird dieser Begriff pragmatisch als **Stammahn bzw. Bezugsperson** verwendet: Ein Proband dient als Stamm-Wurzel für die Berechnung von [Henry-Codes](#glossar-henry-system), für die Auswahl gefilterter Ansichten im Stammbaum-Canvas per Reiterklick sowie für zielgerichtete Teilauswertungen. Eine ausführliche Gegenüberstellung finden Sie im [Glossar: Proband](#glossar-proband).
+> In **LineageGraph** wird dieser Begriff pragmatisch als **Stammahn bzw. Bezugsperson** verwendet: Ein Proband dient als Wurzel für die Berechnung von [Henry-Codes](#glossar-henry-system), für gefilterte Ansichten per Reiterklick und als Bezugspunkt für definierte Stämme & Substämme. Eine ausführliche Gegenüberstellung finden Sie im [Glossar: Proband](#glossar-proband).
 
 #### Wie bediene ich sie?
-1. Öffnen Sie die **„⚙️ Einstellungen“** und wechseln Sie in den Reiter **„Stammbaum Ansicht“** bzw. **„Stammahne konfigurieren“**.
-2. Wählen Sie unter *„Stammahne auswählen“* die gewünschte Person aus.
-3. Geben Sie im Feld *„Start-Code“* das gewünschte Kürzel ein (z. B. `1`).
-4. Klicken Sie auf **„Festlegen & Berechnen“**.
-5. **Ansicht umschalten:** In der oberen Menüleiste erscheinen nun Reiter für jeden definierten Stammahn sowie der Reiter *„Alle Sichten“*. Klicken Sie einfach auf den Namen, um den gesamten Stammbaum aus der Perspektive dieses Stammahnen zu betrachten.
+1. **Stammahn festlegen:** Öffnen Sie **„⚙️ Einstellungen“** → Reiter **„Stammahnen & Stämme“**, wählen Sie eine Person, vergeben Sie ein Startkürzel (z. B. `1`) sowie optional Name, Kürzel (z. B. `HF`) und Farbe für den Hauptstamm und klicken Sie auf **„Festlegen & Berechnen“**.
+2. **Stämme & Substämme definieren:** Legen Sie unterhalb eines gewählten Stammahns beliebig viele Nachkommen als eigene Stämme oder Substämme mit Name, Kürzel, Farbe und Notizen fest – entweder zentral in den **Einstellungen** (inkl. automatischer Erkennung von Hauptzweigen) oder direkt bei einer Person im rechten **Detail-Drawer**.
+3. **Ansicht umschalten:** In der oberen Menüleiste erscheinen Reiter für jeden definierten Stammahn sowie *„Alle Sichten“*.
 
 #### Was ist das Ergebnis?
-Alle Nachkommen des gewählten Stammahnen werden sofort mit den entsprechenden hierarchischen Kennungen versehen. Der interaktive Stammbaum richtet sich automatisch an diesem Ahnen aus.
+Alle Nachkommen erhalten hierarchische Henry-Codes und erben automatisch die Zugehörigkeit zu ihrem jeweiligen Stamm (bzw. dem nächsttieferen Substamm). Änderungen an einem Stammnamen oder einer Farbe wirken sich sofort programmweit aus.
 
 ---
 
@@ -399,9 +399,10 @@ Im Stammbaum-Canvas wird der gesamte Verbindungspfad zwischen beiden Personen fa
 Bietet eine tabellarische Gesamtsicht aller Personen mit Sofortsuche, Mehrfachfiltern und individueller Spaltenanordnung.
 
 #### Wie bediene ich sie?
-1. **Suchen & Filtern:** Unter jedem Spaltenkopf befindet sich ein Filterfeld. Tippen Sie z. B. bei Nachname `"Schulte"` und bei Geburtsdatum `"18"` ein, um alle Schultes aus dem 19. Jahrhundert zu sehen.
-2. **Sortieren:** Klicken Sie auf einen Spaltenkopf, um die Liste aufsteigend oder absteigend zu sortieren.
-3. **Spalten anpassen:** Klicken Sie in der **„⚙️ Einstellungen“** auf den Reiter **„Tabellarische Ansicht“**. Hier können Sie per Mausklick festlegen, welche Spalten (z. B. Beruf, Religion, Taufdaten) ein- oder ausgeblendet werden sollen.
+1. **Suchen, Schnellsuche & Spaltenfilter:** Nutzen Sie die globale Schnellsuche oder die Filterfelder in den Spaltenköpfen. Tippen Sie z. B. bei Nachname `"Schulte"` und bei Geburtsdatum `"18"` ein, um alle Schultes aus dem 19. Jahrhundert zu sehen.
+2. **Nach Stamm filtern:** Wenn ein Stammahn-Reiter aktiv ist und Stämme definiert sind, erscheint ein **Stamm-Filter** (inkl. Option **„inkl. Unterstämme“** sowie **„Nur Vorlauf (ohne Stamm)“**). Die einblendbare Spalte **„Stamm“** zeigt die zugeordnete Linie samt Farbpunkt und ist ebenfalls sortierbar.
+3. **Sortieren:** Klicken Sie auf einen Spaltenkopf, um die Liste aufsteigend oder absteigend zu sortieren.
+4. **Spalten anpassen:** Klicken Sie in der **„⚙️ Einstellungen“** auf den Reiter **„Tabellarische Ansicht“**. Hier können Sie per Mausklick festlegen, welche Spalten (z. B. Stamm, Beruf, Religion, Taufdaten) ein- oder ausgeblendet werden sollen.
 
 #### Was ist das Ergebnis?
 Die Tabelle reagiert verzögerungsfrei auf Ihre Eingaben und filtert selbst Bestände mit zehntausenden Personen flüssig.
@@ -418,7 +419,8 @@ Visualisiert den Stammbaum als frei bewegliche, unendliche grafische Leinwand (I
 * **Zoomen:** Drehen Sie das Mausrad (oder nutzen Sie die schwebende Zoomleiste unten), um stufenlos zwischen 20 % und 250 % zu zoomen.
 * **Äste auf- und zuklappen:** Klicken Sie auf das Ordner-Symbol an einem Personen-Knoten, um Nachkommen aus- oder einzublenden.
 * **Partner- & Eltern-Cluster:** Klicken Sie auf die roten bzw. gestrichelten Badges, um Ehepartner oder Elternzweige dynamisch einzublenden.
-* **Navigation:** Klicken Sie auf **„🏠 Zurück zum Stammahnen“**, um den Bildausschnitt sofort wieder auf den Ursprung zu zentrieren.
+* **Navigation & Stamm-Schnellsprung:** Klicken Sie auf **„🏠 Zurück zum Stammahnen“**, um den Bildausschnitt sofort wieder auf den Ursprung zu zentrieren. Bei definierten Stämmen steht zusätzlich das Schnell-Sprungmenü **„🌿 Zu Stamm springen…“** bereit, um direkt zum jeweiligen Stamm-Anker zu springen und den Ast bei Bedarf aufzuklappen.
+* **Farbliche Stamm-Orientierung:** Stamm-Anker tragen ein farbiges Stamm-Badge (`Kürzel` / `Name`), während Nachkommen innerhalb eines Stamms einen dezenten farbigen linken Akzentstreifen an ihrer Karte erhalten.
 
 #### Was ist das Ergebnis?
 Sie navigieren mühelos durch vielverzweigte Generationen, ohne die Übersicht zu verlieren.
@@ -434,6 +436,7 @@ Bietet eine detaillierte Zusammenfassung aller verfügbaren Informationen zu ein
 1. Klicken Sie auf eine beliebige Person in der Tabelle oder im Stammbaum.
 2. Das Panel öffnet sich von der rechten Bildschirmseite.
 3. Klicken Sie auf einen beliebigen Namen unter *Eltern*, *Geschwister*, *Partner* oder *Kinder*.
+4. **Zentralen Stamm verwalten:** Bei aktivem Stammahn können Sie im Abschnitt **„Stamm-Zuordnung“** direkt ablesen, zu welchem Stamm die Person gehört, per Klick zum Stamm-Anker springen oder die Person selbst als neuen benannten Stamm bzw. Substamm festlegen, bearbeiten oder aufheben.
 
 #### Was ist das Ergebnis?
 Die Ansicht wechselt augenblicklich auf die angeklickte Person. Der Stammbaum springt automatisch dorthin und zentriert den ausgewählten Eintrag.
@@ -581,7 +584,10 @@ Dabei sorgt das System für eine vollautomatische, kollisionsfreie Einbettung:
    - Die Ansicht wechselt isoliert in das Design des Teilstamms. Eine grüne Infoleiste am oberen Rand erinnert Sie daran, dass Sie sich im Zweig-Modus befinden.
    - Über die Schaltfläche **„⬅️ Zurück zum Master-Stammbaum“** kehren Sie jederzeit zurück – Ihr Master-Layout aktualisiert den Zweig automatisch.
 4. **Verknüpfung lösen:**
-   - Klicken Sie bei der Anker-Person auf **„🔓 Verknüpfung lösen“**. Die Nachkommen werden wieder im standardmäßigen Master-Layout dargestellt.
+   - Klicken Sie bei der Anker-Person auf **„🔓 Verknüpfung lösen“**. Die Nachkommen werden wieder im standardmäßigen Master-Layout dargestellt (zentral definierte Stämme bleiben dabei erhalten).
+5. **Verbindung zu zentralen Stämmen (`🌿 Stämme`):**
+   - Über den Bereich **„🌿 Definierte Stämme“** in der Seitenleiste lassen sich alle für den Stammahn definierten Stämme einzeln per 1-Klick oder gesammelt als Teilbäume auslagern; der definierte Stammname wird dabei automatisch für das Teilbaum-Dokument übernommen.
+   - Umgekehrt können im Design Studio angelegte Teilbäume, deren Anker noch kein zentraler Stamm ist, mit einem Klick als zentraler Stamm gespeichert werden. Karten mit zentraler Stamm-Zuordnung können auf Wunsch einen farbigen Anker-Badge bzw. linken Akzentstreifen anzeigen.
 
 #### Was ist das Ergebnis?
 Komplexe und weit verzweigte Stammbäume lassen sich übersichtlich in handhabbare Teilstämme zerlegen und unabhängig pflegen. Im Master-Stammbaum ist der Zweig optisch durch ein Zweig-Symbol (**🌿**) an der Personenkarte, ein Vorhängeschloss (**🔒**) an den Gruppen und eine dezente grüne Umrandung gekennzeichnet. Lokale Hintergrundbilder und Wappen des Teilstamms werden maßstabsgetreu und harmonisch an der Position des Zweigs eingeblendet.
@@ -702,6 +708,7 @@ Erzeugt eine vollständig autarke, [interaktive HTML-Chronik](#glossar-html-chro
 #### Was ist das Ergebnis?
 Eine einzige, 100 % in sich geschlossene `.html`-Datei ohne externe Server- oder CDN-Abhängigkeiten. Sie enthält:
 * Einen interaktiven Vektor-Stammbaum mit D3-Zoom, Touch-Gesten und optimierten Touch-Zielen (mindestens 44x44 Pixel).
+* Bei definierten zentralen Stämmen ein interaktives **„🌿 Stämme“**-Menü in der Werkzeugleiste zum direkten Anspringen oder isolierten Fokussieren einzelner Familienzweige (*„Alle Stämme anzeigen“* hebt den Fokus wieder auf) sowie passende Farbakzente an den Personen-Karten und im Detail-Drawer.
 * Blitzschnelle clientseitige Volltextsuche nach Namen, Geburtsorten und Henry-Codes (auf Smartphones dauerhaft vollflächig sichtbar mit frei schwebender Vorschlagsliste).
 * Ein kompaktes mobiles Kontextmenü (`[☰ Menü]`), das alle Navigationsaktionen (Zentrieren, Äste isolieren, Einklappen, Generationen ausklappen, Ehepartner ein/aus) übersichtlich und ohne horizontales Leistenscrollen bereitstellt.
 * Einen aufklappbaren Detail-Drawer mit biografischen Daten, Ehen, Implex-Sprüngen und anklickbaren Kinder-Listen.
@@ -734,63 +741,68 @@ Eine druckreife Bilddatei in brillanter Auflösung.
 ### 2.6.5 Druckfertige Buchchroniken mit LaTeX erzeugen
 
 #### Was macht die Funktion?
-Für höchste buchbinderische Ansprüche: Generiert mehrseitige, gesetzte Buchchroniken als PDF-Dokumente über das Schriftsatz-System [LaTeX](#glossar-latex) mit automatischer Kapitelaufteilung, Ahnentafeln und Generationeneinrückung.
+Für höchste buchbinderische Ansprüche: Generiert ein sauber gegliedertes, mehrseitiges Familienbuch im modernen **2+1-Dateimodell** für das Schriftsatz-System [LaTeX](#glossar-latex) (`pdfLaTeX` und `LuaLaTeX`) – inklusive optionalem Vorfahren-Kapitel, Stamm-Übersichtstabelle, Generationeneinrückung, Genealogie-Symbolen (`*`, `†`, `≈`, `⚭`, `⚮`), konfigurierbaren Eltern- und Stamm-Kürzel-Hinweisen sowie automatischem Personen- und Ortsregister (`\index` / `imakeidx`).
+
+Das **2+1-Modell** trennt automatisch generierte Daten strikt von Ihren eigenen Texten:
+* **`main.tex` (Ihr Master-Dokument):** Enthält Seitenspiegel, Dokumentklasse (`scrbook`, `scrartcl`, `article`), Schriftwahl und Register-Setup. Sie bleibt dauerhaft Ihr Eigentum und wird beim Synchronisieren **niemals überschrieben**. Über den Dialog **„Starter-Projekt erstellen“** generiert LineageGraph auf Wunsch eine sofort kompilierbare `main.tex` (für `pdfLaTeX` oder `LuaLaTeX`).
+* **`texte/intros/intro_<stamm-name>.tex` (Ihre eigenen Kapitel-Einleitungen):** Optionale Vorworte zu beliebigen Stämmen. Beim ersten Anlegen über LineageGraph wird in der ersten Zeile ein unsichtbarer Kommentar-Anker (`% lg-anchor: <ID>`) geschrieben – benennen Sie einen Stamm später um, findet LineageGraph Ihre Intro-Datei automatisch weiter, ohne sie zu überschreiben.
+* **`export/` (Automatisch synchronisierte Ausgabe):**
+  * `export/lineagegraph-format.tex`: Konfliktfreie `\providecommand`-Makros inkl. ausführlich kommentierter Zeilenabstands-Multiplikatoren (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`) zur optionalen Feinanpassung in Ihrem Buchprojekt.
+  * `export/stammfolge.tex`: Die Buchgliederung mit optionaler Stamm-Übersicht, Einbindung vorhandener Intro-Dateien (wahlweise mit anschließendem Seitenumbruch oder Fließübergang) und allen ausgewählten Stamm-Kapiteln.
+  * `export/stammbaum/stamm_*.tex`: Modulare Kapiteldateien (`stamm_vorfahren.tex`, `stamm_hauptstamm.tex`, `stamm_<code_slug>.tex`).
 
 #### Wie bediene ich sie?
 1. Wählen Sie den Reiter **„Druckformat (LaTeX)“**.
-2. Wählen Sie unter **„Datenquelle & Linienführung“** Ihren Ausgangspunkt: **Design Studio** (gespeicherter Arbeitsstand inklusive Übernahme definierter Teilbäume), **Stammahn** oder **Andere Linie**, sowie Modus/Richtung (*„Nachkommenliste“* oder *„Ahnenliste“*), Linienführung (*Patrilinear*, *Matrilinear*, *Ältester Zweig*) und Generationstiefe.
-3. Über **„Maske & Layout“** können Sie Textelemente, bedingte Formatierungsregeln (`@if`), genealogische Zeichen (`*`, `†`, `⚭`), Generations-Badges, Stamm-Übersichtstabellen sowie das Personen- und Ortsregister (`\index` / `imakeidx`) individuell festlegen.
-4. Schalten Sie bei großen Werken den **Stämme-Zuschnitt** (*„Aufteilen“*) ein, um Stämme sauber in eigene Dateien zu gliedern.
-5. Für laufende Buchprojekte nutzen Sie den **Buchverzeichnis-Sync**: Wählen Sie Ihren Buch-Projektordner und prüfen Sie die Synchronisations-Vorschau (*Geschützt*, *Update*, *Neu*). Bestehende manuelle Dateien wie `Buchformat.tex`, `*_intro.tex` und die Master-Datei werden standardmäßig vor dem Überschreiben geschützt. Alternativ exportieren Sie über **„LaTeX-Datei speichern“** oder das vollständige Paket.
+2. Wählen Sie unter **„Datenquelle & Linienführung“** Ihren Ausgangspunkt (**Stammahn**, gespeicherter Arbeitsstand aus dem **Design Studio** oder **Andere Linie**), die Linienführung (*Patrilinear*, *Matrilinear*, *Ältester Zweig*) und die gewünschte Generationstiefe. Alle Einstellungen werden automatisch pro Stammahn in Ihrem Projekt gespeichert.
+3. Verwalten Sie im Bereich **„Stämme & Substämme“** optional die zu exportierenden Zweige, vergeben Sie Namen und Kürzel (`short_code`) oder legen Sie direkt per Klick eigene Intro-Dateien (`texte/intros/...`) an.
+4. Öffnen Sie **„⚙️ Erscheinungsbild & Textmaske“**:
+   * Im **Standard-Modus** steuern Sie übersichtlich u. a. Eltern-Hinweis (`{eltern_hinweis}`), Stamm-Kürzel-Anzeige (`{stamm_kuerzel}` / `{stamm_name}`), Generations-Badges, Stamm-Übersichtstabelle, Index-Register und den **Intro-Seitenumbruch** (*Seitenumbruch vor den Einträgen* vs. *Fließend*).
+   * Im **Experten-Modus** lassen sich eigene AST-Formatierungsmasken samt bedingter `@if`-Logik direkt bearbeiten und als eigene Vorlage speichern.
+5. **Buchverzeichnis synchronisieren (empfohlen):** Wählen Sie Ihren Projektordner:
+   * Falls noch keine `main.tex` existiert, erstellen Sie sie bequem über **„Starter-Projekt (main.tex) anlegen…“**.
+   * Starten Sie den **Sync nach `export/`**: Neue oder aktualisierte Dateien unter `export/` werden geschrieben; optional werden nicht mehr benötigte `stamm_*.tex`-Dateien bereinigt. Ihre `main.tex` und Ihre Dateien in `texte/intros/` bleiben unangetastet. Alternativ nutzen Sie den **Einmal-Export** für ein eigenständiges Gesamtpaket.
 
 #### Was ist das Ergebnis?
-Ein professioneller Buchdruck-Satz (`.tex`), der über gängige LaTeX-Compiler direkt in ein edles Familienbuch im PDF-Format umgewandelt werden kann.
+Ein klar strukturiertes, beliebig oft aktualisierbares LaTeX-Buchprojekt, bei dem Sie nach Ergänzungen im Stammbaum lediglich `export/` neu synchronisieren und Ihr Buch erneut als PDF setzen.
 
 ---
 
 #### 2.6.5.1 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)
 
 ##### Was ist eine .tex-Datei?
-Eine Datei mit der Endung `.tex` ist ein Quelltextdokument für das professionelle Schriftsatz-System **LaTeX**. Im Unterschied zu herkömmlichen Textverarbeitungsprogrammen wie Microsoft Word trennt LaTeX Inhalt und Gestaltung strikt voneinander: Das System berechnet Absätze, Schrifthierarchien, Umbrüche und genealogische Zeichenfolgen nach mathematisch präzisen typografischen Regeln.
+Eine Datei mit der Endung `.tex` ist ein Quelltextdokument für das professionelle Schriftsatz-System **LaTeX**. Im Unterschied zu Textverarbeitungsprogrammen wie Microsoft Word trennt LaTeX Inhalt und Gestaltung strikt voneinander: Das System berechnet Absätze, Schrifthierarchien, Umbrüche und Registereinträge nach präzisen typografischen Regeln.
 
-Um eine `.tex`-Datei auf Ihrem Computer zu öffnen, anzusehen, individuell anzupassen und in ein fertiges, druckbares **PDF-Buch** zu verwandeln, benötigen Sie zwei kostenlose Werkzeuge:
-1. Eine **TeX-Distribution** (der „Motor“ bzw. Compiler, der die PDF berechnet, z. B. **MiKTeX**).
-2. Einen **TeX-Editor** (die komfortable Arbeitsumgebung mit Textfenster und PDF-Vorschau, z. B. **TeXstudio**).
+Um aus Ihrem Export-Ordner ein fertiges, druckbares **PDF-Buch** zu erzeugen, benötigen Sie zwei kostenlose Werkzeuge:
+1. Eine **TeX-Distribution** (der Compiler, der das PDF berechnet, z. B. **MiKTeX** oder **TeX Live**).
+2. Einen **TeX-Editor** (Arbeitsumgebung mit Quelltext-Editor und PDF-Vorschau, z. B. **TeXstudio**).
 
 ##### Empfohlene Werkzeuge (Kostenlos & Open Source)
 
 * **TeX-Distribution: MiKTeX**  
-  * **Was ist das?** MiKTeX stellt die Ausführungsumgebung (`pdflatex`, `lualatex`, `xelatex`) sowie alle grundlegenden Schriftsätze und Formatierungspakete bereit.
-  * **Bezugsquelle:** Kostenlos herunterladbar unter [miktex.org/download](https://miktex.org/download) (verfügbar für Windows, macOS und Linux).
-  * **Besonderer Vorteil:** MiKTeX verfügt über einen integrierten automatischen Paketmanager. Benötigt das Familienbuch zusätzliche Schriftpakete oder Layout-Erweiterungen, lädt MiKTeX diese beim ersten Kompiliervorgang vollautomatisch im Hintergrund herunter (*„Install missing packages on-the-fly“*).
+  * **Was ist das?** MiKTeX stellt die Compiler (`pdflatex`, `lualatex`, `makeindex`) sowie alle benötigten Schriftsätze und Formatierungspakete bereit.
+  * **Bezugsquelle:** Kostenlos unter [miktex.org/download](https://miktex.org/download) (Windows, macOS, Linux).
+  * **Besonderer Vorteil:** Fehlende LaTeX-Pakete werden beim ersten Übersetzen auf Wunsch automatisch nachinstalliert (*„Install missing packages on-the-fly“*).
 * **TeX-Editor: TeXstudio**  
-  * **Was ist das?** TeXstudio ist eine spezialisierte Entwicklungsumgebung mit Quelltext-Editor, Syntaxhervorhebung, Strukturbaum und integriertem PDF-Betrachter.
-  * **Bezugsquelle:** Kostenlos herunterladbar unter [texstudio.org](https://www.texstudio.org/) (verfügbar für Windows, macOS und Linux).
-  * **Besonderer Vorteil:** Durch die Zwei-Wege-Synchronisation (`Strg + Klick`) können Sie direkt zwischen Quelltext und gerenderter PDF-Seite hin- und herspringen.
+  * **Was ist das?** Komfortabler Editor mit Syntaxhervorhebung, Strukturansicht und integriertem PDF-Betrachter (Zwei-Wege-Synchronisation per `Strg + Klick`).
+  * **Bezugsquelle:** Kostenlos unter [texstudio.org](https://www.texstudio.org/).
 
-##### Schritt-für-Schritt-Anleitung: Von der .tex-Datei zum fertigen PDF
+##### Schritt-für-Schritt-Anleitung: Von `main.tex` zum fertigen PDF
 
 1. **Software einrichten (einmalig):**
-   * Laden Sie zuerst **MiKTeX** herunter und führen Sie die Installation aus.
-     > [!TIP]
-     > Wählen Sie während der MiKTeX-Installation bei der Frage *„Install missing packages on-the-fly“* die Option **„Yes“** (oder *„Ask me first“*). Dadurch kann MiKTeX alle benötigten Satzpakete künftig ohne manuelle Eingriffe selbstständig nachinstallieren.
-   * Installieren Sie im Anschluss **TeXstudio**. TeXstudio erkennt die installierte MiKTeX-Umgebung beim Start automatisch.
-2. **Die exportierte .tex-Datei in TeXstudio öffnen:**
-   * **Einzelne Datei:** Starten Sie TeXstudio, wählen Sie im Menü **Datei → Öffnen...** (oder Tastenkombination `Strg + O`) und navigieren Sie zu der von LineageGraph exportierten `.tex`-Datei. Alternativ können Sie die `.tex`-Datei per Drag & Drop in das TeXstudio-Fenster ziehen oder per Rechtsklick *„Öffnen mit → TeXstudio“* auswählen.
-   * **Aufgeteilte Stämme (Gesamtbündel):** Wenn Sie in LineageGraph die Option *„Stämme erkennen & in eigene Dateien aufteilen“* gewählt haben, werden mehrere Dateien exportiert (z. B. `main.tex`, `stamm_1.tex`, `stamm_2.tex`). Öffnen Sie in TeXstudio stets die **Hauptdatei** (in der Regel `main.tex`). Diese enthält das Gesamtdokument-Setup, den Buchvorspann und bindet alle Stamm-Kapitel automatisch per `\input{...}` ein.
-3. **Das PDF erzeugen (Kompilieren):**
-   * Drücken Sie in TeXstudio die Taste **`F5`** (oder klicken Sie in der oberen Werkzeugleiste auf den **grünen Doppelpfeil** mit der Beschriftung *„Erstellen und Anzeigen“*).
-   * TeXstudio übergibt den Quelltext an MiKTeX. Beim ersten Durchlauf lädt MiKTeX bei Bedarf noch fehlende Standardpakete aus dem Internet nach (dies dauert beim ersten Mal etwa 10–30 Sekunden).
-   * Nach erfolgreichem Satzlauf öffnet sich auf der rechten Seite von TeXstudio automatisch der integrierte PDF-Betrachter mit Ihrem fertigen Familienbuch.
-     > [!NOTE]
-     > **Tipp für perfekte Inhaltsverzeichnisse:** LaTeX benötigt bei neu erzeugten Dokumenten oft einen **zweiten Durchlauf** (erneut **`F5`** drücken), damit alle internen Verweise, Gesamtseitenzahlen und Einträge im Inhaltsverzeichnis exakt berechnet werden.
-4. **Individuelle Anpassungen (optional):**
-   * Sie können im linken Textbereich von TeXstudio jederzeit persönliche Widmungen, Vorwörter, Anmerkungen oder Kapiteltexte einfügen.
-   * Durch erneutes Drücken von **`F5`** wird die PDF-Ausgabe sofort mit Ihren Änderungen aktualisiert.
+   * Installieren Sie **MiKTeX** (empfohlen mit *„Install missing packages on-the-fly: Yes“*) und anschließend **TeXstudio**.
+   * Falls Sie im Starter-Projekt **LuaLaTeX** gewählt haben, stellen Sie in TeXstudio unter *Optionen → TeXstudio konfigurieren → Erzeugen → Standard-Compiler* bei Bedarf auf **LuaLaTeX** um (für **pdfLaTeX** ist der Standard sofort einsatzbereit).
+2. **`main.tex` in TeXstudio öffnen:**
+   * Öffnen Sie **stets die Hauptdatei `main.tex`** in Ihrem Projektordner (**Datei → Öffnen…** oder `Strg + O`), **nicht** die einzelnen Dateien im Unterordner `export/`.
+   * `main.tex` bindet automatisch `export/lineagegraph-format.tex` und `export/stammfolge.tex` ein, die wiederum Ihre vorhandenen Intro-Dateien aus `texte/intros/` und die Stammdateien aus `export/stammbaum/` nachladen.
+3. **PDF und Personen-/Ortsregister erzeugen:**
+   * Drücken Sie **`F5`** (*Erstellen und Anzeigen*). Beim ersten Lauf lädt MiKTeX fehlende Pakete ggf. nach.
+   * **Tipp für Inhaltsverzeichnis & Register:** Starten Sie **`F5` 2–3 Mal** (bei aktiviertem Register nutzt die `main.tex` das Paket `imakeidx`, das bei Bedarf auch einen Index-Lauf anstößt – alternativ einmalig über *Werkzeuge → Index* in TeXstudio auslösen).
+4. **Eigene Anpassungen & späteres Aktualisieren:**
+   * Vorworte, Widmungen, Schriftarten oder Papierformat passen Sie direkt in `main.tex` an; Einleitungen zu einzelnen Stämmen schreiben Sie in `texte/intros/intro_<stamm-name>.tex`.
+   * Feinanpassungen an den Zeilenabständen zwischen Einträgen oder nach Intro-Texten können bei Bedarf in `export/lineagegraph-format.tex` eingesehen oder in eigenen `\renewcommand`-Überschreibungen in `main.tex` gesetzt werden (so bleiben sie auch nach einem erneuten Sync aus LineageGraph erhalten).
 
 ##### Was ist das Ergebnis?
-* Im selben Ordner, in dem Ihre `.tex`-Datei liegt, wird eine gleichnamige, druckfertige **`.pdf`**-Datei (z. B. `Familienchronik.pdf`) erzeugt.
-* Sie erhalten ein ansprechendes Buchwerk mit professionellem Buchsatz, gestochen scharfen Schriften, sauber aufgelösten genealogischen Sonderzeichen (`*`, `†`, `≈`, `⚭`, `⚮`) und perfekter Generationenhierarchie – bereit für den Heimdruck, den Copyshop oder eine Buchbinderei.
+Im Ordner Ihrer `main.tex` entsteht eine druckfertige **`main.pdf`** mit Buchsatz, Inhaltsverzeichnis, Querverweisen, Personen-/Ortsregister und sauber aufgelösten genealogischen Symbolen – jederzeit per Knopfdruck nach einem Datenbank-Update erneuerbar.
 
 ---
 
@@ -809,7 +821,7 @@ Der **Forschungsassistent** durchleuchtet Ihren gesamten Stammbaum auf Lücken u
 2. Das Dashboard zeigt Ihnen oben auf einen Blick die Gesamtzahl aller erkannten Lücken sowie eine Aufschlüsselung nach Status (`Offen`, `In Recherche`, `Erledigt`, `Ignoriert`).
 3. Mit den oberen Schnellfiltern können Sie den **Bereich** flexibel einschränken:
    * **Gesamter Stammbaum:** Durchsucht die gesamte Datenbank.
-   * **Vorfahren / Nachkommen des Probanden:** Es erscheint direkt daneben ein Auswahlfeld **`🌳 Proband:`**, mit dem Sie den aktiven Stammahn/Probanden mit einem Klick umschalten können.
+   * **Vorfahren / Nachkommen des Probanden:** Es erscheint direkt daneben ein Auswahlfeld **`🌳 Proband:`**, mit dem Sie den aktiven Stammahn/Probanden mit einem Klick umschalten können. Sind für diesen Stammahn zentrale Stämme definiert, erscheint ein zusätzliches Auswahlfeld **„🌿 Alle Stämme“** (inkl. Toggle **„inkl. Unterstämme“** bzw. **„Nur Vorlauf“**). Die zugehörige Stamm-Markierung wird zudem als farbiges Badge direkt an jedem Personen-Forschungsdossier eingeblendet.
    * **Bezug zu einer gewählten Person:** Sie können jede beliebige Person im Stammbaum als Anker wählen:
      * *Nur gewählte Person:* Analysiert nur die Daten dieser Einzelfigur.
      * *Vorfahren der gewählten Person:* Durchleuchtet alle aufsteigenden Ahnenlinien ausgehend von dieser Person.
@@ -954,7 +966,7 @@ Die Ansicht **„📊 Statistik“** wertet Ihren aktiven Stammbaum quantitativ 
 ### Wie bediene ich sie?
 1. Wechseln Sie in der oberen Menüleiste auf **„📊 Statistik“**.
 2. Nutzen Sie die **Filterleiste** am oberen Rand, um die Auswertung gezielt einzugrenzen:
-   * **Proband:** Gesamter Stammbaum oder nur Nachkommen eines bestimmten Stammahnen.
+   * **Proband & Stamm:** Gesamter Stammbaum oder nur Nachkommen eines bestimmten Stammahnen; bei gewähltem Stammahn erscheint bei definierten Stämmen zusätzlich ein hierarchischer **Stamm-Filter** (*„Alle Stämme“*, *„inkl. Unterstämme“*, *„Nur Vorlauf“*).
    * **Geschlecht:** Alle, Männlich oder Weiblich.
    * **Zeitraum (`Von` – `Bis`):** Eingrenzung auf bestimmte Geburtsjahre.
    * **Nur exakte Daten:** Schließt ungefähre Datumsangaben (`ABT`, `BEF`, `AFT` etc.) aus.
@@ -963,8 +975,8 @@ Die Ansicht **„📊 Statistik“** wertet Ihren aktiven Stammbaum quantitativ 
    * **Demografie:** Lebenserwartung, Altersverteilung, Geburten/Sterbefälle nach Jahrhunderten und Geschlechterverteilung.
    * **Familien:** Kinderzahl pro Familie, Heiratsalter und Generationenabstände.
    * **Namen & Orte:** Häufigste Vor- und Nachnamen sowie Geburts- und Sterbeorte.
-   * **Qualität & Struktur:** Vollständigkeit von Lebensdaten und Orten sowie eine detaillierte **Implex-/Ahnenschwund-Analyse** nach Generationen.
-4. **Drilldown:** Klicken Sie auf einen beliebigen Balken, Kurvenpunkt oder eine Tabellenzeile, um die dazugehörigen Personen in der Seitenleiste anzuzeigen und direkt in die Detailansicht oder Tabelle zu springen.
+   * **Qualität & Struktur:** Vollständigkeit von Lebensdaten und Orten, eine detaillierte **Implex-/Ahnenschwund-Analyse** nach Generationen sowie bei gewähltem Stammahn eine **Stamm-Vergleichstabelle** (Personenzahl direkt vs. gesamt, Daten-Vollständigkeit und Ø-Lebensspanne je definiertem Stamm).
+4. **Drilldown:** Klicken Sie auf einen beliebigen Balken, Kurvenpunkt oder eine Tabellenzeile (inkl. Stamm-Vergleich), um die dazugehörigen Personen in der Seitenleiste anzuzeigen und direkt in die Detailansicht oder Tabelle zu springen.
 
 ### Was ist das Ergebnis?
 Sie erhalten auf einen Blick belastbare Kennzahlen und historische Muster zu Ihrer Familie und können datenarme Bereiche oder interessante Ausreißer direkt weiterbearbeiten.

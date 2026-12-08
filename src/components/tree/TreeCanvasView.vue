@@ -57,6 +57,8 @@ import {
   type TreeNodeData,
 } from '../../composables/usePersons';
 import { getParentHenryCode } from '../../composables/useShortestPath';
+import { useLineageBranches } from '../../composables/useLineageBranches';
+import { formatBranchHierarchyTooltip } from '../../domain/lineage/branchHierarchy';
 
 const props = defineProps<{
   persons: Person[];
@@ -87,10 +89,29 @@ const emit = defineEmits<{
   'show-partner-path': [personAId: string, personBId: string];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const { useResolvedBranchIndex } = useLineageBranches();
 
 const treeSearchQuery = ref<string>('');
+const showBranchJumpMenu = ref<boolean>(false);
 const panRef = toRef(props, 'pan');
+
+const resolvedBranchIndex = useResolvedBranchIndex(() => ({
+  rootPersonId: props.activeProbandTab,
+  persons: props.persons,
+  startCode: props.getActiveStartCode(),
+  locale: locale.value,
+}));
+
+const availableBranches = computed(() => {
+  if (!props.activeProbandTab) return [];
+  return resolvedBranchIndex.value?.branches || [];
+});
+
+function handleBranchJump(anchorPersonId: string) {
+  showBranchJumpMenu.value = false;
+  emit('jump-to', anchorPersonId);
+}
 
 // Canvas Panning & Zooming
 let isDragging = false;
@@ -579,7 +600,7 @@ function handleSearchSelect(personId: string) {
 </script>
 
 <template>
-  <div class="tree-wrapper">
+  <div class="tree-wrapper" @click="showBranchJumpMenu = false">
     <div class="tree-tools" @mousedown.stop v-if="activeProbandTab || currentTreeRootId">
       <div class="tree-tools-left">
         <div class="tree-search-wrapper">
@@ -599,6 +620,44 @@ function handleSearchSelect(personId: string) {
               {{ res.surname || 'N.N.' }}, {{ res.given_name || 'N.N.' }}
               <span v-if="getCode(res)">[{{ getCode(res) }}]</span>
               <small v-else>({{ res.id }})</small>
+            </li>
+          </ul>
+        </div>
+
+        <div
+          v-if="activeProbandTab && availableBranches.length > 0"
+          class="branch-jump-wrapper"
+          @click.stop
+        >
+          <button
+            type="button"
+            class="btn-branch-jump"
+            :class="{ open: showBranchJumpMenu }"
+            @click="showBranchJumpMenu = !showBranchJumpMenu"
+            :title="t('tree_branch_jump_tooltip')"
+          >
+            <span>🌿 {{ t('tree_branch_jump_placeholder') }}</span>
+            <span class="caret">▾</span>
+          </button>
+          <ul v-if="showBranchJumpMenu" class="branch-jump-dropdown">
+            <li
+              v-for="br in availableBranches"
+              :key="br.id"
+              class="branch-jump-item"
+              :style="{ paddingLeft: `${10 + br.depth * 14}px` }"
+              :title="formatBranchHierarchyTooltip(br, resolvedBranchIndex?.branchById, locale)"
+              @click="handleBranchJump(br.anchor_person_id)"
+            >
+              <span
+                class="branch-jump-dot"
+                :style="{ backgroundColor: br.color || '#64748b' }"
+              ></span>
+              <span v-if="br.short_code" class="branch-jump-short">{{ br.short_code }}</span>
+              <span class="branch-jump-label">
+                {{ br.name?.trim() || `${br.progenitorName} [${br.henryCode}]` }}
+              </span>
+              <span v-if="br.name?.trim()" class="branch-jump-code">[{{ br.henryCode }}]</span>
+              <span class="branch-jump-count">{{ br.totalDescendantCount }}</span>
             </li>
           </ul>
         </div>
@@ -656,6 +715,8 @@ function handleSearchSelect(personId: string) {
               :expanded-side-nodes="expandedSideNodes"
               :highlighted-path-ids="highlightedPathIds"
               :is-free-view="!activeProbandTab"
+              :person-to-branch-map="activeProbandTab ? resolvedBranchIndex?.personToBranchMap : undefined"
+              :branch-by-id="activeProbandTab ? resolvedBranchIndex?.branchById : undefined"
               @select="p => emit('update:selectedPerson', p)"
               @toggle="toggleTreeNode"
               @toggle-side="toggleSideNode"
@@ -780,6 +841,102 @@ button:hover:not(:disabled) {
 }
 .btn-new-free-query:hover:not(:disabled) {
   background-color: #dbeafe;
+}
+.branch-jump-wrapper {
+  position: relative;
+}
+.btn-branch-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0.38rem 0.72rem;
+  background: #f8fafc;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-branch-jump:hover,
+.btn-branch-jump.open {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.btn-branch-jump .caret {
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+.branch-jump-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 280px;
+  max-width: 390px;
+  max-height: 300px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  z-index: 120;
+}
+.branch-jump-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.42rem 0.75rem;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: #1e293b;
+  border-bottom: 1px solid #f1f5f9;
+}
+.branch-jump-item:last-child {
+  border-bottom: none;
+}
+.branch-jump-item:hover {
+  background: #eff6ff;
+}
+.branch-jump-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.branch-jump-short {
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.branch-jump-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.branch-jump-code {
+  font-size: 0.72rem;
+  color: #64748b;
+  flex-shrink: 0;
+}
+.branch-jump-count {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #475569;
+  background: #f1f5f9;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
 }
 .tree-viewport {
   flex: 1;

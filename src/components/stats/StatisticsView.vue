@@ -3,6 +3,7 @@ import { computed, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Person, RootAncestorConfig } from '../../composables/usePersons';
 import { useStatistics } from '../../composables/useStatistics';
+import { BRANCH_FILTER_UNASSIGNED } from '../../domain/lineage/branchHierarchy';
 import DemographicsTab from './tabs/DemographicsTab.vue';
 import FamiliesTab from './tabs/FamiliesTab.vue';
 import NamesPlacesTab from './tabs/NamesPlacesTab.vue';
@@ -27,6 +28,7 @@ const activeProbandRef = toRef(props, 'activeProbandId');
 
 const {
   filters,
+  resolvedBranchIndex,
   resetFilters,
   personById,
   filteredPersons,
@@ -86,6 +88,29 @@ function formatRootLabel(r: RootAncestorConfig): string {
                 {{ formatRootLabel(r) }}
               </option>
             </select>
+          </label>
+
+          <label
+            v-if="filters.probandId !== 'all' && resolvedBranchIndex && resolvedBranchIndex.branches.length > 0"
+            class="filter-field"
+          >
+            <span>🌿 {{ t('col_branch') }}</span>
+            <select v-model="filters.branchId">
+              <option value="all">{{ t('table_branch_all') }}</option>
+              <option :value="BRANCH_FILTER_UNASSIGNED">{{ t('stats_branch_vorlauf_only') }}</option>
+              <option v-for="br in resolvedBranchIndex.branches" :key="br.id" :value="br.id">
+                {{ '— '.repeat(br.depth) }}{{ br.short_code ? `[${br.short_code}] ` : '' }}{{ br.name?.trim() || br.progenitorName }} [{{ br.henryCode }}]
+              </option>
+            </select>
+          </label>
+
+          <label
+            v-if="filters.probandId !== 'all' && filters.branchId !== 'all' && filters.branchId !== BRANCH_FILTER_UNASSIGNED"
+            class="exact-toggle"
+            :title="t('table_branch_include_subs_tt')"
+          >
+            <input type="checkbox" v-model="filters.includeSubBranches" />
+            <span>{{ t('table_branch_include_subs') }}</span>
           </label>
 
           <label class="filter-field">

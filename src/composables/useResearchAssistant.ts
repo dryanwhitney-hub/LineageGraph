@@ -1,5 +1,11 @@
 import { ref, computed, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import type { Person, RootAncestorConfig } from './usePersons';
+import { useLineageBranches } from './useLineageBranches';
+import {
+  BRANCH_FILTER_UNASSIGNED,
+  matchesLineageBranchFilter,
+} from '../domain/lineage/branchHierarchy';
 import type {
   ResearchTaskDto,
   ResearchStatsDto,
@@ -12,7 +18,17 @@ import type {
 
 const STORAGE_KEY_SETTINGS = 'lineagegraph_research_settings';
 
-export function useResearchAssistant(activeProbandId: () => string | null, selectedPersonId: () => string | null) {
+export interface UseResearchAssistantOptions {
+  persons?: () => Person[];
+  rootAncestors?: () => RootAncestorConfig[];
+  locale?: () => string;
+}
+
+export function useResearchAssistant(
+  activeProbandId: () => string | null,
+  selectedPersonId: () => string | null,
+  options?: UseResearchAssistantOptions
+) {
   const tasks = ref<ResearchTaskDto[]>([]);
   const isLoading = ref<boolean>(false);
   const error = ref<string | null>(null);
@@ -26,8 +42,43 @@ export function useResearchAssistant(activeProbandId: () => string | null, selec
   const scopeType = ref<ScopeType>('all');
   const selectedGapType = ref<string>('all');
   const selectedStatus = ref<string>('all');
+  const selectedBranchId = ref<string>('all');
+  const includeSubBranches = ref<boolean>(true);
   const searchQuery = ref<string>('');
   const sortBy = ref<'priority' | 'name' | 'generation'>('priority');
+
+  const isProbandScope = computed(() => {
+    const st = String(scopeType.value);
+    return st === 'proband_ancestors' || st === 'proband_descendants' || st === 'proband';
+  });
+
+  const { useResolvedBranchIndex } = useLineageBranches();
+  const resolvedBranchIndex = useResolvedBranchIndex(() => {
+    const pid = activeProbandId();
+    const roots = options?.rootAncestors ? options.rootAncestors() : [];
+    const rootCfg = pid ? roots.find(r => r.person_id === pid) : null;
+    return {
+      rootPersonId: pid,
+      persons: options?.persons ? options.persons() : [],
+      startCode: rootCfg?.starting_code || '1',
+      locale: options?.locale ? options.locale() : 'de',
+    };
+  });
+
+  watch([activeProbandId, scopeType], () => {
+    selectedBranchId.value = 'all';
+    includeSubBranches.value = true;
+  });
+
+  watch(resolvedBranchIndex, idx => {
+    if (
+      selectedBranchId.value !== 'all' &&
+      selectedBranchId.value !== BRANCH_FILTER_UNASSIGNED &&
+      !idx?.branchById.has(selectedBranchId.value)
+    ) {
+      selectedBranchId.value = 'all';
+    }
+  });
 
   // Load persistent settings or fallback to sensible defaults
   const settings = ref<ResearchSettings>({
@@ -149,6 +200,19 @@ export function useResearchAssistant(activeProbandId: () => string | null, selec
   const filteredTasks = computed(() => {
     let list = tasks.value;
 
+    // Filter Lineage Branch (bei Probanden-Scope & gesetztem activeProbandId)
+    if (
+      isProbandScope.value &&
+      activeProbandId() &&
+      selectedBranchId.value !== 'all' &&
+      resolvedBranchIndex.value
+    ) {
+      const idx = resolvedBranchIndex.value;
+      const bId = selectedBranchId.value;
+      const incSub = includeSubBranches.value;
+      list = list.filter((t) => matchesLineageBranchFilter(t.person_id, idx, bId, incSub));
+    }
+
     // Filter Gap Type
     if (selectedGapType.value !== 'all') {
       list = list.filter((t) => t.gap_type === selectedGapType.value);
@@ -224,6 +288,9 @@ export function useResearchAssistant(activeProbandId: () => string | null, selec
     scopeType,
     selectedGapType,
     selectedStatus,
+    selectedBranchId,
+    includeSubBranches,
+    resolvedBranchIndex,
     searchQuery,
     sortBy,
     settings,

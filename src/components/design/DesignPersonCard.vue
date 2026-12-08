@@ -1,8 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ScenePersonCard } from '../../domain/design/sceneTypes';
+import {
+  formatBranchHierarchyTooltip,
+  type ResolvedLineageBranch,
+} from '../../domain/lineage/branchHierarchy';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const props = defineProps<{
   card: ScenePersonCard;
@@ -12,6 +17,8 @@ const props = defineProps<{
   isDimmed?: boolean;
   isGroupDragging?: boolean;
   isLockedInParent?: boolean;
+  branchAnchor?: ResolvedLineageBranch;
+  branchById?: Map<string, ResolvedLineageBranch>;
 }>();
 
 const emit = defineEmits<{
@@ -35,6 +42,37 @@ function getLineStyle(bold: boolean, italic: boolean) {
     fontStyle: italic ? 'italic' : 'normal',
   };
 }
+
+const branchTooltip = computed<string>(() => {
+  if (!props.branchAnchor) return '';
+  return formatBranchHierarchyTooltip(props.branchAnchor, props.branchById, locale.value);
+});
+
+const branchAccentBorderStyle = computed<Record<string, string>>(() => {
+  const color = props.branchAnchor?.color?.trim();
+  if (
+    !color ||
+    props.card.isCapsule ||
+    props.isSelected ||
+    props.isHighlighted ||
+    props.card.needsReview ||
+    props.card.isSubtreeMember
+  ) {
+    return {} as Record<string, string>;
+  }
+  return {
+    borderLeftWidth: '4px',
+    borderLeftColor: color,
+  };
+});
+
+const branchBadgeLabel = computed<string>(() => {
+  const br = props.branchAnchor;
+  if (!br) return '';
+  if (br.short_code?.trim()) return br.short_code.trim();
+  if (br.name?.trim()) return br.name.trim();
+  return `[${br.henryCode}]`;
+});
 
 function onDoubleClick(e: MouseEvent) {
   if (props.isLockedInParent) {
@@ -76,6 +114,7 @@ function onDoubleClick(e: MouseEvent) {
       height: card.height + 'px',
       transform: cardTransformStyle(card),
       transformOrigin: 'center center',
+      ...branchAccentBorderStyle,
     }"
     @mousedown.stop="e => emit('card-mousedown', e)"
     @click.stop="e => emit('select', card.personId, e)"
@@ -127,6 +166,7 @@ function onDoubleClick(e: MouseEvent) {
           card.cardConfig.showGeneration ||
           card.isSubtreeMember ||
           card.isPinned ||
+          Boolean(branchAnchor) ||
           card.cardConfig.dynamicCompactHeight === false
         "
         class="d-card-top"
@@ -138,6 +178,14 @@ function onDoubleClick(e: MouseEvent) {
         </span>
         <span v-if="card.cardConfig.showGeneration" class="d-gen-badge">
           Gen. {{ card.generation }}
+        </span>
+        <span
+          v-if="branchAnchor"
+          class="d-branch-pill"
+          :style="branchAnchor.color ? { backgroundColor: branchAnchor.color } : undefined"
+          :title="branchTooltip"
+        >
+          🌿 {{ branchBadgeLabel }}
         </span>
         <span v-if="card.isSubtreeMember" class="d-subtree-pill" :title="t('design_tt_card_subtree_pill')">
           🌿
@@ -489,6 +537,20 @@ function onDoubleClick(e: MouseEvent) {
 
 .d-subtree-pill {
   font-size: 9px;
+}
+
+.d-branch-pill {
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 8px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  line-height: 1.4;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .d-implex-row {

@@ -1,5 +1,10 @@
-import { computed, ref, type Ref } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import { readGedcomSub, type Person, type RootAncestorConfig } from './usePersons';
+import { useLineageBranches } from './useLineageBranches';
+import {
+  BRANCH_FILTER_UNASSIGNED,
+  matchesLineageBranchFilter,
+} from '../domain/lineage/branchHierarchy';
 import {
   computeAgeYears,
   computeIntervalYears,
@@ -110,8 +115,27 @@ export interface ImplexCandidate {
   deathDate: string | null;
 }
 
+export interface BranchComparisonRow {
+  id: string;
+  anchorPersonId: string;
+  name: string;
+  shortCode: string;
+  henryCode: string;
+  color: string;
+  depth: number;
+  directCount: number;
+  directPersonIds: string[];
+  totalCount: number;
+  totalPersonIds: string[];
+  coreCompletenessPct: number;
+  avgLifespan: number | null;
+  ageSampleSize: number;
+}
+
 export interface StatisticsFilterState {
   probandId: string; // 'all' or person_id
+  branchId: string; // 'all' | BRANCH_FILTER_UNASSIGNED | branch.id
+  includeSubBranches: boolean;
   sex: 'all' | 'M' | 'F';
   yearFrom: number | null;
   yearTo: number | null;
@@ -198,6 +222,8 @@ export function useStatistics(
 ) {
   const filters = ref<StatisticsFilterState>({
     probandId: 'all',
+    branchId: 'all',
+    includeSubBranches: true,
     sex: 'all',
     yearFrom: null,
     yearTo: null,
@@ -207,6 +233,51 @@ export function useStatistics(
     givenNameSex: 'all',
     implexPersonId: null,
     datePrecisionField: 'birth',
+  });
+
+  const { useResolvedBranchIndex } = useLineageBranches();
+
+  const resolvedBranchIndex = useResolvedBranchIndex(() => {
+    const pid = filters.value.probandId !== 'all' ? filters.value.probandId : null;
+    const rootCfg = pid ? rootAncestors.value.find(r => r.person_id === pid) : null;
+    return {
+      rootPersonId: pid,
+      persons: persons.value,
+      startCode: rootCfg?.starting_code || '1',
+    };
+  });
+
+  const comparisonTargetProbandId = computed<string | null>(() => {
+    if (filters.value.probandId !== 'all') return filters.value.probandId;
+    return activeProbandTab.value ?? null;
+  });
+
+  const comparisonBranchIndex = useResolvedBranchIndex(() => {
+    const pid = comparisonTargetProbandId.value;
+    const rootCfg = pid ? rootAncestors.value.find(r => r.person_id === pid) : null;
+    return {
+      rootPersonId: pid,
+      persons: persons.value,
+      startCode: rootCfg?.starting_code || '1',
+    };
+  });
+
+  watch(
+    () => filters.value.probandId,
+    () => {
+      filters.value.branchId = 'all';
+      filters.value.includeSubBranches = true;
+    }
+  );
+
+  watch(resolvedBranchIndex, idx => {
+    if (
+      filters.value.branchId !== 'all' &&
+      filters.value.branchId !== BRANCH_FILTER_UNASSIGNED &&
+      !idx?.branchById.has(filters.value.branchId)
+    ) {
+      filters.value.branchId = 'all';
+    }
   });
 
   const personById = computed(() => {
@@ -228,28 +299,41 @@ export function useStatistics(
     return map;
   });
 
-  const filteredPersons = computed(() => {
+  function matchesBaseFilters(p: Person, overrideProbandId?: string | null): boolean {
     const { probandId, sex, yearFrom, yearTo, onlyExactDates } = filters.value;
+    const effectiveProband = overrideProbandId !== undefined ? overrideProbandId : probandId;
+    if (effectiveProband && effectiveProband !== 'all') {
+      if (!p.proband_data || !p.proband_data[effectiveProband]) {
+        return false;
+      }
+    }
+    if (sex !== 'all') {
+      if (normalizeSex(p.sex) !== sex) return false;
+    }
+    if (yearFrom !== null || yearTo !== null) {
+      const dates = parsedDatesById.value.get(p.id);
+      const refDate =
+        dates && isDateUsable(dates.birth, onlyExactDates)
+          ? dates.birth
+          : dates && isDateUsable(dates.death, onlyExactDates)
+            ? dates.death
+            : null;
+      if (!refDate || refDate.year === null) return false;
+      if (yearFrom !== null && refDate.year < yearFrom) return false;
+      if (yearTo !== null && refDate.year > yearTo) return false;
+    }
+    return true;
+  }
+
+  const filteredPersons = computed(() => {
+    const { probandId, branchId, includeSubBranches } = filters.value;
+    const branchIdx = resolvedBranchIndex.value;
     return persons.value.filter((p) => {
-      if (probandId !== 'all') {
-        if (!p.proband_data || !p.proband_data[probandId]) {
+      if (!matchesBaseFilters(p)) return false;
+      if (probandId !== 'all' && branchId !== 'all' && branchIdx) {
+        if (!matchesLineageBranchFilter(p.id, branchIdx, branchId, includeSubBranches)) {
           return false;
         }
-      }
-      if (sex !== 'all') {
-        if (normalizeSex(p.sex) !== sex) return false;
-      }
-      if (yearFrom !== null || yearTo !== null) {
-        const dates = parsedDatesById.value.get(p.id);
-        const refDate =
-          dates && isDateUsable(dates.birth, onlyExactDates)
-            ? dates.birth
-            : dates && isDateUsable(dates.death, onlyExactDates)
-              ? dates.death
-              : null;
-        if (!refDate || refDate.year === null) return false;
-        if (yearFrom !== null && refDate.year < yearFrom) return false;
-        if (yearTo !== null && refDate.year > yearTo) return false;
       }
       return true;
     });
@@ -1625,6 +1709,58 @@ export function useStatistics(
     const coreCompletenessPct =
       totalCoreFields > 0 ? (presentCoreFields / totalCoreFields) * 100 : 0;
 
+    // Stamm-Vergleich für den gewählten bzw. aktiven Stammahn (wenn Stämme definiert sind)
+    const branchComparison: BranchComparisonRow[] = [];
+    const cmpIdx = comparisonBranchIndex.value;
+    const cmpProbandId = comparisonTargetProbandId.value;
+    if (cmpIdx && cmpIdx.branches.length > 0 && cmpProbandId) {
+      const cmpPool = persons.value.filter(p => matchesBaseFilters(p, cmpProbandId));
+      for (const br of cmpIdx.branches) {
+        const directIds: string[] = [];
+        const totalIds: string[] = [];
+        let presentCore = 0;
+        const ages: number[] = [];
+
+        for (const p of cmpPool) {
+          const assigned = cmpIdx.personToBranchMap.get(p.id);
+          if (!assigned) continue;
+          const isDirect = assigned.id === br.id;
+          const isTotal = isDirect || assigned.ancestorBranchIds.includes(br.id);
+          if (!isTotal) continue;
+          if (isDirect) directIds.push(p.id);
+          totalIds.push(p.id);
+
+          if ((p.birth_date ?? '').trim()) presentCore++;
+          if ((p.death_date ?? '').trim()) presentCore++;
+
+          const dInfo = parsedDatesById.value.get(p.id);
+          if (dInfo) {
+            const age = computeAgeYears(dInfo.birth, dInfo.death, onlyExact);
+            if (age !== null && age >= 0 && age <= 120) {
+              ages.push(age);
+            }
+          }
+        }
+
+        branchComparison.push({
+          id: br.id,
+          anchorPersonId: br.anchor_person_id,
+          name: br.name?.trim() || br.progenitorName || `[${br.henryCode}]`,
+          shortCode: br.short_code,
+          henryCode: br.henryCode,
+          color: br.color || '#64748b',
+          depth: br.depth,
+          directCount: directIds.length,
+          directPersonIds: directIds,
+          totalCount: totalIds.length,
+          totalPersonIds: totalIds,
+          coreCompletenessPct: totalIds.length > 0 ? (presentCore / (totalIds.length * 2)) * 100 : 0,
+          avgLifespan: average(ages),
+          ageSampleSize: ages.length,
+        });
+      }
+    }
+
     return {
       total,
       coreCompletenessPct,
@@ -1643,6 +1779,7 @@ export function useStatistics(
       implexSummary,
       implexSeries,
       implexCandidates,
+      branchComparison,
       brickWalls: {
         mode: brickWallMode,
         probandName: implexRootId ? formatPersonName(personById.value.get(implexRootId)) : null,
@@ -1656,6 +1793,8 @@ export function useStatistics(
   function resetFilters() {
     filters.value = {
       probandId: 'all',
+      branchId: 'all',
+      includeSubBranches: true,
       sex: 'all',
       yearFrom: null,
       yearTo: null,
@@ -1670,6 +1809,7 @@ export function useStatistics(
 
   return {
     filters,
+    resolvedBranchIndex,
     resetFilters,
     personById,
     filteredPersons,

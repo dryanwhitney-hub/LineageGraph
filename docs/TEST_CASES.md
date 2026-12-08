@@ -260,19 +260,19 @@ LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*
 
 ### 2.3 Domäne: Genealogische Berechnungen & Algorithmen (ALG)
 
-#### TC-ALG-001: Multi-Probanden-Verwaltung & Unabhängige Nummernkreise
+#### TC-ALG-001: Multi-Probanden-Verwaltung, Zentrale Stämme & Unabhängige Nummernkreise
 - **Traceability:** [REQ-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-001-multi-probanden-verwaltung-multi-root) -> [SPEC-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001)
-- **Test-Typ:** Integration Test (Backend & Schema)
-- **Test-Ziel:** Nachweis, dass mehrere Stammahnen mit individuellen Start-Codes unabhängig voneinander verwaltet und berechnet werden.
+- **Test-Typ:** Integration & Unit Test (*Implemented: Rust Backend `tests::test_lineage_branches_crud_and_unique_constraint`, `tests::test_lineage_branches_migration_from_latex_book_configs`, `tests::test_lineage_branches_cascades_on_rename_merge_delete`, `tests::test_remove_root_ancestor_preserves_or_deletes_branches_and_cleanup`, `tests::test_root_ancestor_metadata_and_migration`*)
+- **Test-Ziel:** Nachweis, dass mehrere Stammahnen (inkl. `name`, `short_code`, `color`, `notes`) und hierarchische zentrale Stämme (`lineage_branches`) unabhängig voneinander verwaltet, migriert, beim Löschen/Umbenennen/Mergen kaskadiert und über `resolveLineageBranchIndex` korrekt auf Nachkommen vererbt werden.
 - **Preconditions:** Datenbank mit zwei getrennten Stammbäumen/Familienstämmen.
 - **Testschritte:**
-  1. `add_root_ancestor("I1", "1")` und `add_root_ancestor("I100", "A")` aufrufen.
-  2. `calculate_henry_codes_from_roots` ausführen.
-  3. Abfrage auf `proband_henry_codes` ausführen.
+  1. `add_root_ancestor("I1", "1")` und `add_root_ancestor("I100", "A")` sowie `upsert_lineage_branch` für Haupt- und Substämme aufrufen.
+  2. `calculate_henry_codes_from_roots` ausführen und `resolveLineageBranchIndex` im Frontend prüfen.
+  3. ID-Umbenennung, Personen-Merge und Löschen von Personen/Stammahnen via `cargo test` verifizieren.
 - **Erwartetes Ergebnis:**
-  * Nachkommen von `I1` erhalten Codes beginnend mit `1` (z. B. `11`, `12`).
-  * Nachkommen von `I100` erhalten Codes beginnend mit `A` (z. B. `A1`, `A2`).
-  * Eine Person, die in beiden Linien vorkommt, besitzt in `proband_henry_codes` zwei separate Einträge mit jeweiliger Generationsnummer.
+  * Nachkommen von `I1` erhalten Codes beginnend mit `1` (z. B. `11`, `12`); Nachkommen von `I100` beginnen mit `A`.
+  * `lineage_branches` erzwingt `UNIQUE(root_person_id, anchor_person_id)` und führt bei Umbenennung/Merge/Löschung konsistente Kaskaden durch; `cleanup_orphaned_lineage_branches` bereinigt verwaiste Stämme nach Entfernung eines Probanden.
+  * `resolveLineageBranchIndex` ordnet Unterstämme hierarchisch unter Elternstämme ein und vererbt sie an Nachkommen.
 
 #### TC-ALG-002: Patrilineare/Matrilineare Henry-Code-Berechnung mit chronologischer Geschwister-Reihenfolge
 - **Traceability:** [REQ-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-002-chronologische--patrilinearematrilineare-henry-code-berechnung) -> [SPEC-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-002---req-alg-002)
@@ -311,7 +311,8 @@ LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*
 - **Testschritte:**
   1. Spaltenfilter Nachname auf `"Froning"` setzen.
   2. Geburtsortfilter auf `"Münster"` setzen.
-  3. Sortierung auf Spalte "Geburtsdatum" (aufsteigend) aktivieren.
+  3. Bei aktivem Probanden optional über den Stamm-Filter (inkl. Toggle *„inkl. Unterstämme“* / *„Nur Vorlauf“*) eingrenzen.
+  4. Sortierung auf Spalte "Geburtsdatum" bzw. Spalte "Stamm" aktivieren.
 - **Erwartetes Ergebnis:**
   * Die Tabelle zeigt nur Personen, deren Nachname "Froning" und Geburtsort "Münster" enthält.
   * Die Zeilen sind chronologisch nach Geburtsdatum aufsteigend sortiert.
@@ -325,10 +326,12 @@ LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*
   1. Mausrad nach oben drehen (Zoom in).
   2. Canvas mit gedrückter Maustaste verschieben (Pan).
   3. Partner-Badge an einem Personen-Knoten anklicken.
+  4. Im Toolbar-Menü *„🌿 Zu Stamm springen…“* einen definierten Stamm auswählen.
 - **Erwartetes Ergebnis:**
   * Zoom-Faktor steigt bis zum Limit von 2.5 (250 %).
   * CSS-Transformation `translate(x, y) scale(zoom)` folgt flüssig der Mausbewegung.
   * Ehepartner-Cluster klappt horizontal mit roter Verbindungslinie auf.
+  * Der Canvas springt auf `anchor_person_id`; Anker zeigen ihr farbiges Stamm-Badge (`short_code || name`) und Nachkommen einen linken Farbstreifen.
 
 #### TC-UI-003: Slide-Over Detail-Drawer Navigation & Verwandten-Sprung
 - **Traceability:** [REQ-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-003-slide-over-detail-drawer--verwandtschafts-inspector) -> [SPEC-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
@@ -590,19 +593,19 @@ LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*
   * SVG ist wohlgeformtes XML mit korrekter `viewBox` passend zur Gesamtbreite/-höhe.
   * PNG besitzt die doppelte Pixelauflösung und scharfe Schriften.
 
-#### TC-EXP-005: LaTeX/TikZ-Buchchronik-Generierung, AST-Masken & Buchverzeichnis-Sync
-- **Traceability:** [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-automatisierte-latextikz-buchchronik--buchverzeichnis-sync) -> [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
-- **Test-Typ:** Unit & Integration Test (`escape_latex`, `export_latex_pdf`, `latexAst.ts`, `inspect_latex_book_directory`, `sync_latex_book_directory`, *Implemented: `tests::test_validate_latex_relative_subpath`*)
-- **Test-Ziel:** Prüfung der LaTeX-Sonderzeichenmaskierung, der AST-Auswertung bedingter Masken (`parseMaskAst`, `evaluateMaskAst`), der Design-Studio-Datenquelle, des Path-Traversal-Schutzes und der geschützten Buchverzeichnis-Synchronisation.
-- **Preconditions:** Personendaten mit Sonderzeichen (`&`, `%`, `$`, `_`, `#`), konfigurierte Maske mit `@if`-Bedingung und Ziel-Buchordner mit bestehender `Buchformat.tex` sowie `*_intro.tex`.
+#### TC-EXP-005: 2+1-LaTeX-Familienbuch, AST-Masken & geschützter Buchverzeichnis-Sync
+- **Traceability:** [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-familienbuch-ast-masken--gesch%C3%BCtzter-buchverzeichnis-sync) -> [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
+- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_validate_latex_relative_subpath`, `tests::test_latex_book_sync_prune_starter_and_intro`, `tests::test_latex_book_config_sqlite_roundtrip`, `tests::test_latex_book_config_migration_adds_template_config_json`*, Frontend `latexAst.ts` & `latexExport.ts`, reale `pdflatex`-/ `lualatex`-Kompilierung)
+- **Test-Ziel:** Prüfung der 2+1-Buchstruktur (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), der AST-Auswertung (`{eltern_hinweis}`, `{stamm_kuerzel}`, `{stamm_name}`, `@if`), der `% lg-anchor:`-Wiedererkennung für `texte/intros/intro_*.tex`, des Path-Traversal-Schutzes, der `latex_book_configs`-Persistenz und der fehlerfreien PDF-Übersetzung mit `pdflatex` und `lualatex`.
+- **Preconditions:** Personendaten mit hierarchischen benannten Stämmen, `short_code`, Vorfahren-Block und Ziel-Buchordner mit bestehender `main.tex` sowie `texte/intros/intro_<stamm-name>.tex` (inkl. `% lg-anchor:`).
 - **Testschritte:**
-  1. `escape_latex("Müller & Co. / 100% Chef_Ehe")` aufrufen.
-  2. `parseMaskAst` und `evaluateMaskAst` auf eine bedingte Maske anwenden.
-  3. `inspect_latex_book_directory` und `sync_latex_book_directory` (ohne Force-Flags) sowie `cargo test -- test_validate_latex_relative_subpath` ausführen.
+  1. `cargo test --manifest-path src-tauri/Cargo.toml` ausführen (`test_validate_latex_relative_subpath`, `test_latex_book_sync_prune_starter_and_intro`, `test_latex_book_config_sqlite_roundtrip`).
+  2. `compileStandardOptionsToMasks` und `generateLatexExport` mit `showParentHint: true`, `showBranchShortCode: true`, `introBreakStyle: 'page_break'`, `{eltern_hinweis}` und `{stamm_kuerzel}` sowie `resolveIntroPathForPerson` bei umbenanntem Stamm testen.
+  3. `generateStarterMainTex` für `pdflatex` und `lualatex` generieren und mit `pdflatex` (2 Läufe) sowie `lualatex` (`-interaction=nonstopmode -halt-on-error`) real kompilieren.
 - **Erwartetes Ergebnis:**
-  * `escape_latex` liefert `Müller \& Co. / 100\% Chef\_Ehe`.
-  * AST-Auswertung rendert bedingte Zweige ohne Syntaxfehler in LaTeX und HTML-Vorschau.
-  * `validate_latex_relative_subpath` weist Path-Traversal (`..`) ab; geschützte Dateien (`Buchformat.tex`, `*_intro.tex`, Master `_gesamt.tex`) bleiben beim Sync unangetastet.
+  * Path-Traversal (`..`) und Schreibzugriffe außerhalb `export/` bzw. `texte/intros/` werden strikt abgewiesen; `sync_latex_export_directory` lässt `main.tex` und `texte/intros/*.tex` unangetastet und bereinigt optional verwaiste `stamm_*.tex`.
+  * Bestehende Intro-Dateien werden auch nach Stamm-Umbenennung über `% lg-anchor:` automatisch weiterhin eingebunden.
+  * `pdflatex` (2 Läufe) und `lualatex` kompilieren das generierte Buchprojekt mit Exit-Code 0 und ohne LaTeX-Fehler (`^!`).
 
 ### 2.8 Domäne: Forschungsassistent & Genealogischer Lücken-Finder (RES)
 
@@ -716,7 +719,7 @@ LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*
 | **EXP** | [REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-strukturierter-csv-export) | [SPEC-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002) | **TC-EXP-002** | Unit Test (Rust Exporter) | 100 % |
 | **EXP** | [REQ-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-003-autarke-interaktive-html-chronik) | [SPEC-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Integration Test (HTML Generator) | 100 % |
 | **EXP** | [REQ-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-004-hochaufl%C3%B6sender-bild---vektorexport-des-stammbaums) | [SPEC-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004) | **TC-EXP-004** | Component Test (Canvas Export) | 100 % |
-| **EXP** | [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-automatisierte-latextikz-buchchronik) | [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005) | **TC-EXP-005** | Unit & Integration Test (LaTeX/Tera) | 100 % |
+| **EXP** | [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-familienbuch-ast-masken--gesch%C3%BCtzter-buchverzeichnis-sync) | [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005) | **TC-EXP-005** | Unit & Integration Test (2+1 LaTeX / SQLite / `pdflatex` & `lualatex`) | 100 % |
 | **RES** | [REQ-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-001-regelbasierte-l%C3%BCckenerkennung---heuristiken) | [SPEC-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001) | **TC-RES-001** | Unit Test (Rust Research Engine) | 100 % |
 | **RES** | [REQ-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-002-kontextuelle-recherche-handlungsempfehlungen---archiv-links) | [SPEC-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-002---req-res-002) | **TC-RES-002** | Unit Test (Rust URL Encoding) | 100 % |
 | **RES** | [REQ-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-003-priorisierungs-scoring---persistente-aufgabenverwaltung) | [SPEC-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-003---req-res-003) | **TC-RES-003** | Unit & Integration Test (Rust/SQLite) | 100 % |

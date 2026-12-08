@@ -223,13 +223,14 @@ graph TD
 
 ### 2.3 Genealogische Berechnungen & Algorithmen (ALG)
 
-#### REQ-ALG-001: Multi-Probanden-Verwaltung (Multi-Root)
-- **Titel & Kurzbeschreibung:** Parallele Definition mehrerer Stammahnen (Probanden) mit individuellen Start-Codes.
-- **Fachlicher Zweck / Business Value:** Ermöglicht die zeitgleiche Auswertung verschiedener Familienzweige innerhalb eines einzigen Stammbaums.
+#### REQ-ALG-001: Multi-Probanden-Verwaltung (Multi-Root) & Zentrale Stämme
+- **Titel & Kurzbeschreibung:** Parallele Definition mehrerer Stammahnen (Probanden) mit individuellen Start-Codes und Metadaten sowie zentrale Verwaltung benannter, hierarchischer **Stämme & Substämme** (`lineage_branches`).
+- **Fachlicher Zweck / Business Value:** Ermöglicht die zeitgleiche Auswertung verschiedener Familienzweige innerhalb eines Stammbaums sowie eine einheitliche fachliche Benennung, Farbkodierung und Kürzelvergabe von Stämmen quer durch alle Ansichten und Exporte.
 - **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Beliebig viele Personen können als Stammahn in `root_ancestors` deklariert werden.
-  2. Jeder Proband besitzt ein frei wählbares Startkürzel (z. B. `1`, `2`, `A`, `F-1`).
-  3. Die Benutzeroberfläche stellt Probanden als Umschalt-Tabs in der oberen Navigationsleiste dar.
+  1. Beliebig viele Personen können als Stammahn in `root_ancestors` deklariert werden; jeder Stammahn besitzt Startkürzel (`starting_code`) sowie optionale Hauptstamm-Metadaten (`name`, `short_code`, `color`, `notes`).
+  2. Pro Stammahn können beliebig viele benannte Stämme/Substämme in `lineage_branches` (`root_person_id`, `anchor_person_id`, `name`, `short_code`, `color`, `notes`) gepflegt werden; eindeutiger Schlüssel pro Stammahn und Ankerperson (`UNIQUE(root_person_id, anchor_person_id)`).
+  3. Hierarchie- und Abstammungsauflösung erfolgen zentral über `resolveLineageBranchIndex` (`src/domain/lineage/branchHierarchy.ts`) gemäß aktiver Linienführung (`patrilinear` / `matrilinear` / `oldest_branch`), inklusive Vererbung der Stammzugehörigkeit auf direkte Nachkommen bis zu einem tieferen Substamm.
+  4. Die Benutzeroberfläche stellt Probanden als Umschalt-Tabs in der oberen Navigationsleiste dar und kaskadiert Personen-Umbenennungen, -Merges und -Löschungen konsistent auf `root_ancestors` und `lineage_branches`.
 - **Technische Spezifikation:** Siehe [SPEC-ALG-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001)
 
 #### REQ-ALG-002: Chronologische & Patrilineare/Matrilineare Henry-Code-Berechnung
@@ -257,32 +258,34 @@ graph TD
 ### 2.4 Benutzeroberfläche & Views (UI)
 
 #### REQ-UI-001: Interaktive Datentabelle mit Sortierung & Multi-Filtern
-- **Titel & Kurzbeschreibung:** Leistungsfähige Vollbild-Tabellenansicht mit globaler Schnellsuche, spaltenweiser Text- und Popover-Datumsfilterung, Spaltensortierung und direkter 2-Spalten-Attributmatrix in den Einstellungen.
+- **Titel & Kurzbeschreibung:** Leistungsfähige Vollbild-Tabellenansicht mit globaler Schnellsuche, spaltenweiser Text- und Popover-Datumsfilterung, zentralem Stamm-Filter/-Spalte, Spaltensortierung und direkter 2-Spalten-Attributmatrix in den Einstellungen.
 - **Fachlicher Zweck / Business Value:** Schnelles Auffinden, Vergleichen und Selektieren von Personen aus großen Datenbeständen (> 10.000 Einträge) bei maximaler horizontaler und vertikaler Platzersparnis.
 - **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Spalten für ID, Nachname, Vorname, Geschlecht, Geburtsdatum/-ort, Sterbedatum/-ort, Henry-Code und Generation in einer `100vh`-Desktop-Shell mit Sticky-Header und angepinnter Paginierungsleiste.
-  2. Globale Schnellsuche (`tableQuickSearch`) sowie Sammel-Schaltfläche zum Zurücksetzen aller aktiven Spaltenfilter; Datumsfilter (exakt, vor, nach) sind in kompakten Popovern im Spaltenkopf gekapselt.
+  1. Spalten für ID, Nachname, Vorname, Geschlecht, Geburtsdatum/-ort, Sterbedatum/-ort, Stamm (`branch`), Henry-Code und Generation in einer `100vh`-Desktop-Shell mit Sticky-Header und angepinnter Paginierungsleiste.
+  2. Globale Schnellsuche (`tableQuickSearch`), optionaler Stamm-Filter (inkl. Toggle *„inkl. Unterstämme“* und Option *„Nur Vorlauf (ohne Stamm)“*) bei aktivem Stammahn sowie Sammel-Schaltfläche zum Zurücksetzen aller aktiven Filter; Datumsfilter (exakt, vor, nach) sind in kompakten Popovern im Spaltenkopf gekapselt.
   3. In den Einstellungen werden Sichtbarkeit und Reihenfolge über eine direkt sichtbare 2-Spalten-Matrix (`In Tabelle` | `In Details` | `Reihenfolge`) gesteuert.
-  4. Klick auf Spaltenkopf schaltet zwischen aufsteigender, absteigender und Standard-Sortierung um.
+  4. Klick auf Spaltenkopf schaltet zwischen aufsteigender, absteigender und Standard-Sortierung um (inkl. Stamm-Spalte mit Farbpunkt und Kurzcode).
 - **Technische Spezifikation:** Siehe [SPEC-UI-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001)
 
 #### REQ-UI-002: Infinite Canvas Stammbaum-Visualisierung
-- **Titel & Kurzbeschreibung:** Interaktiver grafischer Stammbaum mit stufenlosem Zoom, Panning und Clusterung von Seitenästen.
-- **Fachlicher Zweck / Business Value:** Intuitive visuelle Exploration des Stammbaums von den Ahnen bis zu den Nachkommen.
+- **Titel & Kurzbeschreibung:** Interaktiver grafischer Stammbaum mit stufenlosem Zoom, Panning, Stamm-Schnellsprung und Clusterung von Seitenästen.
+- **Fachlicher Zweck / Business Value:** Intuitive visuelle Exploration des Stammbaums von den Ahnen bis zu den Nachkommen inklusive sofortiger Orientierung nach definierten Familienzweigen.
 - **Akzeptanzkriterien & Geschäftsregeln:**
   1. Zoomfaktor von 20 % bis 250 % stufenlos steuerbar via Mausrad oder Kontrollleiste.
   2. Seitenäste (Ehepartner, Eltern) können ein- und ausgeklappt werden.
-  3. Schaltfläche zum Nachladen von Eltern an der Baumwurzel sowie Schnell-Zentrierung auf den Stammahn.
+  3. Schaltfläche zum Nachladen von Eltern an der Baumwurzel, Schnell-Zentrierung auf den Stammahn sowie hierarchisches Schnell-Sprungmenü (`🌿 Zu Stamm springen…`) bei definierten Stämmen.
+  4. Knoten von Stamm-Ankern zeigen ein farbiges Stamm-Badge (`short_code || name` inkl. Hierarchie-Tooltip); Nachkommen innerhalb eines Stamms erhalten einen dezenten farbigen linken Akzentstreifen (`branch.color`).
 - **Technische Spezifikation:** Siehe [SPEC-UI-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)
 
 #### REQ-UI-003: Slide-Over Detail-Drawer & Verwandtschafts-Inspector
-- **Titel & Kurzbeschreibung:** Einklappbare rechte Inspector-Seitenleiste (exklusiv in Tabellen- und Stammbaum-Ansicht) mit vollständiger Übersicht aller Attribute, Eltern, Partner, Kinder, Notizen und GEDCOM-Rohdaten.
-- **Fachlicher Zweck / Business Value:** Schneller Zugriff auf den genealogischen Kontext einer selektierten Person ohne Verlassen der aktuellen Hauptansicht und ohne Platzverlust im eingeklappten Zustand (`0px` Breite).
+- **Titel & Kurzbeschreibung:** Einklappbare rechte Inspector-Seitenleiste (exklusiv in Tabellen- und Stammbaum-Ansicht) mit vollständiger Übersicht aller Attribute, Eltern, Partner, Kinder, Stamm-Verwaltung, Notizen und GEDCOM-Rohdaten.
+- **Fachlicher Zweck / Business Value:** Schneller Zugriff auf den genealogischen Kontext und die direkte Stamm-Zuordnung einer selektierten Person ohne Verlassen der aktuellen Hauptansicht und ohne Platzverlust im eingeklappten Zustand (`0px` Breite).
 - **Akzeptanzkriterien & Geschäftsregeln:**
   1. Wird ausschließlich in der Tabellen- und Stammbaum-Ansicht eingeblendet (nicht im Design Studio oder Export) und beansprucht eingeklappt bzw. ohne Selektion `0px` Breite.
-  2. Schnellsprung (`@jump-to`) durch Klick auf Verwandte (Eltern, Partner, Kinder) im Lesemodus.
-  3. Im Editiermodus stehen durchsuchbare Schnellauswahl-Picker (`.searchable-picker`) für Vater, Mutter, Ehepartner und Kinder sowie **ein einziger zentraler Speichern-Button** (`Alle Änderungen speichern`) im angepinnten Drawer-Footer bereit, der Lebensdaten, Eltern und Ehen atomar speichert.
-  4. Anzeige strukturierter GEDCOM-Tags und Freitextnotizen.
+  2. Schnellsprung (`@jump-to`) durch Klick auf Verwandte (Eltern, Partner, Kinder) sowie auf geerbte bzw. definierte Stamm-Anker im Lesemodus.
+  3. Direkte Verwaltung zentraler Stämme im Detail-Drawer: Für den aktiven Stammahn kann die selektierte Person direkt als neuer Stamm/Substamm angelegt, mit Eigenname/Kürzel/Farbe/Notizen bearbeitet oder als Stamm-Definition wieder aufgehoben werden.
+  4. Im Editiermodus stehen durchsuchbare Schnellauswahl-Picker (`.searchable-picker`) für Vater, Mutter, Ehepartner und Kinder sowie **ein einziger zentraler Speichern-Button** (`Alle Änderungen speichern`) im angepinnten Drawer-Footer bereit, der Lebensdaten, Eltern und Ehen atomar speichert.
+  5. Anzeige strukturierter GEDCOM-Tags und Freitextnotizen.
 - **Technische Spezifikation:** Siehe [SPEC-UI-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
 
 #### REQ-UI-004: Freie Schnellabfrage (Free Query Modal)
@@ -306,9 +309,9 @@ graph TD
 - **Titel & Kurzbeschreibung:** Interaktive Auswertungs-Ansicht mit D3.js-Visualisierungen zu Demografie, Familienstrukturen, Namen & Orten sowie Datenqualität & Implex-Analyse.
 - **Fachlicher Zweck / Business Value:** Liefert Familienforschern quantitative Einblicke in Lebenserwartung, Kinderzahlen, Namens-/Ortsverteilung und Datenlücken mit direktem Rücksprung zu den betroffenen Personen.
 - **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Globale Filterleiste nach Proband (`probandId`), Geschlecht (`all` / `M` / `F`), Zeitraum (`yearFrom` / `yearTo`), exakten Daten (`onlyExactDates`) und Familiengruppierung (`couple` / `person`).
-  2. Vier strukturierte Analyse-Tabs: **Demografie** (`DemographicsTab.vue`), **Familien** (`FamiliesTab.vue`), **Namen & Orte** (`NamesPlacesTab.vue`) und **Qualität & Struktur** (`QualityStructureTab.vue`, inkl. Implex-/Ahnenschwund-Analyse).
-  3. Interaktive D3-Diagramme (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) mit Klick-Drilldown in eine Personenliste, aus der direkt der Detail-Drawer oder die Datentabelle geöffnet werden kann.
+  1. Globale Filterleiste nach Proband (`probandId`), optionalem Stamm (`branchId` inkl. *„inkl. Unterstämme“* und *„Nur Vorlauf“* bei gewähltem Stammahn), Geschlecht (`all` / `M` / `F`), Zeitraum (`yearFrom` / `yearTo`), exakten Daten (`onlyExactDates`) und Familiengruppierung (`couple` / `person`).
+  2. Vier strukturierte Analyse-Tabs: **Demografie** (`DemographicsTab.vue`), **Familien** (`FamiliesTab.vue`), **Namen & Orte** (`NamesPlacesTab.vue`) und **Qualität & Struktur** (`QualityStructureTab.vue`, inkl. Implex-/Ahnenschwund-Analyse sowie **Stamm-Vergleichstabelle** nach definierten Stämmen mit direkter/gesamter Personenzahl, Vollständigkeit und durchschnittlicher Lebensspanne).
+  3. Interaktive D3-Diagramme (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) und Stamm-Vergleichszeilen mit Klick-Drilldown in eine Personenliste, aus der direkt der Detail-Drawer oder die Datentabelle geöffnet werden kann.
 - **Technische Spezifikation:** Siehe [SPEC-UI-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006)
 
 ---
@@ -375,6 +378,7 @@ graph TD
   3. **Dynamische Einbettung & Outward Push:** Die Szene berechnet (`sceneGraphBuilder.ts`, `contourLayoutEngine.ts`) die Geometrie des eingebetteten Zweigs und verdrängt Nachbarzweige kollisionsfrei nach außen.
   4. **Lokale Wappen/Hintergründe:** Etwaige im Teilstamm hinterlegte Hintergrundbilder (`bg_asset_id`) werden am Zweiganker auf der Canvas gerendert.
   5. **Schreibschutz im Master (Isolation):** Eingebettete Zweig-Karten sind im Master-Layout schreibgeschützt; ein Klick auf „Zweig bearbeiten“ wechselt nahtlos in das Subtree-Dokument.
+  6. **Bidirektionale Anbindung an zentrale Stämme (`lineage_branches`):** Definierte Stämme können im Bereich *„🌿 Stämme“* einzeln per 1-Klick oder gesammelt als Subtree-Dokument (unter Übernahme des Stammnamens) ausgelagert werden; umgekehrt lassen sich noch nicht registrierte Subtree-Anker als zentraler Stamm speichern. Das Lösen eines `subtreeMounts` entfernt nur die Layout-Verknüpfung, erhält aber die zentrale Stamm-Definition. Karten von Stamm-Ankern und Stamm-Nachkommen zeigen dezente Farbakzente.
 - **Technische Spezifikation:** Siehe [SPEC-DSG-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006)
 
 #### REQ-DSG-007: Verschlüsselter Projekt-Export & -Import (.lgproj)
@@ -450,6 +454,7 @@ graph TD
   6. Resilientes State Management & Dateninjektion: Datenhaltung über isoliertes `<script type="application/json" id="tree-data-json">` und abgesicherter Speicher-Zugriff (`safeStorage` mit In-Memory-Fallback) zur Prävention von `SecurityError`-Abbrüchen in iOS-Sandboxes.
   7. Mehrsprachige Export-Generierung (`de`, `en`, `fr`, `pt`) über `ExportLanguageSelect.vue` und `tLocale`, inklusive umschaltbarer Desktop- und Mobile-Vorschau (Portrait/Landscape) direkt im Export-Panel (`HtmlExportPane.vue`).
   8. Optional hinterlegbare Ersteller-Informationen (Name, Kontakt/E-Mail), eingebettetes Favicon (`faviconIconLight.ts`) sowie ein optionales, direkt in die HTML-Chronik integriertes **Info- & Rückmeldeformular**, mit dem Leser Korrekturen oder Ergänzungen (Personendaten, Ehepartner, Kind oder allgemeine Hinweise) strukturiert erfassen und per E-Mail (`mailto:`) oder Zwischenablage übermitteln können.
+  9. **Zentrale Stämme im HTML-Export:** Sind für den exportierten Stammahn zentrale Stämme definiert, blendet die HTML-Chronik ein interaktives **„🌿 Stämme“**-Menü (Direktsprung zum Stamm-Anker, temporärer Ast-Fokus auf einen Stamm inkl. *„Alle Stämme anzeigen“*), Farbstreifen bzw. Stamm-Badges an den SVG-Knoten (über CSS-validierte Hex-Farben) sowie die Stamm-Zuordnung im Detail-Drawer ein.
 - **Technische Spezifikation:** Siehe [SPEC-EXP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003)
 
 #### REQ-EXP-004: Hochauflösender Bild- & Vektorexport des Stammbaums
@@ -460,15 +465,18 @@ graph TD
   2. Vektorbasierter SVG-Export für verlustfreie Weiterverarbeitung in Vektorgrafikprogrammen.
 - **Technische Spezifikation:** Siehe [SPEC-EXP-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004)
 
-#### REQ-EXP-005: Automatisierte LaTeX/TikZ-Buchchronik & Buchverzeichnis-Sync
-- **Titel & Kurzbeschreibung:** Rendern eines mehrseitigen genealogischen Buchwerks über eine AST-basierte Masken-Engine, Tera-Templates, optionale Design-Studio-Integration und geschützten Buchverzeichnis-Sync sowie automatisierte PDF-Kompilierung via `pdflatex`.
-- **Fachlicher Zweck / Business Value:** Hochprofessionelle Buchdruck-Veröffentlichung der Familiengeschichte mit flexiblen bedingten Formatierungsmasken und sicherer Wiederverwendung manuell gepflegter Einleitungstexte in laufenden Buchprojekten.
+#### REQ-EXP-005: 2+1-LaTeX-Familienbuch, AST-Masken & geschützter Buchverzeichnis-Sync
+- **Titel & Kurzbeschreibung:** Modulares 2+1-LaTeX-Buchsystem (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), ergänzt um ein schreibgeschütztes Starter-Projekt (`main.tex`), wiedererkennbare Intro-Dateien (`texte/intros/intro_*.tex` mit `% lg-anchor:`), AST-Masken-Engine (Standard- & Expertenmodus) und persistierte Buchkonfigurationen (`latex_book_configs`).
+- **Fachlicher Zweck / Business Value:** Ermöglicht fortlaufend aktualisierbare Familienbücher im professionellen Satz (`pdflatex` / `lualatex`): Generierter Code unter `export/` kann jederzeit risikofrei neu synchronisiert werden, während `main.tex` und manuell gepflegte Kapitel-Einleitungen unter `texte/intros/` dauerhaft Eigentum des Autors bleiben.
 - **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Strukturierte Gliederung nach Generationen mit Ahnenbäumen via TikZ/Forest, optionaler Stamm-Übersichtstabelle, Generations-Badges und Personen-/Ortsregister (`\index` / `imakeidx`).
-  2. Datenquelle wählbar zwischen **Design Studio** (gespeicherter Arbeitsstand inklusive Übernahme von Teilbäumen), **Stammahn** oder **Andere Linie**, jeweils mit konfigurierbarer Linienführung (`patrilinear`, `matrilinear`, `oldest_branch`) und Stämme-Zuschnitt.
-  3. Vollständige LaTeX-Sonderzeichenmaskierung sowie AST-basierte Template-Auswertung (`latexAst.ts`: Variablen, Kurzschreibweisen, bedingte `@if`-Verzweigungen) für individuelle Personen- und Partnertemplates.
-  4. Speichern benutzerdefinierter Buch-Vorlagen in der Datenbank (`latex_export_templates`).
-  5. **Buchverzeichnis-Sync:** Vorab-Inspektion (`inspect_latex_book_directory`) und Synchronisation (`sync_latex_book_directory`) eines Ziel-Buchordners mit Schutz bestehender manueller Dateien (`Buchformat.tex`, `*_intro.tex`, Master `_gesamt.tex`) und Vorschau (`Geschützt`, `Update`, `Neu`).
+  1. **2+1-Buchstruktur (`export/`):**
+     - `export/lineagegraph-format.tex`: Konfliktfreie `\providecommand`-Makros inklusive dokumentierter Zeilenabstands-Multiplikatoren (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`), `stammEinleitung`, `\lgAfterIntroSep` und `\lgBranchHeading`.
+     - `export/stammfolge.tex`: Gesamtreihenfolge der Kapitel (optionales Vorfahren-Kapitel, optionale Stamm-Übersichtstabelle, Einbinden vorhandener Intros via `\lgLoadIntroIfExists{texte/intros/...}` sowie flaches `\input{export/stammbaum/...}` ohne verschachtelte rekursive `\input`-Ketten).
+     - `export/stammbaum/stamm_*.tex`: Modulare Stammdateien (`stamm_vorfahren.tex`, `stamm_hauptstamm.tex`, `stamm_<code_slug>.tex`) inklusive Generationeneinrückung, Genealogie-Symbolen und Personen-/Ortsregister (`\index` / `imakeidx`).
+  2. **Intro-Dateien mit stabilem Personen-Anker (`% lg-anchor:`):** Intro-Dateien werden primär als `texte/intros/intro_<stamm-name>.tex` (Fallback: `intro_<henry>_<name>.tex`) angelegt und erhalten in der ersten Kommentarzeile `% lg-anchor: <person_id>`. Bei einer Stamm-Umbenennung findet `inspect_latex_book_directory` bestehende Intro-Dateien über diesen Anker weiter; der Umbruch nach einer Intro-Datei ist zwischen Seitenumbruch (`page_break`) und Fließübergang (`flow`) wählbar.
+  3. **Datenquelle, Linienführung & Stämme-Zuschnitt:** Auswahl zwischen **Stammahn**, **Design Studio** (Übernahme von Subtree-Schnitten) oder **Andere Linie**, mit Linienführung (`patrilinear`, `matrilinear`, `oldest_branch`), definierbaren/ausschließbaren zentralen Stämmen (`lineage_branches` / `excludedBranchIds`), persistiert pro Stammahn in `latex_book_configs`.
+  4. **AST-Masken-Engine (Standard- & Expertenmodus):** `latexAst.ts` unterstützt Variablen (`{stamm_kuerzel}`, `{stamm_name}`, `{eltern_hinweis}`, etc.) und `@if`-Bedingungen. Der **Standard-Modus** kompiliert typografische Schalter (u. a. `showParentHint`, `showBranchShortCode`, `introBreakStyle`) automatisch in geprüfte Masken; der **Experten-Modus** erlaubt direkte Template-Bearbeitung. Benutzervorlagen werden in `latex_export_templates` gespeichert.
+  5. **Starter-Projekt & geschützter Sync:** `init_latex_starter_project` erzeugt auf Wunsch eine vollständige `main.tex` (wählbar für `pdfLaTeX` oder `LuaLaTeX`, `scrbook`/`scrartcl`/`article`, Ränder und `imakeidx`-Register), während `sync_latex_export_directory` ausschließlich unter `export/` schreibt und optional verwaiste `export/stammbaum/stamm_*.tex`-Dateien bereinigt (`pruneObsoleteFiles`). Alternativ steht der Einmal-Export (`export_latex_one_shot_bundle`) bereit.
 - **Technische Spezifikation:** Siehe [SPEC-EXP-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
 
 ### 2.8 Forschungsassistent & Genealogischer Lücken-Finder (RES)
@@ -479,7 +487,7 @@ graph TD
 - **Akzeptanzkriterien & Geschäftsregeln:**
   1. Erkennung der Kategorien `MISSING_PARENTS` (beide Eltern oder Einzelelternteil fehlt), `MISSING_DEATH` (Geburtsjahr vorhanden, kein Tod, Alter > Schwellenwert), `MISSING_PLACE` (Datum vorhanden, aber Ort fehlt) und `CHILD_GAP` (Geburtsabstand zwischen zwei Kindern > Schwellenwert).
   2. Anpassbare Schwellenwerte für `max_age_years` (Standard 110) und `child_gap_years` (Standard 3,5) in den Programmeinstellungen.
-  3. Flexibler Analyse-Scope: Vollständiger Stammbaum, Ahnenlinie des Probanden, Nachkommenlinie oder Einzelfigur.
+  3. Flexibler Analyse-Scope: Vollständiger Stammbaum, Ahnenlinie des Probanden, Nachkommenlinie (optional gefiltert auf definierte zentrale Stämme inkl. Unterstämme oder Vorlauf) oder Einzelfigur, jeweils mit Anzeige der Stamm-Zuordnung am Personendossier.
 - **Technische Spezifikation:** Siehe [SPEC-RES-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001)
 
 #### REQ-RES-002: Kontextuelle Recherche-Handlungsempfehlungen & Archiv-Links

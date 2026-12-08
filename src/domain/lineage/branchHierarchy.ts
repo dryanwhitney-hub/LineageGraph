@@ -453,3 +453,48 @@ export function resolveLineageBranchIndex(options: {
     resolvedMeta: resolved.resolvedMeta,
   };
 }
+
+export const BRANCH_FILTER_UNASSIGNED = '__unassigned__';
+
+/**
+ * Checks whether a person belongs to a selected branch filter (with optional sub-branches)
+ * or is unassigned ("Vorlauf") within a resolved `LineageBranchIndex`.
+ */
+export function matchesLineageBranchFilter(
+  personId: string,
+  branchIndex: LineageBranchIndex | null,
+  branchFilterId: string,
+  includeSubBranches = true
+): boolean {
+  if (!branchFilterId || !branchIndex) return true;
+  const assigned = branchIndex.personToBranchMap.get(personId);
+  if (branchFilterId === BRANCH_FILTER_UNASSIGNED) {
+    return !assigned;
+  }
+  if (!assigned) return false;
+  if (assigned.id === branchFilterId) return true;
+  return includeSubBranches ? assigned.ancestorBranchIds.includes(branchFilterId) : false;
+}
+
+/**
+ * Formats a concise hierarchy tooltip label (ancestor chain + branch name + code).
+ */
+export function formatBranchHierarchyTooltip(
+  branch: ResolvedLineageBranch,
+  branchById?: Map<string, ResolvedLineageBranch>,
+  locale: SupportedLocale | string = 'de'
+): string {
+  const parts: string[] = [];
+  if (branchById && branch.ancestorBranchIds.length > 0) {
+    for (const ancId of branch.ancestorBranchIds) {
+      const anc = branchById.get(ancId);
+      if (anc) {
+        parts.push(formatBranchRefLabel(anc.henryCode, anc.name, locale, 'name_with_progenitor'));
+      }
+    }
+  }
+  const ownLabel = formatBranchRefLabel(branch.henryCode, branch.name, locale, 'name_with_progenitor');
+  const ownFull = branch.short_code ? `${ownLabel} (${branch.short_code})` : ownLabel;
+  parts.push(ownFull);
+  return parts.join(' › ');
+}

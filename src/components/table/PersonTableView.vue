@@ -12,6 +12,12 @@ import {
 } from '../../composables/usePersons';
 import DateInput from '../common/DateInput.vue';
 import { formatDisplayDate } from '../../composables/useDateFormat';
+import {
+  BRANCH_FILTER_UNASSIGNED,
+  formatBranchHierarchyTooltip,
+  type LineageBranchIndex,
+  type ResolvedLineageBranch,
+} from '../../domain/lineage/branchHierarchy';
 
 const props = withDefaults(
   defineProps<{
@@ -25,6 +31,10 @@ const props = withDefaults(
     sortAsc: boolean;
     columnFilters: Record<string, ColumnFilter>;
     quickSearch?: string;
+    activeProbandTab?: string | null;
+    branchIndex?: LineageBranchIndex | null;
+    branchFilter?: string;
+    branchIncludeSubBranches?: boolean;
     activeFilterCount?: number;
     saveErrorAlert: string;
     malePersons?: Person[];
@@ -37,6 +47,10 @@ const props = withDefaults(
   }>(),
   {
     quickSearch: '',
+    activeProbandTab: null,
+    branchIndex: null,
+    branchFilter: '',
+    branchIncludeSubBranches: true,
     activeFilterCount: 0,
     allPersons: () => [],
     malePersons: () => [],
@@ -49,6 +63,8 @@ const emit = defineEmits<{
   'select-by-id': [personId: string];
   sort: [key: string];
   'update:quickSearch': [val: string];
+  'update:branchFilter': [val: string];
+  'update:branchIncludeSubBranches': [val: boolean];
   'clear-all-filters': [];
   'clear-save-error': [];
   'link-spouses': [payload: { personId: string; partnerId: string }];
@@ -57,9 +73,36 @@ const emit = defineEmits<{
   'remove-child-link': [payload: { parentId: string; childId: string }];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const activeIdField = ref<string | null>(null);
 const activeDateFilterCol = ref<string | null>(null);
+const showBranchFilterMenu = ref<boolean>(false);
+
+const availableBranches = computed<ResolvedLineageBranch[]>(() => {
+  if (!props.activeProbandTab || !props.branchIndex) return [];
+  return props.branchIndex.branches;
+});
+
+const selectedBranchObj = computed<ResolvedLineageBranch | null>(() => {
+  if (!props.branchFilter || props.branchFilter === BRANCH_FILTER_UNASSIGNED || !props.branchIndex) {
+    return null;
+  }
+  return props.branchIndex.branchById.get(props.branchFilter) ?? null;
+});
+
+function selectBranchFilter(val: string) {
+  emit('update:branchFilter', val);
+  showBranchFilterMenu.value = false;
+}
+
+function getAssignedBranch(person: Person): ResolvedLineageBranch | null {
+  if (!props.activeProbandTab || !props.branchIndex) return null;
+  return props.branchIndex.personToBranchMap.get(person.id) ?? null;
+}
+
+function getBranchTooltip(br: ResolvedLineageBranch): string {
+  return formatBranchHierarchyTooltip(br, props.branchIndex?.branchById, locale.value);
+}
 
 function toggleDateFilterPopover(colKey: string) {
   activeDateFilterCol.value = activeDateFilterCol.value === colKey ? null : colKey;
@@ -279,7 +322,7 @@ watch(
 </script>
 
 <template>
-  <div class="table-view-wrapper" @click="activeDateFilterCol = null">
+  <div class="table-view-wrapper" @click="activeDateFilterCol = null; showBranchFilterMenu = false">
     <div v-if="saveErrorAlert" class="save-error-banner" @click.stop>
       <span>⚠️ {{ saveErrorAlert }}</span>
       <button class="btn-close-sm" @click="emit('clear-save-error')">✕</button>
@@ -287,23 +330,111 @@ watch(
 
     <!-- Obere Schnellfilter-Leiste -->
     <div class="table-toolbar" @click.stop>
-      <div class="quick-search-box">
-        <span class="search-icon">🔍</span>
-        <input
-          type="text"
-          :value="quickSearch"
-          @input="emit('update:quickSearch', ($event.target as HTMLInputElement).value)"
-          :placeholder="t('table_quick_search_placeholder')"
-          class="quick-search-input"
-        />
-        <button
-          v-if="quickSearch"
-          type="button"
-          class="btn-clear-search"
-          @click="emit('update:quickSearch', '')"
+      <div class="toolbar-filters-left">
+        <div class="quick-search-box">
+          <span class="search-icon">🔍</span>
+          <input
+            type="text"
+            :value="quickSearch"
+            @input="emit('update:quickSearch', ($event.target as HTMLInputElement).value)"
+            :placeholder="t('table_quick_search_placeholder')"
+            class="quick-search-input"
+          />
+          <button
+            v-if="quickSearch"
+            type="button"
+            class="btn-clear-search"
+            @click="emit('update:quickSearch', '')"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div
+          v-if="activeProbandTab && availableBranches.length > 0"
+          class="table-branch-filter-bar"
         >
-          ✕
-        </button>
+          <div class="branch-filter-wrapper">
+            <button
+              type="button"
+              class="btn-branch-filter"
+              :class="{ active: Boolean(branchFilter), open: showBranchFilterMenu }"
+              @click.stop="showBranchFilterMenu = !showBranchFilterMenu"
+            >
+              <span
+                v-if="selectedBranchObj?.color"
+                class="branch-color-dot"
+                :style="{ backgroundColor: selectedBranchObj.color }"
+              ></span>
+              <span v-else>🌿</span>
+              <span class="branch-filter-btn-text">
+                <template v-if="branchFilter === BRANCH_FILTER_UNASSIGNED">
+                  {{ t('table_branch_unassigned') }}
+                </template>
+                <template v-else-if="selectedBranchObj">
+                  <strong v-if="selectedBranchObj.short_code">[{{ selectedBranchObj.short_code }}]</strong>
+                  {{ selectedBranchObj.name?.trim() || `${selectedBranchObj.progenitorName} [${selectedBranchObj.henryCode}]` }}
+                </template>
+                <template v-else>
+                  {{ t('table_branch_all') }}
+                </template>
+              </span>
+              <span class="caret">▾</span>
+            </button>
+
+            <ul v-if="showBranchFilterMenu" class="branch-filter-dropdown" @click.stop>
+              <li
+                class="branch-filter-item"
+                :class="{ selected: !branchFilter }"
+                @click="selectBranchFilter('')"
+              >
+                <span>🌿</span>
+                <span class="bf-label">{{ t('table_branch_all') }}</span>
+              </li>
+              <li
+                class="branch-filter-item"
+                :class="{ selected: branchFilter === BRANCH_FILTER_UNASSIGNED }"
+                @click="selectBranchFilter(BRANCH_FILTER_UNASSIGNED)"
+              >
+                <span class="branch-color-dot unassigned"></span>
+                <span class="bf-label">{{ t('table_branch_unassigned') }}</span>
+              </li>
+              <li
+                v-for="br in availableBranches"
+                :key="br.id"
+                class="branch-filter-item"
+                :class="{ selected: branchFilter === br.id }"
+                :style="{ paddingLeft: `${10 + br.depth * 14}px` }"
+                :title="getBranchTooltip(br)"
+                @click="selectBranchFilter(br.id)"
+              >
+                <span
+                  class="branch-color-dot"
+                  :style="{ backgroundColor: br.color || '#64748b' }"
+                ></span>
+                <span v-if="br.short_code" class="bf-short">{{ br.short_code }}</span>
+                <span class="bf-label">
+                  {{ br.name?.trim() || `${br.progenitorName} [${br.henryCode}]` }}
+                </span>
+                <span v-if="br.name?.trim()" class="bf-code">[{{ br.henryCode }}]</span>
+                <span class="bf-count">{{ br.totalDescendantCount }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <label
+            v-if="branchFilter && branchFilter !== BRANCH_FILTER_UNASSIGNED"
+            class="branch-sub-toggle"
+            :title="branchIncludeSubBranches ? t('table_branch_include_subs_tt') : t('table_branch_direct_only_tt')"
+          >
+            <input
+              type="checkbox"
+              :checked="branchIncludeSubBranches"
+              @change="emit('update:branchIncludeSubBranches', ($event.target as HTMLInputElement).checked)"
+            />
+            <span>{{ t('table_branch_include_subs') }}</span>
+          </label>
+        </div>
       </div>
       <div class="toolbar-meta">
         <button
@@ -414,6 +545,27 @@ watch(
                   <strong>{{ getCode(person) || '-' }}</strong>
                 </span>
                 <span v-else-if="col.key === 'generation'">{{ getGen(person) ?? '-' }}</span>
+                <span v-else-if="col.key === 'branch'" class="branch-table-cell">
+                  <template v-if="getAssignedBranch(person)">
+                    <span
+                      class="table-branch-badge"
+                      :title="getBranchTooltip(getAssignedBranch(person)!)"
+                    >
+                      <span
+                        v-if="getAssignedBranch(person)!.color"
+                        class="branch-color-dot"
+                        :style="{ backgroundColor: getAssignedBranch(person)!.color }"
+                      ></span>
+                      <span v-if="getAssignedBranch(person)!.short_code" class="table-branch-short">
+                        {{ getAssignedBranch(person)!.short_code }}
+                      </span>
+                      <span v-else class="table-branch-name">
+                        {{ getAssignedBranch(person)!.name?.trim() || `[${getAssignedBranch(person)!.henryCode}]` }}
+                      </span>
+                    </span>
+                  </template>
+                  <span v-else class="text-muted">-</span>
+                </span>
                 <span v-else-if="col.key === 'id'">
                   <small><strong>{{ person.id }}</strong></small>
                 </span>
@@ -920,6 +1072,16 @@ watch(
   background: #f8fafc;
   border-bottom: 1px solid #e2e8f0;
   flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.toolbar-filters-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .quick-search-box {
@@ -927,7 +1089,187 @@ watch(
   display: flex;
   align-items: center;
   flex: 1;
-  max-width: 520px;
+  min-width: 220px;
+  max-width: 420px;
+}
+
+.table-branch-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.branch-filter-wrapper {
+  position: relative;
+}
+
+.btn-branch-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.36rem 0.68rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 300px;
+}
+
+.btn-branch-filter:hover,
+.btn-branch-filter.open {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.btn-branch-filter.active {
+  border-color: #0284c7;
+  background: #e0f2fe;
+  color: #0c4a6e;
+}
+
+.branch-filter-btn-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-branch-filter .caret {
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
+.branch-filter-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 280px;
+  max-width: 390px;
+  max-height: 310px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  z-index: 40;
+}
+
+.branch-filter-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.42rem 0.75rem;
+  font-size: 0.79rem;
+  color: #1e293b;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.branch-filter-item:last-child {
+  border-bottom: none;
+}
+
+.branch-filter-item:hover {
+  background: #eff6ff;
+}
+
+.branch-filter-item.selected {
+  background: #e0f2fe;
+  font-weight: 700;
+}
+
+.branch-color-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.branch-color-dot.unassigned {
+  border: 1.5px dashed #94a3b8;
+  background: transparent;
+}
+
+.bf-short,
+.table-branch-short {
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.bf-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bf-code {
+  font-size: 0.72rem;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.bf-count {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #475569;
+  background: #f1f5f9;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.branch-sub-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.28rem 0.55rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.branch-table-cell {
+  display: inline-flex;
+  align-items: center;
+}
+
+.table-branch-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #1e293b;
+  max-width: 170px;
+}
+
+.table-branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .search-icon {

@@ -61,6 +61,11 @@ interface LatexBookFileStatusDto {
   action: 'create' | 'update' | 'delete' | string;
 }
 
+interface LatexIntroAnchorDto {
+  rel_path: string;
+  anchor_person_id: string;
+}
+
 interface LatexDirectoryInspectionDto {
   dir_path: string;
   dir_exists: boolean;
@@ -69,6 +74,7 @@ interface LatexDirectoryInspectionDto {
   files: LatexBookFileStatusDto[];
   obsolete_files: string[];
   existing_intro_files: string[];
+  existing_intro_anchors?: LatexIntroAnchorDto[];
   error: string | null;
 }
 
@@ -590,6 +596,7 @@ const latexExportResult = computed<LatexExportResult | null>(() => {
       useManualBranchSelection: useManualBranchSelection.value,
       branchSplitGeneration: branchSplitGeneration.value,
       existingIntroFiles: directoryInspection.value?.existing_intro_files || [],
+      existingIntroAnchors: directoryInspection.value?.existing_intro_anchors || [],
       template: activeLatexTemplate.value,
       locale: effectiveExportLocale.value,
     });
@@ -638,6 +645,17 @@ const previewSheetStyle = computed(() => ({
 const centralAnchorIdSet = computed(
   () => new Set(centralBranchesForRoot.value.map(b => b.anchor_person_id))
 );
+
+const unreferencedIntroFiles = computed(() => {
+  const existing = directoryInspection.value?.existing_intro_files || [];
+  const res = latexExportResult.value;
+  if (!res || existing.length === 0) return [];
+  const referenced = new Set<string>([
+    res.rootIntroRelPath,
+    ...res.activeSplitBranches.map(b => b.introRelPath),
+  ]);
+  return existing.filter(f => !referenced.has(f));
+});
 
 const centralAvailableBranches = computed(() => {
   const all = latexExportResult.value?.allAvailableBranches || [];
@@ -963,7 +981,11 @@ async function exportOneShotBundleToFolder() {
 }
 
 // Optionale Intro-Datei anlegen & im System-Editor öffnen
-async function createOrOpenIntroFile(relIntroPath: string, headingComment: string) {
+async function createOrOpenIntroFile(
+  relIntroPath: string,
+  headingComment: string,
+  anchorPersonId?: string
+) {
   saveErrorMsg.value = '';
   if (!bookTargetDir.value.trim()) {
     const picked = await pickBookTargetDirectory();
@@ -976,6 +998,7 @@ async function createOrOpenIntroFile(relIntroPath: string, headingComment: strin
       dirPath: bookTargetDir.value.trim(),
       relIntroPath,
       headingComment,
+      anchorPersonId: anchorPersonId?.trim() || null,
     });
     if (res.created) {
       saveStatusMsg.value = t('export_latex_intro_created_msg', { file: res.rel_path });
@@ -1220,7 +1243,7 @@ onUnmounted(() => {
                     :class="{ exists: latexExportResult.rootIntroExists }"
                     :disabled="isOpeningIntroPath === latexExportResult.rootIntroRelPath"
                     :title="latexExportResult.rootIntroRelPath"
-                    @click="createOrOpenIntroFile(latexExportResult.rootIntroRelPath, `${latexExportResult.rootCustomName || t('lineage_branch_level_main')} [${latexExportResult.rootCode}] — ${latexExportResult.rootFullName}`)"
+                    @click="createOrOpenIntroFile(latexExportResult.rootIntroRelPath, `${latexExportResult.rootCustomName || t('lineage_branch_level_main')} [${latexExportResult.rootCode}] — ${latexExportResult.rootFullName}`, latexExportResult.rootPersonId)"
                   >
                     {{ latexExportResult.rootIntroExists ? '✍️ ' + t('export_latex_intro_open_short') : '➕ ' + t('export_latex_intro_create_short') }}
                   </button>
@@ -1319,7 +1342,7 @@ onUnmounted(() => {
                       :class="{ exists: b.introExists }"
                       :disabled="isOpeningIntroPath === b.introRelPath"
                       :title="b.introRelPath"
-                      @click.stop="createOrOpenIntroFile(b.introRelPath, getBranchIntroDisplayLabel(b))"
+                      @click.stop="createOrOpenIntroFile(b.introRelPath, getBranchIntroDisplayLabel(b), b.personId)"
                     >
                       {{ b.introExists ? '✍️' : '➕' }}
                     </button>
@@ -1427,6 +1450,16 @@ onUnmounted(() => {
                 <span class="sync-fname">{{ f.file_name }}</span>
               </li>
             </ul>
+            <div v-if="unreferencedIntroFiles.length > 0" class="sync-unreferenced-box">
+              <div class="sync-unreferenced-title">
+                ℹ️ {{ t('export_latex_unreferenced_intros_lbl', { count: unreferencedIntroFiles.length }) }}
+              </div>
+              <ul class="sync-unreferenced-list">
+                <li v-for="uf in unreferencedIntroFiles" :key="uf" class="sync-unreferenced-row">
+                  <code>{{ uf }}</code>
+                </li>
+              </ul>
+            </div>
           </div>
 
           <!-- 3 klare Export-Aktionen -->
@@ -1943,6 +1976,37 @@ onUnmounted(() => {
 .sync-fname {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: #334155;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-unreferenced-box {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sync-unreferenced-title {
+  font-size: 0.69rem;
+  color: #64748b;
+}
+
+.sync-unreferenced-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sync-unreferenced-row {
+  font-size: 0.67rem;
+  color: #64748b;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
