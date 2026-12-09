@@ -12,11 +12,16 @@ declare module "virtual:user-guide" {
     text: string;
     level: number;
   }
-  export const userGuideHtml: string;
-  export const userGuideToc: UserGuideTocItem[];
-  const guide: {
+  export interface CompiledUserGuide {
+    locale: string;
     html: string;
     toc: UserGuideTocItem[];
+  }
+  export const availableGuideLocales: readonly string[];
+  export function loadUserGuide(locale: string): Promise<CompiledUserGuide>;
+  const guide: {
+    availableGuideLocales: readonly string[];
+    loadUserGuide: (locale: string) => Promise<CompiledUserGuide>;
   };
   export default guide;
 }

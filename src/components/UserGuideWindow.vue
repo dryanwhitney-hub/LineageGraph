@@ -4,7 +4,16 @@ import { useI18n } from 'vue-i18n';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { userGuideHtml, userGuideToc, type UserGuideTocItem } from 'virtual:user-guide';
+import {
+  availableGuideLocales,
+  loadUserGuide,
+  type UserGuideTocItem,
+} from 'virtual:user-guide';
+import {
+  getLocaleDefinition,
+  LOCALE_STORAGE_KEY,
+  resolveLocale,
+} from '../locales/registry';
 
 const FONT_SCALE_STORAGE_KEY = 'lineagegraph_guide_font_scale';
 const MIN_FONT_SCALE = 80;
@@ -19,11 +28,61 @@ const searchInputRef = ref<HTMLInputElement | null>(null);
 const contentPaneRef = ref<HTMLElement | null>(null);
 const articleRef = ref<HTMLElement | null>(null);
 
-const activeSectionId = ref<string>(userGuideToc[0]?.id ?? '');
+const guideHtml = ref('');
+const guideToc = ref<UserGuideTocItem[]>([]);
+const activeSectionId = ref<string>('');
 const showBackToTop = ref(false);
 
 const hitElements = ref<HTMLElement[]>([]);
 const activeHitIndex = ref<number>(-1);
+
+// Non-persistent per-window override: resets every time the User Guide window is opened.
+const manualGuideLocale = ref<string | null>(null);
+
+const currentAppLocale = computed(() => resolveLocale(locale.value) ?? 'en');
+
+function resolveGuideLocale(requested: string): string {
+  const normalized = (resolveLocale(requested) ?? requested).toLowerCase();
+  if (availableGuideLocales.includes(normalized)) {
+    return normalized;
+  }
+  if (availableGuideLocales.includes('en')) {
+    return 'en';
+  }
+  if (availableGuideLocales.includes('de')) {
+    return 'de';
+  }
+  return availableGuideLocales[0] ?? 'en';
+}
+
+const activeGuideLocale = computed(
+  () => manualGuideLocale.value ?? resolveGuideLocale(currentAppLocale.value)
+);
+
+const isFallbackActive = computed(
+  () => manualGuideLocale.value === null && activeGuideLocale.value !== currentAppLocale.value
+);
+
+const fallbackNoticeText = computed(() =>
+  t('user_guide_fallback_notice', {
+    requested: getLocaleDefinition(currentAppLocale.value).endonym,
+    shown: getLocaleDefinition(activeGuideLocale.value).endonym,
+  })
+);
+
+const guideLanguageOptions = computed(() =>
+  availableGuideLocales.map((code) => ({
+    code,
+    label: getLocaleDefinition(code).endonym,
+  }))
+);
+
+function onGuideLocaleSelect(event: Event) {
+  const target = event.target as HTMLSelectElement;
+  if (availableGuideLocales.includes(target.value)) {
+    manualGuideLocale.value = target.value;
+  }
+}
 
 function loadFontScale(): number {
   try {
@@ -63,11 +122,9 @@ function resetFont() {
 
 const filteredToc = computed<UserGuideTocItem[]>(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  if (!q) return userGuideToc;
-  return userGuideToc.filter((item) => item.text.toLowerCase().includes(q));
+  if (!q) return guideToc.value;
+  return guideToc.value.filter((item) => item.text.toLowerCase().includes(q));
 });
-
-const isNonGermanLocale = computed(() => locale.value !== 'de');
 
 function scrollToAnchor(rawId: string, smooth = true) {
   const id = decodeURIComponent(rawId.trim().replace(/^#/, ''));
@@ -250,9 +307,89 @@ function handleContentScroll() {
   showBackToTop.value = pane.scrollTop > 320;
 }
 
-// --- ScrollSpy & Tauri window lifecycle ---
+// --- ScrollSpy, dynamic guide loading & Tauri window lifecycle ---
 let sectionObserver: IntersectionObserver | null = null;
 let unlistenNavigate: UnlistenFn | null = null;
+let guideLoadSequence = 0;
+
+function findMatchingAnchorAfterSwitch(
+  prevId: string,
+  nextToc: UserGuideTocItem[]
+): string | null {
+  if (!prevId) return null;
+  if (nextToc.some((item) => item.id === prevId)) return prevId;
+
+  const numMatch = prevId.match(/^(\d+|a\d+)-/i);
+  if (numMatch) {
+    const prefix = `${numMatch[1].toLowerCase()}-`;
+    const found = nextToc.find((item) => item.id.toLowerCase().startsWith(prefix));
+    if (found) return found.id;
+  }
+
+  const chapterMatch = prevId.match(/^(?:kapitel|chapter)-(\d+)-/i);
+  if (chapterMatch) {
+    const num = chapterMatch[1];
+    const found = nextToc.find((item) =>
+      new RegExp(`^(?:kapitel|chapter)-${num}-`, 'i').test(item.id)
+    );
+    if (found) return found.id;
+  }
+
+  return null;
+}
+
+async function loadGuideContent(targetLocale: string, explicitAnchor?: string | null) {
+  const seq = ++guideLoadSequence;
+  const previousSectionId = activeSectionId.value;
+  const compiled = await loadUserGuide(targetLocale);
+  if (seq !== guideLoadSequence) return;
+
+  clearHighlights();
+  sectionObserver?.disconnect();
+  guideHtml.value = compiled.html;
+  guideToc.value = compiled.toc;
+  activeSectionId.value = compiled.toc[0]?.id ?? '';
+
+  await nextTick();
+  if (seq !== guideLoadSequence) return;
+
+  setupScrollSpy();
+
+  if (searchQuery.value.trim().length >= 2) {
+    applySearchHighlight(searchQuery.value);
+  }
+
+  const anchorToScroll =
+    explicitAnchor || findMatchingAnchorAfterSwitch(previousSectionId, compiled.toc);
+  if (anchorToScroll) {
+    scrollToAnchor(anchorToScroll, false);
+  } else if (contentPaneRef.value) {
+    contentPaneRef.value.scrollTop = 0;
+  }
+}
+
+async function syncWindowTitle() {
+  const title = t('user_guide_window_title');
+  document.title = title;
+  try {
+    await getCurrentWindow().setTitle(title);
+  } catch {
+    // Running outside Tauri (e.g. Vite browser preview)
+  }
+}
+
+function handleStorageSync(event: StorageEvent) {
+  if (event.key !== LOCALE_STORAGE_KEY || !event.newValue) return;
+  const resolved = resolveLocale(event.newValue);
+  if (!resolved) return;
+  locale.value = resolved;
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.lang = getLocaleDefinition(resolved).bcp47;
+  }
+  // Follow the main app language when changed externally.
+  manualGuideLocale.value = null;
+  void syncWindowTitle();
+}
 
 function setupScrollSpy() {
   const pane = contentPaneRef.value;
@@ -283,16 +420,17 @@ function setupScrollSpy() {
   }
 }
 
+watch(activeGuideLocale, (nextLocale, prevLocale) => {
+  if (nextLocale && nextLocale !== prevLocale) {
+    void loadGuideContent(nextLocale);
+  }
+});
+
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown);
+  window.addEventListener('storage', handleStorageSync);
 
-  const title = t('user_guide_window_title');
-  document.title = title;
-  try {
-    await getCurrentWindow().setTitle(title);
-  } catch {
-    // Running outside Tauri (e.g. Vite browser preview)
-  }
+  await syncWindowTitle();
 
   try {
     unlistenNavigate = await listen<string>('user-guide:navigate', (event) => {
@@ -304,16 +442,12 @@ onMounted(async () => {
     // Running outside Tauri
   }
 
-  await nextTick();
-  setupScrollSpy();
-
-  if (window.location.hash) {
-    scrollToAnchor(window.location.hash, false);
-  }
+  await loadGuideContent(activeGuideLocale.value, window.location.hash || null);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown);
+  window.removeEventListener('storage', handleStorageSync);
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   sectionObserver?.disconnect();
   unlistenNavigate?.();
@@ -378,6 +512,24 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="toolbar-actions">
+        <div v-if="guideLanguageOptions.length > 1" class="guide-lang-switch">
+          <select
+            class="toolbar-select"
+            :value="activeGuideLocale"
+            :title="t('user_guide_language_tooltip')"
+            :aria-label="t('user_guide_language_label')"
+            @change="onGuideLocaleSelect"
+          >
+            <option
+              v-for="opt in guideLanguageOptions"
+              :key="opt.code"
+              :value="opt.code"
+            >
+              🌐 {{ opt.label }}
+            </option>
+          </select>
+        </div>
+
         <div class="font-controls" role="group" :aria-label="t('user_guide_font_size')">
           <button
             type="button"
@@ -441,16 +593,17 @@ onBeforeUnmount(() => {
         class="guide-content-pane"
         @scroll.passive="handleContentScroll"
       >
-        <div v-if="isNonGermanLocale" class="guide-lang-banner" role="status">
-          ℹ️ {{ t('user_guide_german_only_notice') }}
+        <div v-if="isFallbackActive" class="guide-lang-banner" role="status">
+          ℹ️ {{ fallbackNoticeText }}
         </div>
 
         <article
           ref="articleRef"
           class="guide-article"
+          :lang="activeGuideLocale"
           :style="{ fontSize: `${fontScale}%` }"
           @click="handleArticleClick"
-          v-html="userGuideHtml"
+          v-html="guideHtml"
         />
 
         <button
@@ -579,6 +732,34 @@ html, body, #app {
   align-items: center;
   gap: 0.5rem;
   flex-shrink: 0;
+}
+
+.guide-lang-switch {
+  display: flex;
+  align-items: center;
+}
+
+.toolbar-select {
+  height: 32px;
+  padding: 0 0.55rem;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f1f5f9;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.toolbar-select:hover {
+  background: #334155;
+  border-color: #475569;
+}
+
+.toolbar-select:focus {
+  border-color: #38bdf8;
 }
 
 .font-controls {

@@ -9,8 +9,9 @@
   "scripts": {
     "dev": "vite",
     "check:locales": "node scripts/check-locales.mjs",
+    "check:guide": "node scripts/check-user-guide.mjs",
     "licenses:generate": "node scripts/generate-third-party-licenses.mjs",
-    "build": "npm run check:locales && vue-tsc --noEmit && vite build",
+    "build": "npm run check:locales && npm run check:guide && vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri"
   },

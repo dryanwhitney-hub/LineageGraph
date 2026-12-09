@@ -22,8 +22,9 @@
 
 - `npm run dev`: Starts the Vite development server.
 - `npm run check:locales`: Verifies key parity across all locale files (`de`, `en`, `fr`, `pt`).
+- `npm run check:guide`: Verifies section parity, glossary anchors, and internal links across `docs/user-guide/USER_GUIDE.<locale>.md`.
 - `npm run licenses:generate`: Regenerates `THIRD_PARTY_LICENSES.txt` from dependencies.
-- `npm run build`: Runs locale parity check, TypeScript verification (`vue-tsc --noEmit`), and creates the frontend production bundle.
+- `npm run build`: Runs locale parity check, user guide check, TypeScript verification (`vue-tsc --noEmit`), and creates the frontend production bundle.
 - `npm run tauri dev`: Runs the full Tauri desktop application in development mode.
 - `cargo check --manifest-path src-tauri/Cargo.toml`: Type-checks the Rust backend.
 - `cargo test --manifest-path src-tauri/Cargo.toml`: Runs the Rust automated unit/integration test suite.
@@ -55,8 +56,8 @@ Whenever code modifications introduce, change, or deprecate functional capabilit
 4. **`TEST_CASES.md` (Test & Quality):**
    - Add or adapt the test case (`TC-<DOMÄNE>-<NR>`).
    - Maintain the end-to-end matrix (`REQ-ID` -> `SPEC-ID` -> `TC-ID`) with test type and coverage level.
-5. **`USER_GUIDE.md` (User Manual):**
-   - If the change affects visible functionality or user workflows, document it in clear, non-technical language following the three-part structure: *What does it do?*, *How do I use it?*, and *What is the result?*.
+5. **`docs/user-guide/USER_GUIDE.<locale>.md` (Multilingual User Manual, Entry: `USER_GUIDE.md`):**
+   - Leading source is `docs/user-guide/USER_GUIDE.de.md`. If the change affects visible functionality or user workflows, document it in clear, non-technical language following the three-part structure: *What does it do?*, *How do I use it?*, and *What is the result?*, and update `docs/user-guide/USER_GUIDE.en.md` (and any additional guide translations) in sync. Verify with `npm run check:guide`.
 6. **`INDEX.md` (Navigation Hub):**
    - Ensure all section links, counts, and domain references remain consistent.
 

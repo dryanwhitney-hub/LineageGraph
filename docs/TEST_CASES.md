@@ -92,23 +92,24 @@ LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*
   * `persons.value` und `rootAncestors.value` sind vollständig geleert (`[]`).
   * In `SettingsModal.vue` erscheint der Text *"Kein aktiver Stammbaum vorhanden"* und der Löschbutton ist deaktiviert/ausgeblendet.
 
-#### TC-TRM-004: Automatisierte Versionsprüfung bei Start & Manuelle Prüfung in Einstellungen
+#### TC-TRM-004: Automatisierte Versionsprüfung bei Start, Manuelle Prüfung & Mehrsprachiges Handbuch
 - **Traceability:** [REQ-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-004-app-aktualisierung--versionspr%C3%BCfung) -> [SPEC-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-004---req-trm-004)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_check_internet_connection`, `tests::test_resolve_user_guide_path` & Tauri IPC / Composable*)
-- **Test-Ziel:** Validieren der robusten Konnektivitätsprüfung, des geräuschlosen Startverhaltens, der manuellen Aktualisierungsprüfung in den Einstellungen, des direkten Absprungs zum Anwenderhandbuch (`USER_GUIDE.md`) und der obligatorischen Bestätigungsabfrage vor dem Download.
+- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_check_internet_connection`, `tests::test_build_user_guide_url` & Tauri IPC / Composable*)
+- **Test-Ziel:** Validieren der robusten Konnektivitätsprüfung, des geräuschlosen Startverhaltens, der manuellen Aktualisierungsprüfung in den Einstellungen, des mehrsprachigen Handbuch-Fensters (`UserGuideWindow.vue`) inkl. App-Locale-Übernahme, Englisch-Fallback und nicht-persistentem Sprachumschalter sowie der obligatorischen Bestätigungsabfrage vor dem Download.
 - **Preconditions:** Anwendung initialisiert; Testumgebung verfügt wahlweise über Internetzugang oder Offline-Zustand.
 - **Testschritte:**
-  1. `cargo test -- test_check_internet_connection test_resolve_user_guide_path` ausführen.
+  1. `cargo test -- test_check_internet_connection test_build_user_guide_url` ausführen.
   2. IPC-Aufruf `check_internet_connection` im Frontend über `useAppUpdater` absetzen.
   3. Beim Start (`onMounted` in `App.vue`): Verhalten bei fehlender Verbindung (kein Popup) vs. aktiver Verbindung prüfen.
   4. Im Einstellungsfenster (`SettingsModal.vue` -> Bereich `ℹ️ Über LineageGraph`) auf `🔍 Auf Updates prüfen` klicken.
   5. Bei gefundener neuer Version Anzeige von `UpdateConfirmModal.vue` und Abbruch via `Später erinnern` vs. Ausführung via `✨ Jetzt aktualisieren` prüfen; nach Versionswechsel Anzeige von `WhatsNewModal.vue` mit `renderReleaseNotesHtml` (XSS-Schutz) sowie Einsicht in Drittanbieter-Lizenzen (`THIRD_PARTY_LICENSES.txt`) im Bereich `ℹ️ Über LineageGraph` prüfen.
-  6. Klick auf `📖 Handbuch` in der Menüleiste bzw. `📖 Anwenderhandbuch (USER_GUIDE.md)` in den Einstellungen auslösen und prüfen, dass `open_user_guide` die lokale Markdown-Datei oder das Web-Repository öffnet.
+  6. App-Sprache nacheinander auf `de`, `en` und `fr` stellen, jeweils `📖 Handbuch` / `📖 User Guide` anklicken (`open_user_guide`) und im Handbuch-Fenster die Sprache über den Toolbar-Schalter testweise umschalten, anschließend Fenster schließen und neu öffnen.
 - **Erwartetes Ergebnis:**
   * `check_connectivity()` bzw. `check_internet_connection()` terminiert innerhalb des Timeouts (<= 1500 ms) ohne Panic oder Blockieren der UI-Engine.
   * Beim Start blockiert eine fehlende Internetverbindung den Anwendungsstart in keiner Weise.
   * Die manuelle Suche in den Einstellungen gibt verständliche Statusmeldungen (`Die Anwendung ist auf dem neuesten Stand.`, `Keine Internetverbindung verfügbar.` etc.) aus.
   * Die Installation wird **niemals** ungefragt gestartet; das Bestätigungsmodal fordert zwingend die explizite Nutzerentscheidung ein.
+  * Das Handbuch-Fenster öffnet bei `de` auf Deutsch, bei `en` auf Englisch und bei `fr` im Englisch-Fallback mit Hinweisbanner; der Sprachumschalter im Handbuch-Fenster ändert `localStorage` nicht und beim erneuten Öffnen greift wieder die eingestellte App-Sprache.
 
 #### TC-TRM-005: Konfigurierbarer Speicherort, Fallback & Peer-Synchronisation
 - **Traceability:** [REQ-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-005-konfigurierbarer-speicherort--peer-synchronisation) -> [SPEC-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-005---req-trm-005)
@@ -357,17 +358,18 @@ LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*
   * Live-Filterung zeigt sofort alle passenden Personen.
   * Klick selektiert die Person, schließt das Modal und zentriert die Ansicht.
 
-#### TC-UI-005: Umschaltung der Lokalisierung (DE / EN / FR / PT) & Schlüssel-Parität
+#### TC-UI-005: Umschaltung der Lokalisierung (DE / EN / FR / PT), Schlüssel-Parität & Handbuch-Prüfung
 - **Traceability:** [REQ-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-005-vollst%C3%A4ndige-internationalisierung-de--en--fr--pt) -> [SPEC-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005)
-- **Test-Typ:** Component & Build Test (`i18n.ts`, `registry.ts`, `scripts/check-locales.mjs`)
-- **Test-Ziel:** Lückenlose Übersetzung aller Benutzeroberflächenelemente bei Sprachwechsel zur Laufzeit sowie vollständige Schlüssel-Parität über alle 4 Sprachdateien.
+- **Test-Typ:** Component & Build Test (`i18n.ts`, `registry.ts`, `UserGuideWindow.vue`, `scripts/check-locales.mjs`, `scripts/check-user-guide.mjs`)
+- **Test-Ziel:** Lückenlose Übersetzung aller Benutzeroberflächenelemente bei Sprachwechsel zur Laufzeit, vollständige Schlüssel-Parität über alle 4 Sprachdateien sowie Kapitel-/Link-Konsistenz der Handbuch-Sprachen.
 - **Preconditions:** Sprache ist auf `de` eingestellt.
 - **Testschritte:**
-  1. `npm run check:locales` ausführen.
+  1. `npm run check:locales` und `npm run check:guide` ausführen.
   2. Sprache über `LanguageSelector.vue` bzw. `SettingsModal.vue` nacheinander auf `en`, `fr` und `pt` umstellen.
   3. Tabellenköpfe, Drawer-Titel, Statistik-Tabs und Menüeinträge prüfen.
 - **Erwartetes Ergebnis:**
   * `check-locales.mjs` meldet 0 fehlende Schlüssel in `de.json`, `en.json`, `fr.json` und `pt.json`.
+  * `check-user-guide.mjs` meldet vollständige Kapitel- und Glossar-Anker-Parität zwischen `USER_GUIDE.de.md` und `USER_GUIDE.en.md` sowie 0 defekte interne Links.
   * Alle sichtbaren Texte wechseln unmittelbar in die gewählte Sprache; `<html lang="...">` wird aktualisiert.
 
 #### TC-UI-006: Genealogische Statistik-Ansicht, Filter & Drilldown
