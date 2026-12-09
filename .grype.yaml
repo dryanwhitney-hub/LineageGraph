@@ -1,0 +1,15 @@
+# Grype configuration for LineageGraph
+# Loaded automatically when running `grype` from the repository root.
+
+ignore:
+  - vulnerability: GHSA-wrw7-89jp-8q8g
+    include-aliases: true
+    reason: >-
+      Windows-only release target (NSIS/WebView2): glib 0.18.5 is pulled into
+      src-tauri/Cargo.lock solely for Linux/GTK targets (gtk3-rs 0.18) and is
+      not compiled into Windows binaries (`cargo tree -i glib` is empty on Windows).
+      Additionally, glib::VariantStrIter is never called in LineageGraph.
+    package:
+      name: glib
+      version: "0.18.5"
+      type: rust-crate
