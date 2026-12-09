@@ -1435,6 +1435,13 @@ export function usePersons(
       await loadTrees();
       if (newActiveTree) {
         activeTree.value = newActiveTree;
+      } else if (!activeTree.value || !trees.value.includes(activeTree.value)) {
+        try {
+          const backendActive = await invoke<string>('get_active_tree');
+          if (backendActive && trees.value.includes(backendActive)) {
+            activeTree.value = backendActive;
+          }
+        } catch {}
       }
       await loadPersons();
       await loadRootAncestors();
@@ -2100,7 +2107,15 @@ export function usePersons(
     await loadTrees();
     if (trees.value.length > 0) {
       if (!activeTree.value || !trees.value.includes(activeTree.value)) {
-        activeTree.value = trees.value[0];
+        try {
+          const backendActive = await invoke<string>('get_active_tree');
+          activeTree.value =
+            backendActive && trees.value.includes(backendActive)
+              ? backendActive
+              : trees.value[0];
+        } catch {
+          activeTree.value = trees.value[0];
+        }
       }
       await handleTreeSwitch();
     } else {

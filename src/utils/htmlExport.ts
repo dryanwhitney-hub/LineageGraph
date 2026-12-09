@@ -15,9 +15,9 @@ import {
 } from '../locales/registry';
 import type { LineageBranchIndex } from '../domain/lineage/branchHierarchy';
 
-function sanitizeCssColor(raw?: string | null): string {
+function sanitizeOptionalCssColor(raw?: string | null): string | undefined {
   const trimmed = (raw || '').trim();
-  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : '#0f766e';
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : undefined;
 }
 
 const HTML_EXPORT_KEYS = [
@@ -580,7 +580,7 @@ export function buildInteractiveExportTree(
             lineage_branch_id: assignedBranch.id,
             lineage_branch_name: assignedBranchName,
             lineage_branch_short_code: (assignedBranch.short_code || '').trim(),
-            lineage_branch_color: sanitizeCssColor(assignedBranch.color),
+            lineage_branch_color: sanitizeOptionalCssColor(assignedBranch.color),
             is_branch_anchor: assignedBranch.anchor_person_id === personId,
             lineage_ancestor_branch_ids: [...assignedBranch.ancestorBranchIds],
           }
@@ -621,7 +621,7 @@ export function buildInteractiveExportTree(
         anchor_henry_code: hEntry.code || br.henryCode,
         name: br.name?.trim() || br.progenitorName || `[${hEntry.code || br.henryCode}]`,
         short_code: (br.short_code || '').trim(),
-        color: sanitizeCssColor(br.color),
+        color: sanitizeOptionalCssColor(br.color) || '',
         depth: br.depth,
         parent_branch_id: br.parentBranchId,
         ancestor_branch_ids: [...br.ancestorBranchIds],
@@ -719,7 +719,7 @@ export function generateInteractiveTreeHtml(
   const jsonStr = JSON.stringify(rootNode).replace(/<\/script/gi, '<\\/script');
   const sanitizedBranches: ExportBranchSummary[] = (options?.branches || []).map(b => ({
     ...b,
-    color: sanitizeCssColor(b.color),
+    color: sanitizeOptionalCssColor(b.color) || '',
   }));
   const safeBranchesJson = JSON.stringify(sanitizedBranches).replace(/<\/script/gi, '<\\/script');
 
@@ -1286,6 +1286,12 @@ export function generateInteractiveTreeHtml(
             font-weight: 700;
         }
 
+        .node .branch-pill-text {
+            font-size: 10px;
+            font-weight: 700;
+            dominant-baseline: alphabetic;
+        }
+
         .node.branch-dimmed {
             opacity: 0.25;
         }
@@ -1396,8 +1402,13 @@ export function generateInteractiveTreeHtml(
             height: 8px;
             border-radius: 50%;
             display: inline-block;
-            margin-right: 4px;
-            vertical-align: middle;
+            flex-shrink: 0;
+        }
+
+        .badge.branch-badge-tinted {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
         }
 
         .node.selected .text-name {
@@ -1419,6 +1430,7 @@ export function generateInteractiveTreeHtml(
             stroke: #94a3b8;
             stroke-width: 1.5px;
             stroke-opacity: 0.8;
+            transition: stroke 0.2s ease, stroke-opacity 0.2s ease, stroke-width 0.2s ease;
         }
 
         #sidebar {
@@ -2914,9 +2926,66 @@ function escapeHtml(str) {
                         .replace(/'/g, "&#39;");
 }
 
-function sanitizeColorCss(val) {
+function sanitizeOptionalColorCss(val) {
                     const s = String(val || "").trim();
-                    return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : "#0f766e";
+                    return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : "";
+}
+
+function hexToRgba(hex, alpha) {
+                    const s = sanitizeOptionalColorCss(hex);
+                    if (!s) return "";
+                    let h = s.slice(1);
+                    if (h.length === 3 || h.length === 4) {
+                        h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+                    }
+                    if (h.length >= 6) {
+                        const r = parseInt(h.slice(0, 2), 16);
+                        const g = parseInt(h.slice(2, 4), 16);
+                        const b = parseInt(h.slice(4, 6), 16);
+                        if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+                            return "rgba(" + r + ", " + g + ", " + b + ", " + alpha + ")";
+                        }
+                    }
+                    return "";
+}
+
+function getNodeCircleFill(d) {
+                    if (d.data.path_stopped) return "#fde68a";
+                    if (d._children) {
+                        const c = sanitizeOptionalColorCss(d.data.lineage_branch_color);
+                        return c || "#3b82f6";
+                    }
+                    return "#ffffff";
+}
+
+function getNodeCircleStroke(d) {
+                    if (d.data.path_stopped) return "#d97706";
+                    const c = sanitizeOptionalColorCss(d.data.lineage_branch_color);
+                    if (c) return c;
+                    return d._children ? "#1d4ed8" : "#2563eb";
+}
+
+function getLinkStroke(d) {
+                    const c = d && d.target && d.target.data
+                        ? sanitizeOptionalColorCss(d.target.data.lineage_branch_color)
+                        : "";
+                    return c || "#94a3b8";
+}
+
+function getLinkStrokeWidth(d) {
+                    const hasColor = Boolean(d && d.target && d.target.data && sanitizeOptionalColorCss(d.target.data.lineage_branch_color));
+                    if (focusedBranchId) {
+                        return isNodeInFocusedBranch(d.target) ? (hasColor ? 2.2 : 1.8) : (hasColor ? 1.4 : 1.3);
+                    }
+                    return hasColor ? 1.7 : 1.5;
+}
+
+function getLinkStrokeOpacity(d) {
+                    const hasColor = Boolean(d && d.target && d.target.data && sanitizeOptionalColorCss(d.target.data.lineage_branch_color));
+                    if (focusedBranchId) {
+                        return isNodeInFocusedBranch(d.target) ? (hasColor ? 0.95 : 0.85) : 0.16;
+                    }
+                    return hasColor ? 0.72 : 0.8;
 }
 
 function isNodeInFocusedBranch(d) {
@@ -2930,6 +2999,10 @@ function refreshSelectionClasses() {
                         .classed("selected", d => d === selectedNode)
                         .classed("branch-focused", d => Boolean(focusedBranchId) && isNodeInFocusedBranch(d))
                         .classed("branch-dimmed", d => Boolean(focusedBranchId) && !isNodeInFocusedBranch(d));
+                    g.selectAll("path.link")
+                        .style("stroke", d => getLinkStroke(d))
+                        .style("stroke-width", d => getLinkStrokeWidth(d) + "px")
+                        .style("stroke-opacity", d => getLinkStrokeOpacity(d));
 }
 
 function renderLink(s, d) {
@@ -2966,8 +3039,8 @@ function update(source) {
                         .attr("r", 1e-6)
                         .attr("cx", 0)
                         .attr("cy", 0)
-                        .style("fill", d => d.data.path_stopped ? "#fde68a" : (d._children ? "#3b82f6" : "#ffffff"))
-                        .style("stroke", d => d.data.path_stopped ? "#d97706" : (d._children ? "#1d4ed8" : "#2563eb"))
+                        .style("fill", d => getNodeCircleFill(d))
+                        .style("stroke", d => getNodeCircleStroke(d))
                         .on("click", (event, d) => {
                             event.stopPropagation();
                             if (isPanningOrDragging) return;
@@ -3019,23 +3092,27 @@ function update(source) {
                     textName.append("tspan").attr("class", "name-part").text(d => d.data.name);
                     textName.append("tspan")
                         .attr("class", "branch-tag")
-                        .attr("fill", d => d.data.lineage_branch_color || "#0f766e")
+                        .attr("fill", "#0f766e")
                         .text(d => {
-                            if (!d.data.is_branch_anchor) return "";
+                            if (!d.data.is_branch_anchor || sanitizeOptionalColorCss(d.data.lineage_branch_color)) return "";
                             const tag = d.data.lineage_branch_short_code || d.data.lineage_branch_name || "";
                             return tag ? (" [" + tag + "]") : "";
                         });
                     textName.append("tspan").attr("fill", "#f59e0b").text(d => d.data.path_stopped ? " ↪" : "");
 
-                    nodeEnter.append("rect")
-                        .attr("class", "branch-color-bar")
-                        .attr("x", 8.5)
-                        .attr("y", -14)
-                        .attr("width", 2.5)
-                        .attr("height", 20)
-                        .attr("rx", 1.2)
-                        .style("fill", d => d.data.lineage_branch_color || "transparent")
-                        .style("display", d => d.data.lineage_branch_color ? "block" : "none");
+                    const branchPillGroup = textGroup.append("g")
+                        .attr("class", "branch-pill")
+                        .style("display", "none");
+                    branchPillGroup.append("rect")
+                        .attr("class", "branch-pill-bg")
+                        .attr("y", -17)
+                        .attr("height", 16)
+                        .attr("rx", 7)
+                        .attr("stroke-width", 1);
+                    branchPillGroup.append("text")
+                        .attr("class", "branch-pill-text")
+                        .attr("y", -5.5)
+                        .attr("text-anchor", "middle");
 
                     textGroup.append("text").attr("class", "text-dates").attr("x", 12).attr("y", 6);
                     textGroup.append("g").attr("class", "spouses-group");
@@ -3109,6 +3186,52 @@ function update(source) {
 
                         spSel.exit().remove();
 
+                        const pillGroup = group.select(".branch-pill");
+                        const branchColor = sanitizeOptionalColorCss(d.data.lineage_branch_color);
+                        const anchorTag = d.data.is_branch_anchor
+                            ? (d.data.lineage_branch_short_code || d.data.lineage_branch_name || "")
+                            : "";
+                        if (anchorTag && branchColor) {
+                            let nameWidth = 0;
+                            const nameTextNode = group.select(".text-name").node();
+                            if (nameTextNode && typeof nameTextNode.getComputedTextLength === "function") {
+                                try {
+                                    const len = nameTextNode.getComputedTextLength();
+                                    if (len > 0) nameWidth = Math.ceil(len);
+                                } catch (e) {}
+                            }
+                            if (nameWidth === 0) {
+                                const fallbackLine = (d.data.henry_code ? d.data.henry_code + ". " : "") + (d.data.name || "") + (d.data.path_stopped ? " ↪" : "");
+                                nameWidth = Math.ceil(fallbackLine.length * 7.2);
+                            }
+
+                            pillGroup.style("display", "block");
+                            const pillTextSel = pillGroup.select(".branch-pill-text")
+                                .text(anchorTag)
+                                .attr("fill", branchColor);
+                            let pillTextWidth = 0;
+                            const pillTextNode = pillTextSel.node();
+                            if (pillTextNode && typeof pillTextNode.getComputedTextLength === "function") {
+                                try {
+                                    const len = pillTextNode.getComputedTextLength();
+                                    if (len > 0) pillTextWidth = Math.ceil(len);
+                                } catch (e) {}
+                            }
+                            if (pillTextWidth === 0) {
+                                pillTextWidth = Math.ceil(anchorTag.length * 6.5);
+                            }
+                            const pillW = Math.max(22, pillTextWidth + 12);
+                            pillGroup.attr("transform", \`translate(\${12 + nameWidth + 7},0)\`);
+                            pillGroup.select(".branch-pill-bg")
+                                .attr("x", 0)
+                                .attr("width", pillW)
+                                .attr("fill", hexToRgba(branchColor, 0.13) || "#f0fdfa")
+                                .attr("stroke", hexToRgba(branchColor, 0.42) || branchColor);
+                            pillTextSel.attr("x", pillW / 2);
+                        } else {
+                            pillGroup.style("display", "none");
+                        }
+
                         try {
                             const bbox = this.querySelector(".text-group").getBBox();
                             if (bbox && bbox.width > 0) {
@@ -3127,8 +3250,8 @@ function update(source) {
                         .attr("cx", 0)
                         .attr("cy", 0)
                         .attr("r", 7)
-                        .style("fill", d => d.data.path_stopped ? "#fde68a" : (d.children ? "#ffffff" : (d._children ? "#3b82f6" : "#ffffff")))
-                        .style("stroke", d => d.data.path_stopped ? "#d97706" : (d.children ? "#2563eb" : (d._children ? "#1d4ed8" : "#2563eb")));
+                        .style("fill", d => getNodeCircleFill(d))
+                        .style("stroke", d => getNodeCircleStroke(d));
 
                     const nodeExit = node.exit();
                     nodeExit.attr("pointer-events", "none");
@@ -3138,6 +3261,9 @@ function update(source) {
                     link.enter().insert("path", "g").attr("class", "link")
                         .attr("d", () => renderLink(source, source))
                         .merge(link)
+                        .style("stroke", d => getLinkStroke(d))
+                        .style("stroke-width", d => getLinkStrokeWidth(d) + "px")
+                        .style("stroke-opacity", d => getLinkStrokeOpacity(d))
                         .transition(t_anim)
                         .attr("d", d => renderLink(d.source, d.target));
                     link.exit().remove();
@@ -3196,12 +3322,13 @@ function renderDetails(p) {
                     const branchBadgeText = p.lineage_branch_name
                         ? (p.lineage_branch_short_code ? \`[\${p.lineage_branch_short_code}] \${p.lineage_branch_name}\` : p.lineage_branch_name)
                         : String(p.branch);
-                    const branchDotHtml = p.lineage_branch_color
-                        ? \`<span class="branch-sidebar-dot" style="background:\${sanitizeColorCss(p.lineage_branch_color)};"></span>\`
-                        : "";
+                    const branchColor = sanitizeOptionalColorCss(p.lineage_branch_color);
+                    const branchBadgeHtml = branchColor
+                        ? \`<span class="badge branch-badge-tinted" style="background:\${hexToRgba(branchColor, 0.13) || "#eff6ff"}; border:1px solid \${hexToRgba(branchColor, 0.42) || branchColor}; color:\${branchColor};"><span class="branch-sidebar-dot" style="background:\${branchColor};"></span>\${t("badgeBranch")}: \${escapeHtml(branchBadgeText)}</span>\`
+                        : \`<span class="badge">\${t("badgeBranch")}: \${escapeHtml(branchBadgeText)}</span>\`;
                     html += \`<div class="badge-line">
                         <span class="badge">\${t("badgeHenry")}: \${escapeHtml(p.henry_code)}</span>
-                        <span class="badge">\${branchDotHtml}\${t("badgeBranch")}: \${escapeHtml(branchBadgeText)}</span>
+                        \${branchBadgeHtml}
                         <span class="badge">\${t("badgeGen")}: \${escapeHtml(String(p.generation))}</span>
                     </div>\`;
 
@@ -3509,7 +3636,7 @@ function renderBranchMenu() {
                     </div>\`;
                     html += branchesData.map(br => {
                         const padLeft = 10 + (Number(br.depth) || 0) * 14;
-                        const safeColor = sanitizeColorCss(br.color);
+                        const safeColor = sanitizeOptionalColorCss(br.color) || "#94a3b8";
                         const isActive = focusedBranchId === br.id;
                         const shortHtml = br.short_code ? \`<span class="branch-menu-short">\${escapeHtml(br.short_code)}</span>\` : "";
                         return \`<div class="branch-menu-item \${isActive ? "active" : ""}" style="padding-left:\${padLeft}px" data-branch-jump="\${escapeHtml(br.anchor_henry_code)}" data-branch-id="\${escapeHtml(br.id)}">

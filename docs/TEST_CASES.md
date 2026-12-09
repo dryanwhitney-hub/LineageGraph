@@ -48,18 +48,20 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 #### TC-TRM-001: Listing and Switching Family Trees
 - **Traceability:** [REQ-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-001-multi-tree-management--switching) -> [SPEC-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001)
-- **Test Type:** Integration Test (Tauri IPC / State)
-- **Objective:** Ensure that all `.db` files present in the storage folder are discovered and loaded seamlessly without interference.
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_resolve_and_persist_last_active_tree` & Tauri IPC / State*)
+- **Objective:** Ensure that all `.db` files present in the storage folder are discovered and loaded seamlessly without interference, and that the last active family tree is persisted and automatically reopened on restart.
 - **Preconditions:** At least two databases (`BaumA.db`, `BaumB.db`) exist in the application data directory. `BaumA` is currently loaded.
 - **Test Steps:**
   1. Invoke the `get_trees` IPC command.
   2. Inspect the returned list.
   3. Invoke `switch_tree("BaumB")`.
   4. Invoke `get_all_persons`.
+  5. Simulate an application restart (`resolve_initial_tree_name` & `get_active_tree` via `initTrees`).
 - **Expected Result:**
   * `get_trees` returns `["BaumA", "BaumB"]`.
-  * `switch_tree` closes the connection to `BaumA.db` and opens `BaumB.db` without file locks.
+  * `switch_tree` closes the connection to `BaumA.db`, opens `BaumB.db` without file locks, and persists `last_active_tree = "BaumB"` in `storage_config.json`.
   * `get_all_persons` returns exclusively the entities from `BaumB`.
+  * On restart, `BaumB` is automatically selected and loaded instead of defaulting to `BaumA` (falling back to `BaumA` only if `BaumB` was deleted).
 
 #### TC-TRM-002: Two-Step Safe Deletion with File-Lock Release & Preservation of Other Trees
 - **Traceability:** [REQ-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-002-two-step-safe-deletion-with-file-lock-protection) -> [SPEC-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-002---req-trm-002)

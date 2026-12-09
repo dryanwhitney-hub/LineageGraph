@@ -92,8 +92,9 @@ graph TD
 - **Acceptance Criteria & Business Rules:**
   1. All family trees must be stored as independent `.db` files in the configured application data directory.
   2. The UI must present a selection list of all available family trees.
-  3. When switching the active tree, the SQLite connection pool in the backend must switch transparently without restarting the desktop application.
-  4. After switching, all frontend state (person list, probands, filters, history) must reload synchronously.
+  3. When switching, creating, or importing the active tree, the SQLite connection pool in the backend must switch transparently without restarting the desktop application and persist the selected tree as `last_active_tree` in `storage_config.json`.
+  4. On application restart, the previously active family tree (`last_active_tree`) must automatically be reopened whenever it exists in the active storage directory (falling back to the lexicographically first tree only if no prior selection exists or the tree was removed).
+  5. After switching, all frontend state (person list, probands, filters, history) must reload synchronously.
 - **Technical Specification:** See [SPEC-TRM-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001)
 
 #### REQ-TRM-002: Two-Step Safe Deletion with File-Lock Protection
@@ -463,7 +464,7 @@ graph TD
   6. Resilient state & data injection: isolated `<script type="application/json" id="tree-data-json">` block and `safeStorage` wrapper with in-memory fallback preventing `SecurityError` crashes in iOS sandboxes.
   7. Multilingual export generation (`de`, `en`, `fr`, `pt`) via `ExportLanguageSelect.vue` and `tLocale`, plus Desktop/Mobile preview switcher (portrait/landscape) in `HtmlExportPane.vue`.
   8. Optional creator metadata (name, contact/email), embedded favicon (`faviconIconLight.ts`), and an optional integrated **Info & Feedback** form enabling readers to report corrections/additions (person data, spouse, child, general note) via `mailto:` or clipboard copy.
-  9. **Central Branches in HTML Export:** When central branches are defined for the exported root ancestor, the chronicle shows an interactive **🌿 Branches** menu (jump to branch anchor, isolated branch focus with *Show all branches* reset), color accents/badges on SVG nodes (validated hex colors), and branch assignment in the details drawer.
+  9. **Central Branches in HTML Export:** When central branches are defined for the exported root ancestor, the chronicle shows an interactive **🌿 Branches** menu (jump to branch anchor, isolated branch focus with *Show all branches* reset), color-coded lineage links, node rings, anchor pill-badges, and a tinted branch badge in the details drawer for branches with a validated hex color (falling back to the default neutral styling when no branch color is defined).
 - **Technical Specification:** See [SPEC-EXP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003)
 
 #### REQ-EXP-004: High-Resolution Image & Vector Tree Export

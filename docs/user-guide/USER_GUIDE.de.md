@@ -115,7 +115,7 @@ Sie können beliebig viele voneinander unabhängige Stammbäume (z. B. für vers
    * Der neue, leere Stammbaum wird angelegt und sofort als aktives Projekt ausgewählt.
 
 ### Was ist das Ergebnis?
-Das Hauptfenster aktualisiert sich sofort. Alle Tabellen, Diagramme und Detailansichten zeigen ausschließlich die Personen des neu ausgewählten Stammbaums.
+Das Hauptfenster aktualisiert sich sofort. Alle Tabellen, Diagramme und Detailansichten zeigen ausschließlich die Personen des neu ausgewählten Stammbaums. Die Auswahl wird zudem automatisch gespeichert, sodass beim nächsten Programmstart direkt derselbe Stammbaum wieder geöffnet wird.
 
 ---
 
@@ -714,7 +714,7 @@ Erzeugt eine vollständig autarke, [interaktive HTML-Chronik](#glossar-html-chro
 #### Was ist das Ergebnis?
 Eine einzige, 100 % in sich geschlossene `.html`-Datei ohne externe Server- oder CDN-Abhängigkeiten. Sie enthält:
 * Einen interaktiven Vektor-Stammbaum mit D3-Zoom, Touch-Gesten und optimierten Touch-Zielen (mindestens 44x44 Pixel).
-* Bei definierten zentralen Stämmen ein interaktives **„🌿 Stämme“**-Menü in der Werkzeugleiste zum direkten Anspringen oder isolierten Fokussieren einzelner Familienzweige (*„Alle Stämme anzeigen“* hebt den Fokus wieder auf) sowie passende Farbakzente an den Personen-Karten und im Detail-Drawer.
+* Bei definierten zentralen Stämmen ein interaktives **„🌿 Stämme“**-Menü in der Werkzeugleiste zum direkten Anspringen oder isolierten Fokussieren einzelner Familienzweige (*„Alle Stämme anzeigen“* hebt den Fokus wieder auf) sowie eine durchgängige Farbcodierung über Abstammungslinien, Knotenringe, Stamm-Anker-Badges und die Stamm-Badge im Detail-Drawer (sofern für den Stamm eine Farbe gewählt wurde).
 * Blitzschnelle clientseitige Volltextsuche nach Namen, Geburtsorten und Henry-Codes (auf Smartphones dauerhaft vollflächig sichtbar mit frei schwebender Vorschlagsliste).
 * Ein kompaktes mobiles Kontextmenü (`[☰ Menü]`), das alle Navigationsaktionen (Zentrieren, Äste isolieren, Einklappen, Generationen ausklappen, Ehepartner ein/aus) übersichtlich und ohne horizontales Leistenscrollen bereitstellt.
 * Einen aufklappbaren Detail-Drawer mit biografischen Daten, Ehen, Implex-Sprüngen und anklickbaren Kinder-Listen.

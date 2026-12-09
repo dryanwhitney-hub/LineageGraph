@@ -115,7 +115,7 @@ You can manage as many independent family trees as you like (for example, for di
    * The new empty tree is created and immediately opened as the active project.
 
 ### What is the result?
-The main window updates immediately. All tables, diagrams, and detail views display only the individuals belonging to the newly selected family tree.
+The main window updates immediately. All tables, diagrams, and detail views display only the individuals belonging to the newly selected family tree. Your selection is also saved automatically so that the same family tree reopens when you restart the application.
 
 ---
 
@@ -697,7 +697,7 @@ Generates a completely self-contained, [interactive HTML chronicle](#glossar-htm
 #### What is the result?
 A single, 100% self-contained `.html` file with zero external CDN requests. It includes:
 * An interactive D3 vector tree with touch zoom/pan and at least 44×44 px touch targets.
-* When central branches are defined, an interactive **🌿 Branches** menu in the toolbar to jump to or isolate individual family branches (*Show all branches* restores the full view), along with matching color accents on cards and in the details drawer.
+* When central branches are defined, an interactive **🌿 Branches** menu in the toolbar to jump to or isolate individual family branches (*Show all branches* restores the full view), along with consistent color coding across lineage lines, node rings, anchor pill-badges, and the branch badge in the details drawer (whenever a color is assigned to the branch).
 * Instant client-side full-text search by name, birthplace, and Henry code.
 * A compact mobile context menu (`[☰ Menu]`) grouping navigation actions cleanly on small screens.
 * A collapsible details drawer with vital dates, marriages, implex jumps, and clickable child lists.

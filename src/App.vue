@@ -1166,7 +1166,7 @@ onUnmounted(() => {
           if (typeof cfg.minimizeBridges === 'boolean') designConfig.minimizeBridges = cfg.minimizeBridges;
         }"
         @jump-to="jumpToTreePerson"
-        @tree-imported="() => { initTrees(); }"
+        @tree-imported="treeName => { if (treeName) activeTree = treeName; initTrees(); }"
       />
 
       <!-- 4. Export-Hub -->

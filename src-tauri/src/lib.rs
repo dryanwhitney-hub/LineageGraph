@@ -353,6 +353,8 @@ fn current_epoch_ms() -> u64 {
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct StorageConfigFile {
     pub custom_data_dir: Option<String>,
+    #[serde(default)]
+    pub last_active_tree: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -399,6 +401,30 @@ fn save_storage_config(default_app_dir: &Path, cfg: &StorageConfigFile) -> Resul
     fs::write(&cfg_path, json)
         .map_err(|e| format!("Speicherkonfiguration konnte nicht geschrieben werden: {}", e))?;
     Ok(())
+}
+
+fn persist_last_active_tree(default_app_dir: &Path, tree_name: Option<&str>) {
+    let mut cfg = load_storage_config(default_app_dir);
+    let next = tree_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if cfg.last_active_tree != next {
+        cfg.last_active_tree = next;
+        let _ = save_storage_config(default_app_dir, &cfg);
+    }
+}
+
+fn resolve_initial_tree_name(
+    existing_trees: &[String],
+    last_active_tree: Option<&str>,
+) -> Option<String> {
+    if let Some(last) = last_active_tree.map(str::trim).filter(|s| !s.is_empty()) {
+        if existing_trees.iter().any(|t| t == last) {
+            return Some(last.to_string());
+        }
+    }
+    existing_trees.first().cloned()
 }
 
 fn normalize_path_for_compare(p: &Path) -> String {
@@ -574,6 +600,12 @@ fn get_trees(state: State<AppState>) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+fn get_active_tree(state: State<AppState>) -> Result<String, String> {
+    let active = state.active_tree.lock().map_err(|e| e.to_string())?.clone();
+    Ok(active)
+}
+
+#[tauri::command]
 fn switch_tree(state: State<AppState>, tree_name: String) -> Result<(), String> {
     let valid_name = validate_tree_name(&tree_name)?;
     let app_dir = state.app_dir.lock().map_err(|e| e.to_string())?.clone();
@@ -583,6 +615,7 @@ fn switch_tree(state: State<AppState>, tree_name: String) -> Result<(), String> 
     *conn = new_conn;
     let mut active = state.active_tree.lock().map_err(|e| e.to_string())?;
     *active = valid_name.to_string();
+    persist_last_active_tree(&state.default_app_dir, Some(valid_name));
     Ok(())
 }
 
@@ -675,7 +708,12 @@ fn delete_tree(state: State<AppState>, tree_name: String) -> Result<Vec<String>,
     }
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     let mut active = state.active_tree.lock().map_err(|e| e.to_string())?;
-    delete_tree_internal(&app_dir, &mut conn, &mut active, &valid_name)
+    let remaining = delete_tree_internal(&app_dir, &mut conn, &mut active, &valid_name)?;
+    persist_last_active_tree(
+        &state.default_app_dir,
+        (!active.is_empty()).then_some(active.as_str()),
+    );
+    Ok(remaining)
 }
 
 fn build_storage_info_dto(
@@ -855,13 +893,6 @@ pub fn change_storage_directory_internal(
         }
     }
 
-    let custom_data_dir = if paths_are_equal(&target_dir, default_app_dir) {
-        None
-    } else {
-        Some(target_dir.to_string_lossy().to_string())
-    };
-    save_storage_config(default_app_dir, &StorageConfigFile { custom_data_dir })?;
-
     *app_dir = target_dir.clone();
     *storage_warning = None;
 
@@ -878,6 +909,20 @@ pub fn change_storage_directory_internal(
         *conn = db::init_in_memory_database().map_err(|e| e.to_string())?;
         active_tree.clear();
     }
+
+    let custom_data_dir = if paths_are_equal(&target_dir, default_app_dir) {
+        None
+    } else {
+        Some(target_dir.to_string_lossy().to_string())
+    };
+    let last_active_tree = (!active_tree.is_empty()).then(|| active_tree.clone());
+    save_storage_config(
+        default_app_dir,
+        &StorageConfigFile {
+            custom_data_dir,
+            last_active_tree,
+        },
+    )?;
 
     Ok(build_storage_info_dto(
         default_app_dir,
@@ -4280,7 +4325,8 @@ fn import_gedcom_file(state: State<AppState>, file_path: String) -> Result<usize
             .to_string();
         let db_path = app_dir.join(format!("{}.db", tree_name));
         *conn = db::init_database(&db_path).map_err(|e| e.to_string())?;
-        *active = tree_name;
+        *active = tree_name.clone();
+        persist_last_active_tree(&state.default_app_dir, Some(&tree_name));
     }
 
     let count = parser::import_gedcom(&mut conn, path)?;
@@ -4608,6 +4654,7 @@ fn import_encrypted_project(
     *conn = new_conn;
     let mut active = state.active_tree.lock().map_err(|e| e.to_string())?;
     *active = valid_name.clone();
+    persist_last_active_tree(&state.default_app_dir, Some(&valid_name));
 
     Ok(valid_name)
 }
@@ -5321,6 +5368,7 @@ fn create_tree_and_import(
     *conn = new_conn;
     let mut active = state.active_tree.lock().map_err(|e| e.to_string())?;
     *active = valid_name.to_string();
+    persist_last_active_tree(&state.default_app_dir, Some(valid_name));
 
     let count = parser::import_gedcom(&mut conn, path)?;
     calculate_henry_codes_internal(&mut conn)?;
@@ -5607,11 +5655,16 @@ pub fn run() {
             };
 
             let existing_trees = list_tree_names(&active_app_dir, None);
+            let preferred_tree = resolve_initial_tree_name(
+                &existing_trees,
+                storage_cfg.last_active_tree.as_deref(),
+            );
 
-            let (conn, initial_tree) = if let Some(first) = existing_trees.first() {
-                let c = crate::db::init_database(&active_app_dir.join(format!("{}.db", first)))
-                    .map_err(|e| format!("DB Init Fehler: {}", e))?;
-                (c, first.clone())
+            let (conn, initial_tree) = if let Some(selected_tree) = preferred_tree {
+                let c =
+                    crate::db::init_database(&active_app_dir.join(format!("{}.db", selected_tree)))
+                        .map_err(|e| format!("DB Init Fehler: {}", e))?;
+                (c, selected_tree)
             } else {
                 let c = crate::db::init_in_memory_database()
                     .map_err(|e| format!("In-Memory DB Init Fehler: {}", e))?;
@@ -5646,6 +5699,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_trees,
+            get_active_tree,
             switch_tree,
             delete_tree,
             list_tree_backups,
@@ -7082,6 +7136,7 @@ mod tests {
             cfg1.custom_data_dir.as_deref(),
             Some(custom_dir_1.to_string_lossy().as_ref())
         );
+        assert_eq!(cfg1.last_active_tree.as_deref(), Some("baum_test"));
 
         {
             let conn_guard = conn_mutex.lock().unwrap();
@@ -8098,5 +8153,69 @@ mod tests {
         let _ = fs::remove_file(&tmp_db);
         let _ = fs::remove_file(format!("{}-wal", tmp_db.to_string_lossy()));
         let _ = fs::remove_file(format!("{}-shm", tmp_db.to_string_lossy()));
+    }
+
+    #[test]
+    fn test_resolve_and_persist_last_active_tree() {
+        let base_temp = std::env::temp_dir().join(format!(
+            "lg_last_tree_test_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&base_temp).unwrap();
+
+        // Legacy storage_config.json without last_active_tree deserializes cleanly
+        fs::write(
+            storage_config_path(&base_temp),
+            r#"{"custom_data_dir":"D:\\Genealogy"}"#,
+        )
+        .unwrap();
+        let legacy = load_storage_config(&base_temp);
+        assert_eq!(legacy.custom_data_dir.as_deref(), Some("D:\\Genealogy"));
+        assert_eq!(legacy.last_active_tree, None);
+
+        // Persisting last_active_tree preserves custom_data_dir
+        persist_last_active_tree(&base_temp, Some("froning"));
+        let updated = load_storage_config(&base_temp);
+        assert_eq!(updated.custom_data_dir.as_deref(), Some("D:\\Genealogy"));
+        assert_eq!(updated.last_active_tree.as_deref(), Some("froning"));
+
+        // Startup resolution prefers last_active_tree when present
+        let trees = vec![
+            "alpha".to_string(),
+            "froning".to_string(),
+            "zeta".to_string(),
+        ];
+        assert_eq!(
+            resolve_initial_tree_name(&trees, updated.last_active_tree.as_deref()),
+            Some("froning".to_string())
+        );
+
+        // Falls back to lexicographically first tree if last_active_tree was removed or blank
+        assert_eq!(
+            resolve_initial_tree_name(&trees, Some("deleted_tree")),
+            Some("alpha".to_string())
+        );
+        assert_eq!(
+            resolve_initial_tree_name(&trees, Some("  ")),
+            Some("alpha".to_string())
+        );
+        assert_eq!(
+            resolve_initial_tree_name(&trees, None),
+            Some("alpha".to_string())
+        );
+
+        // Empty tree list yields None
+        assert_eq!(
+            resolve_initial_tree_name(&[], Some("froning")),
+            None
+        );
+
+        // Clearing last_active_tree stores None while preserving custom_data_dir
+        persist_last_active_tree(&base_temp, None);
+        let cleared = load_storage_config(&base_temp);
+        assert_eq!(cleared.custom_data_dir.as_deref(), Some("D:\\Genealogy"));
+        assert_eq!(cleared.last_active_tree, None);
+
+        let _ = fs::remove_dir_all(&base_temp);
     }
 }
