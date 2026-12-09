@@ -71,6 +71,8 @@ interface LatexDirectoryInspectionDto {
   dir_exists: boolean;
   is_writable: boolean;
   main_tex_exists: boolean;
+  master_tex_name?: string | null;
+  detected_master_files?: string[];
   files: LatexBookFileStatusDto[];
   obsolete_files: string[];
   existing_intro_files: string[];
@@ -208,6 +210,24 @@ const activeLatexTemplate = ref<LatexTemplateConfig>(
 const showLatexConfigModal = ref(false);
 const showStarterModal = ref(false);
 const isInitializingStarter = ref(false);
+
+const detectedMasterFiles = computed<string[]>(() => {
+  const insp = directoryInspection.value;
+  if (!insp) return [];
+  if (insp.detected_master_files && insp.detected_master_files.length > 0) {
+    return insp.detected_master_files;
+  }
+  if (insp.master_tex_name) return [insp.master_tex_name];
+  return insp.main_tex_exists ? ['main.tex'] : [];
+});
+
+const primaryMasterTexName = computed<string | null>(
+  () => directoryInspection.value?.master_tex_name || detectedMasterFiles.value[0] || null
+);
+
+const additionalMasterFiles = computed<string[]>(() =>
+  detectedMasterFiles.value.slice(1)
+);
 
 // Vorschau-Zustand
 const activeLatexFileIndex = ref(0);
@@ -896,12 +916,13 @@ async function syncExportDirectory() {
   }
 }
 
-// 2. Sekundär: Einmal-Aktion Starter-Projekt (main.tex) initialisieren
+// 2. Sekundär: Einmal-Aktion Starter-Projekt (Master .tex) initialisieren
 async function handleInitializeStarterProject(
   mainTexContent: string,
   overwriteMain: boolean,
   title: string,
-  subtitle: string
+  subtitle: string,
+  masterFileName: string
 ) {
   if (!bookTargetDir.value.trim()) {
     const picked = await pickBookTargetDirectory();
@@ -918,8 +939,9 @@ async function handleInitializeStarterProject(
       dirPath: bookTargetDir.value.trim(),
       mainTexContent,
       overwriteMain,
+      masterFileName,
     });
-    // Direkt export/ mit synchronisieren, damit main.tex sofort kompilierbar ist
+    // Direkt export/ mit synchronisieren, damit die Master-Datei sofort kompilierbar ist
     const res = latexExportResult.value;
     if (res && res.files.length > 0) {
       await invoke<LatexDirectorySyncResultDto>('sync_latex_export_directory', {
@@ -930,7 +952,7 @@ async function handleInitializeStarterProject(
     }
     showStarterModal.value = false;
     await inspectBookDirectory();
-    saveStatusMsg.value = t('export_latex_starter_init_success');
+    saveStatusMsg.value = t('export_latex_starter_init_success', { file: masterFileName });
   } catch (err) {
     saveErrorMsg.value = String(err);
   } finally {
@@ -1423,17 +1445,21 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Status-Zeile zu main.tex & export/ Sync-Plan -->
+          <!-- Status-Zeile zu Master-Datei (.tex) & export/ Sync-Plan -->
           <div v-if="directoryInspection" class="sync-status-box">
             <div
               class="main-tex-pill"
               :class="directoryInspection.main_tex_exists ? 'ok' : 'missing'"
             >
-              {{
-                directoryInspection.main_tex_exists
-                  ? '✓ ' + t('export_latex_main_tex_found')
-                  : '⚠️ ' + t('export_latex_main_tex_missing')
-              }}
+              <template v-if="directoryInspection.main_tex_exists && primaryMasterTexName">
+                <div>✓ {{ t('export_latex_main_tex_found', { file: primaryMasterTexName }) }}</div>
+                <div v-if="additionalMasterFiles.length > 0" class="main-tex-multi-sub">
+                  {{ t('export_latex_master_multi_hint', { files: additionalMasterFiles.join(', ') }) }}
+                </div>
+              </template>
+              <template v-else>
+                ⚠️ {{ t('export_latex_main_tex_missing') }}
+              </template>
             </div>
             <div class="sync-status-title">{{ t('export_latex_sync_plan_title') }} (<code>export/</code>):</div>
             <ul class="sync-file-list">
@@ -1581,11 +1607,13 @@ onUnmounted(() => {
       @delete-template="handleDeleteLatexTemplate"
     />
 
-    <!-- Einmal-Dialog: Starter-Projekt (main.tex) initialisieren -->
+    <!-- Einmal-Dialog: Starter-Projekt (Master .tex) initialisieren -->
     <LatexStarterProjectModal
       :show="showStarterModal"
       :book-target-dir="bookTargetDir"
       :main-tex-exists="Boolean(directoryInspection?.main_tex_exists)"
+      :master-tex-name="primaryMasterTexName"
+      :detected-master-files="detectedMasterFiles"
       :default-title="defaultStarterTitle"
       :default-subtitle="defaultStarterSubtitle"
       :locale="effectiveExportLocale"
@@ -1936,6 +1964,13 @@ onUnmounted(() => {
   background: #fffbeb;
   color: #92400e;
   border: 1px solid #fde68a;
+}
+
+.main-tex-multi-sub {
+  margin-top: 2px;
+  font-size: 0.67rem;
+  font-weight: 500;
+  color: #065f46;
 }
 
 .sync-status-title {

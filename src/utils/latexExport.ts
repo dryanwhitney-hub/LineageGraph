@@ -128,6 +128,7 @@ export interface LatexStarterProjectOptions {
   subtitle: string;
   locale: SupportedLocale;
   enableIndexGeneration: boolean;
+  masterFileName?: string;
 }
 
 export interface DetectedBranchInfo {
@@ -2059,8 +2060,16 @@ function generateFormatFile(options: LatexExportOptions): GeneratedLatexFile {
   };
 }
 
+export function sanitizeStarterMasterFileName(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return 'main.tex';
+  const baseOnly = trimmed.replace(/[\\/]+/g, '_');
+  if (!baseOnly || baseOnly === '.' || baseOnly === '..') return 'main.tex';
+  return /\.tex$/i.test(baseOnly) ? baseOnly : `${baseOnly}.tex`;
+}
+
 /**
- * Erzeugt die einmalige Starter-Datei main.tex für den Starter-Dialog und den Einmal-Export.
+ * Erzeugt die einmalige Starter-Datei (Standard: main.tex) für den Starter-Dialog und den Einmal-Export.
  */
 export function generateStarterMainTex(options: LatexStarterProjectOptions): string {
   const locDef = getLocaleDefinition(options.locale);
@@ -2068,13 +2077,15 @@ export function generateStarterMainTex(options: LatexStarterProjectOptions): str
   const isKoma = options.documentClass === 'scrbook' || options.documentClass === 'scrartcl';
   const title = options.title.trim() || 'Familienchronik';
   const subtitle = options.subtitle.trim() || 'Genealogisches Familienbuch';
+  const masterName = sanitizeStarterMasterFileName(options.masterFileName);
   const docOpts = isBook
     ? `${options.fontSize},${options.paperSize},twoside=true,open=right`
     : `${options.fontSize},${options.paperSize}`;
 
   const lines: string[] = [
+    `% lg-master`,
     `% ============================================================================`,
-    `% Familienbuch Master-Dokument (main.tex — Ihr Eigentum, nie durch Sync überschrieben)`,
+    `% Familienbuch Master-Dokument (${masterName} — Ihr Eigentum, nie durch Sync überschrieben)`,
     `% Kompiliert mit: ${options.engine === 'lualatex' ? 'LuaLaTeX' : 'pdfLaTeX'} (2–3 Läufe für Verweise & Register)`,
     `% ============================================================================`,
     `\\documentclass[${docOpts}]{${options.documentClass}}`,

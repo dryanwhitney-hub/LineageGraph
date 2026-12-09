@@ -237,6 +237,8 @@ pub struct LatexDirectoryInspectionDto {
     pub dir_exists: bool,
     pub is_writable: bool,
     pub main_tex_exists: bool,
+    pub master_tex_name: Option<String>,
+    pub detected_master_files: Vec<String>,
     pub files: Vec<LatexBookFileStatusDto>,
     pub obsolete_files: Vec<String>,
     pub existing_intro_files: Vec<String>,
@@ -4954,12 +4956,167 @@ fn extract_latex_intro_anchor(path: &Path) -> Option<String> {
     None
 }
 
+fn validate_latex_master_filename(file_name: Option<&str>) -> Result<String, String> {
+    let trimmed = file_name.map(str::trim).unwrap_or("");
+    if trimmed.is_empty() {
+        return Ok("main.tex".to_string());
+    }
+    if trimmed.contains('\0')
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.contains("..")
+        || trimmed.starts_with('.')
+    {
+        return Err(format!(
+            "Ungültiger Master-Dateiname '{}': Nur ein einfacher Dateiname ohne Unterordner ist erlaubt.",
+            trimmed
+        ));
+    }
+
+    let p = Path::new(trimmed);
+    let ext_ok = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("tex"))
+        .unwrap_or(false);
+    let stem_ok = p
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    if !ext_ok || !stem_ok {
+        return Err(format!(
+            "Nur .tex-Dateien mit gültigem Namen sind erlaubt ('{}').",
+            trimmed
+        ));
+    }
+
+    Ok(trimmed.to_string())
+}
+
+fn strip_latex_line_comment(line: &str) -> &str {
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if ch == '%' {
+            return &line[..idx];
+        }
+    }
+    line
+}
+
+fn is_latex_master_file_candidate(path: &Path) -> bool {
+    let file = match fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    let reader = std::io::BufReader::new(file);
+    let mut in_header = true;
+    let mut header_comment_lines = 0usize;
+
+    for (idx, line) in std::io::BufRead::lines(reader).take(2000).flatten().enumerate() {
+        let line_clean = if idx == 0 {
+            line.trim_start_matches('\u{FEFF}')
+        } else {
+            line.as_str()
+        };
+        let trimmed = line_clean.trim();
+
+        if in_header {
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix('%') {
+                header_comment_lines += 1;
+                let after_pct = rest.trim_start();
+                if after_pct == "lg-master"
+                    || after_pct.starts_with("lg-master ")
+                    || after_pct.starts_with("lg-master:")
+                    || after_pct.starts_with("lg-master\t")
+                {
+                    return true;
+                }
+                if header_comment_lines >= 20 {
+                    in_header = false;
+                }
+                continue;
+            }
+            in_header = false;
+        }
+
+        let active = strip_latex_line_comment(line_clean);
+        if active.contains("\\input{export/stammfolge}")
+            || active.contains("\\input{export/stammfolge.tex}")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn detect_latex_master_files(dir: &Path) -> Vec<String> {
+    if !dir.exists() || !dir.is_dir() {
+        return Vec::new();
+    }
+
+    let mut has_exact_main = false;
+    let mut secondary_matches = Vec::new();
+
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let ext_ok = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("tex"))
+                .unwrap_or(false);
+            if !ext_ok {
+                continue;
+            }
+
+            if name == "main.tex" {
+                has_exact_main = true;
+            } else if is_latex_master_file_candidate(&path) {
+                secondary_matches.push(name);
+            }
+        }
+    }
+
+    secondary_matches.sort();
+    let mut detected = Vec::new();
+    if has_exact_main {
+        detected.push("main.tex".to_string());
+    }
+    detected.extend(secondary_matches);
+    detected
+}
+
 fn inspect_latex_book_directory_impl(
     dir: &Path,
     expected_files: Vec<LatexBookFileCheckRequest>,
 ) -> Result<LatexDirectoryInspectionDto, String> {
     let dir_exists = dir.exists() && dir.is_dir();
-    let main_tex_exists = dir_exists && dir.join("main.tex").exists();
+    let detected_master_files = if dir_exists {
+        detect_latex_master_files(dir)
+    } else {
+        Vec::new()
+    };
+    let master_tex_name = detected_master_files.first().cloned();
+    let main_tex_exists = !detected_master_files.is_empty();
     let (is_writable, error) = match probe_writable_without_creating(dir) {
         Ok(()) => (true, None),
         Err(err) => (false, Some(err)),
@@ -5047,6 +5204,8 @@ fn inspect_latex_book_directory_impl(
         dir_exists,
         is_writable,
         main_tex_exists,
+        master_tex_name,
+        detected_master_files,
         files,
         obsolete_files,
         existing_intro_files,
@@ -5129,12 +5288,17 @@ fn init_latex_starter_project_impl(
     dir: &Path,
     main_tex_content: &str,
     overwrite_main: bool,
+    master_file_name: Option<&str>,
 ) -> Result<LatexStarterProjectResultDto, String> {
     verify_directory_writable(dir)?;
+    let target_name = validate_latex_master_filename(master_file_name)?;
 
-    let main_path = dir.join("main.tex");
+    let main_path = dir.join(&target_name);
     if main_path.exists() && !overwrite_main {
-        return Err("main.tex existiert bereits im Zielordner. Aktiviere die Überschreib-Option, um sie neu anzulegen.".into());
+        return Err(format!(
+            "'{}' existiert bereits im Zielordner. Aktiviere die Überschreib-Option, um sie neu anzulegen.",
+            target_name
+        ));
     }
 
     let mut created_dirs = Vec::new();
@@ -5149,7 +5313,7 @@ fn init_latex_starter_project_impl(
     }
 
     fs::write(&main_path, main_tex_content).map_err(|e| {
-        format!("Konnte main.tex nicht schreiben: {}", e)
+        format!("Konnte '{}' nicht schreiben: {}", target_name, e)
     })?;
 
     Ok(LatexStarterProjectResultDto {
@@ -5211,10 +5375,11 @@ fn export_latex_one_shot_bundle_impl(
         format!("Konnte Ordner '{}' nicht anlegen: {}", intros_dir.display(), e)
     })?;
 
-    let main_path = dir.join("main.tex");
-    if main_path.exists() {
-        sync_res.skipped_protected_files.push("main.tex".to_string());
+    let existing_masters = detect_latex_master_files(dir);
+    if !existing_masters.is_empty() {
+        sync_res.skipped_protected_files.extend(existing_masters);
     } else {
+        let main_path = dir.join("main.tex");
         fs::write(&main_path, main_tex_content)
             .map_err(|e| format!("Konnte main.tex nicht schreiben: {}", e))?;
         sync_res
@@ -5269,6 +5434,7 @@ async fn init_latex_starter_project(
     dir_path: String,
     main_tex_content: String,
     overwrite_main: Option<bool>,
+    master_file_name: Option<String>,
 ) -> Result<LatexStarterProjectResultDto, String> {
     let trimmed_dir = dir_path.trim().to_string();
     if trimmed_dir.is_empty() || trimmed_dir.contains('\0') {
@@ -5277,7 +5443,12 @@ async fn init_latex_starter_project(
     let overwrite = overwrite_main.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
         let dir = PathBuf::from(&trimmed_dir);
-        init_latex_starter_project_impl(&dir, &main_tex_content, overwrite)
+        init_latex_starter_project_impl(
+            &dir,
+            &main_tex_content,
+            overwrite,
+            master_file_name.as_deref(),
+        )
     })
     .await
     .map_err(|e| format!("Hintergrund-Task fehlgeschlagen: {}", e))?
@@ -7636,10 +7807,10 @@ mod tests {
         fs::create_dir_all(&base_temp).unwrap();
 
         // 1. Starter project creates main.tex & protects on second call
-        let starter1 = init_latex_starter_project_impl(&base_temp, "% main v1\n", false).unwrap();
+        let starter1 = init_latex_starter_project_impl(&base_temp, "% main v1\n", false, None).unwrap();
         assert!(starter1.created_main);
         assert!(base_temp.join("main.tex").exists());
-        assert!(init_latex_starter_project_impl(&base_temp, "% main v2\n", false).is_err());
+        assert!(init_latex_starter_project_impl(&base_temp, "% main v2\n", false, None).is_err());
         assert_eq!(fs::read_to_string(base_temp.join("main.tex")).unwrap(), "% main v1\n");
 
         // 2. Intro file created once with lg-anchor header and never overwritten
@@ -7756,6 +7927,117 @@ mod tests {
             fs::read_to_string(&intro1.file_path).unwrap(),
             "% lg-anchor: I12\nMein eigener Text.\n"
         );
+
+        let _ = fs::remove_dir_all(&base_temp);
+    }
+
+    #[test]
+    fn test_latex_master_detection_and_custom_starter_filename() {
+        let base_temp = std::env::temp_dir().join(format!(
+            "lineagegraph_latex_master_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(base_temp.join("texte/intros")).unwrap();
+
+        // 1. Hilfs-tex-Dateien im Stammordner mit auskommentiertem \input sind KEINE Master-Dateien
+        fs::write(
+            base_temp.join("notizen.tex"),
+            "% Kommentarzeile\n% \\input{export/stammfolge}\n% \\input{export/stammfolge.tex}\nNur Notizen.\n",
+        )
+        .unwrap();
+        // Unterordner-tex darf nicht als Top-Level-Master gewertet werden
+        fs::write(
+            base_temp.join("texte/intros/intro_test.tex"),
+            "% lg-master\n\\input{export/stammfolge}\n",
+        )
+        .unwrap();
+
+        let insp_none = inspect_latex_book_directory_impl(&base_temp, vec![]).unwrap();
+        assert!(!insp_none.main_tex_exists);
+        assert_eq!(insp_none.master_tex_name, None);
+        assert!(insp_none.detected_master_files.is_empty());
+
+        // 2. Umbenannte Master-Datei via aktivem \input{export/stammfolge}
+        fs::write(
+            base_temp.join("familienbuch_froning.tex"),
+            "\\documentclass{scrbook}\n\\begin{document}\n  \\input{export/stammfolge} % Auto-Sync\n\\end{document}\n",
+        )
+        .unwrap();
+        let insp_input = inspect_latex_book_directory_impl(&base_temp, vec![]).unwrap();
+        assert!(insp_input.main_tex_exists);
+        assert_eq!(insp_input.master_tex_name.as_deref(), Some("familienbuch_froning.tex"));
+        assert_eq!(insp_input.detected_master_files, vec!["familienbuch_froning.tex"]);
+
+        // 3. Umbenannte Master-Datei via % lg-master Header-Marker (ohne \input)
+        fs::remove_file(base_temp.join("familienbuch_froning.tex")).unwrap();
+        fs::write(
+            base_temp.join("chronik_marker.tex"),
+            "% lg-master\n\\documentclass{scrbook}\n\\begin{document}\nEntwurf\n\\end{document}\n",
+        )
+        .unwrap();
+        let insp_marker = inspect_latex_book_directory_impl(&base_temp, vec![]).unwrap();
+        assert!(insp_marker.main_tex_exists);
+        assert_eq!(insp_marker.master_tex_name.as_deref(), Some("chronik_marker.tex"));
+        assert_eq!(insp_marker.detected_master_files, vec!["chronik_marker.tex"]);
+
+        // 4. Einmal-Export respektiert erkannte umbenannte Master-Datei und legt kein zweites main.tex an
+        let oneshot = export_latex_one_shot_bundle_impl(
+            &base_temp,
+            vec![LatexExportFilePayload {
+                file_name: "export/stammfolge.tex".into(),
+                content: "% seq\n".into(),
+            }],
+            "% starter main\n",
+        )
+        .unwrap();
+        assert!(!base_temp.join("main.tex").exists());
+        assert_eq!(oneshot.skipped_protected_files, vec!["chronik_marker.tex"]);
+
+        // 5. Mehrere Master-Dateien + Priorität main.tex
+        fs::write(
+            base_temp.join("familienbuch_zwei.tex"),
+            "\\documentclass{scrbook}\n\\input{export/stammfolge.tex}\n",
+        )
+        .unwrap();
+        let insp_multi_no_main = inspect_latex_book_directory_impl(&base_temp, vec![]).unwrap();
+        assert_eq!(
+            insp_multi_no_main.detected_master_files,
+            vec!["chronik_marker.tex", "familienbuch_zwei.tex"]
+        );
+        assert_eq!(insp_multi_no_main.master_tex_name.as_deref(), Some("chronik_marker.tex"));
+
+        // main.tex hat stets Priorität 1
+        fs::write(base_temp.join("main.tex"), "\\documentclass{scrbook}\n").unwrap();
+        let insp_with_main = inspect_latex_book_directory_impl(&base_temp, vec![]).unwrap();
+        assert_eq!(insp_with_main.master_tex_name.as_deref(), Some("main.tex"));
+        assert_eq!(
+            insp_with_main.detected_master_files,
+            vec!["main.tex", "chronik_marker.tex", "familienbuch_zwei.tex"]
+        );
+
+        // 6. Starter-Projekt mit eigenem Dateinamen + Pfadschutz
+        assert!(init_latex_starter_project_impl(&base_temp, "% x", false, Some("../evil.tex")).is_err());
+        assert!(init_latex_starter_project_impl(&base_temp, "% x", false, Some("sub/book.tex")).is_err());
+        assert!(init_latex_starter_project_impl(&base_temp, "% x", false, Some("book.txt")).is_err());
+        let custom_starter = init_latex_starter_project_impl(
+            &base_temp,
+            "% lg-master\n",
+            false,
+            Some("band_2_froning.tex"),
+        )
+        .unwrap();
+        assert!(custom_starter.created_main);
+        assert!(base_temp.join("band_2_froning.tex").exists());
+        assert!(init_latex_starter_project_impl(
+            &base_temp,
+            "% overwrite",
+            false,
+            Some("band_2_froning.tex"),
+        )
+        .is_err());
 
         let _ = fs::remove_dir_all(&base_temp);
     }

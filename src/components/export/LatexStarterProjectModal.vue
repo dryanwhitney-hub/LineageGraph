@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import type { SupportedLocale } from '../../locales/registry';
 import {
   generateStarterMainTex,
+  sanitizeStarterMasterFileName,
   type LatexStarterEngine,
 } from '../../utils/latexExport';
 
@@ -11,6 +12,8 @@ const props = defineProps<{
   show: boolean;
   bookTargetDir: string;
   mainTexExists: boolean;
+  masterTexName?: string | null;
+  detectedMasterFiles?: string[];
   defaultTitle: string;
   defaultSubtitle: string;
   locale: SupportedLocale;
@@ -21,7 +24,14 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'pick-dir'): void;
-  (e: 'initialize', mainTexContent: string, overwriteMain: boolean, title: string, subtitle: string): void;
+  (
+    e: 'initialize',
+    mainTexContent: string,
+    overwriteMain: boolean,
+    title: string,
+    subtitle: string,
+    masterFileName: string
+  ): void;
 }>();
 
 const { t } = useI18n();
@@ -31,6 +41,7 @@ const documentClass = ref<'scrbook' | 'scrartcl' | 'article'>('scrbook');
 const paperSize = ref<'a4paper' | 'a5paper' | 'letterpaper'>('a4paper');
 const fontSize = ref<'10pt' | '11pt' | '12pt'>('11pt');
 const marginMm = ref<number>(22);
+const masterFileName = ref<string>('main.tex');
 const title = ref<string>(props.defaultTitle);
 const subtitle = ref<string>(props.defaultSubtitle);
 const overwriteMain = ref<boolean>(false);
@@ -42,11 +53,41 @@ watch(
     if (shown) {
       title.value = props.defaultTitle;
       subtitle.value = props.defaultSubtitle;
+      masterFileName.value = 'main.tex';
       overwriteMain.value = false;
       copyOk.value = false;
     }
   }
 );
+
+const existingMasterFiles = computed<string[]>(() => {
+  if (props.detectedMasterFiles && props.detectedMasterFiles.length > 0) {
+    return props.detectedMasterFiles;
+  }
+  if (props.masterTexName) return [props.masterTexName];
+  return props.mainTexExists ? ['main.tex'] : [];
+});
+
+const hasAnyExistingMaster = computed(() => existingMasterFiles.value.length > 0);
+
+const isMasterFileNameValid = computed(() => {
+  const raw = masterFileName.value.trim();
+  if (!raw) return true; // leer fällt sauber auf main.tex zurück
+  if (raw.includes('/') || raw.includes('\\') || raw.includes(':') || raw.includes('..') || raw.startsWith('.')) {
+    return false;
+  }
+  const stem = raw.replace(/\.tex$/i, '').trim();
+  return stem.length > 0;
+});
+
+const effectiveMasterFileName = computed(() =>
+  isMasterFileNameValid.value ? sanitizeStarterMasterFileName(masterFileName.value) : 'main.tex'
+);
+
+const targetOverwritesDetectedMaster = computed(() => {
+  const targetLower = effectiveMasterFileName.value.toLowerCase();
+  return existingMasterFiles.value.some(f => f.toLowerCase() === targetLower);
+});
 
 const generatedMainTex = computed(() =>
   generateStarterMainTex({
@@ -59,12 +100,14 @@ const generatedMainTex = computed(() =>
     subtitle: subtitle.value,
     locale: props.locale,
     enableIndexGeneration: props.enableIndexGeneration,
+    masterFileName: effectiveMasterFileName.value,
   })
 );
 
 const canInitialize = computed(() => {
   if (props.isBusy) return false;
-  if (props.mainTexExists && !overwriteMain.value) return false;
+  if (!isMasterFileNameValid.value) return false;
+  if (hasAnyExistingMaster.value && !overwriteMain.value) return false;
   return true;
 });
 
@@ -79,12 +122,14 @@ async function copyStarterCode() {
 }
 
 function handleInitClick() {
+  if (!isMasterFileNameValid.value) return;
   emit(
     'initialize',
     generatedMainTex.value,
     overwriteMain.value,
     title.value,
-    subtitle.value
+    subtitle.value,
+    effectiveMasterFileName.value
   );
 }
 </script>
@@ -121,6 +166,19 @@ function handleInitClick() {
           </div>
 
           <div class="starter-section">
+            <div class="field-col">
+              <label class="mini-lbl">{{ t('export_latex_starter_filename_lbl') }}</label>
+              <input
+                type="text"
+                v-model="masterFileName"
+                class="starter-input"
+                :class="{ invalid: !isMasterFileNameValid }"
+                :placeholder="t('export_latex_starter_filename_ph')"
+              />
+              <span v-if="!isMasterFileNameValid" class="starter-field-err">
+                {{ t('export_latex_starter_filename_invalid') }}
+              </span>
+            </div>
             <div class="field-col">
               <label class="mini-lbl">{{ t('export_latex_starter_title_lbl') }}</label>
               <input type="text" v-model="title" class="starter-input" :placeholder="t('export_latex_doc_title_ph')" />
@@ -174,19 +232,30 @@ function handleInitClick() {
             </div>
           </div>
 
-          <div v-if="mainTexExists" class="starter-warn-box">
-            <p class="warn-txt">🛡️ {{ t('export_latex_starter_exists_warn') }}</p>
+          <div v-if="hasAnyExistingMaster" class="starter-warn-box">
+            <p class="warn-txt">
+              🛡️ {{ t('export_latex_starter_exists_warn', { files: existingMasterFiles.join(', ') }) }}
+            </p>
             <label class="warn-check-lbl">
               <input type="checkbox" v-model="overwriteMain" />
-              <span>{{ t('export_latex_starter_overwrite_chk') }}</span>
+              <span>
+                {{
+                  targetOverwritesDetectedMaster
+                    ? t('export_latex_starter_overwrite_chk', { file: effectiveMasterFileName })
+                    : t('export_latex_starter_create_extra_chk', {
+                        file: effectiveMasterFileName,
+                        existing: existingMasterFiles.join(', '),
+                      })
+                }}
+              </span>
             </label>
           </div>
         </div>
 
-        <!-- Rechte Spalte: Live-Vorschau main.tex -->
+        <!-- Rechte Spalte: Live-Vorschau Master-Datei -->
         <div class="starter-right">
           <div class="preview-bar">
-            <span class="preview-fname">📄 main.tex</span>
+            <span class="preview-fname">📄 {{ effectiveMasterFileName }}</span>
             <button type="button" class="btn-copy" @click="copyStarterCode">
               {{ copyOk ? '✓ ' + t('export_latex_copied') : '📋 ' + t('export_latex_copy_code') }}
             </button>
@@ -352,6 +421,16 @@ function handleInitClick() {
 .starter-input.readonly {
   background: #f1f5f9;
   color: #475569;
+}
+
+.starter-input.invalid {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.starter-field-err {
+  font-size: 0.7rem;
+  color: #b91c1c;
 }
 
 .btn-pick,
