@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n';
 import LanguageSelector from './components/common/LanguageSelector.vue';
 import { formatDisplayDate } from './composables/useDateFormat';
 import { invoke } from '@tauri-apps/api/core';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import DesignTree from './components/DesignTree.vue';
 import ExportView from './components/ExportView.vue';
 import PersonTableView from './components/table/PersonTableView.vue';
@@ -275,15 +274,13 @@ async function onQuickTreeSelectChange(val: string) {
   await handleTreeSwitch();
 }
 
-async function openUserGuide() {
+async function openUserGuide(anchor?: string | Event) {
+  const targetAnchor = typeof anchor === 'string' && anchor.trim() ? anchor.trim() : null;
   try {
-    await invoke('open_user_guide');
+    await invoke('open_user_guide', { anchor: targetAnchor });
   } catch {
-    try {
-      await openUrl('https://github.com/dryanwhitney-hub/LineageGraph/blob/main/USER_GUIDE.md');
-    } catch {
-      window.open('https://github.com/dryanwhitney-hub/LineageGraph/blob/main/USER_GUIDE.md', '_blank');
-    }
+    const hash = targetAnchor ? `#${encodeURIComponent(targetAnchor.replace(/^#/, ''))}` : '';
+    window.open(`/?view=user-guide${hash}`, '_blank', 'noopener');
   }
 }
 

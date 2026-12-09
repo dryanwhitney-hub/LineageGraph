@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "user-guide",
+  "description": "Minimal capability for the non-modal User Guide window",
+  "windows": [
+    "user-guide"
+  ],
+  "permissions": [
+    "core:default",
+    "opener:default"
+  ]
+}

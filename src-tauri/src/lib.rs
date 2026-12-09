@@ -47,9 +47,6 @@ pub fn current_gedcom_chan() -> serde_json::Value {
     })
 }
 
-#[cfg(target_os = "windows")]
-use std::os::windows::process::CommandExt;
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ProbandData {
     pub henry_code: String,
@@ -5481,62 +5478,53 @@ async fn check_internet_connection() -> bool {
         .unwrap_or(false)
 }
 
-pub fn resolve_user_guide_path() -> Option<PathBuf> {
-    let candidates = [
-        PathBuf::from("USER_GUIDE.md"),
-        PathBuf::from("../USER_GUIDE.md"),
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.join("USER_GUIDE.md")))
-            .unwrap_or_default(),
-    ];
-
-    for candidate in &candidates {
-        if candidate.exists() {
-            return Some(candidate.clone());
-        }
+pub fn build_user_guide_url(anchor: Option<&str>) -> String {
+    let sanitized = anchor
+        .map(|a| a.trim().trim_start_matches('#'))
+        .filter(|a| !a.is_empty() && a.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_'));
+    match sanitized {
+        Some(id) => format!("index.html?view=user-guide#{}", id),
+        None => "index.html?view=user-guide".to_string(),
     }
-    None
 }
 
 #[tauri::command]
-async fn open_user_guide() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        if let Some(candidate) = resolve_user_guide_path() {
-            #[cfg(target_os = "windows")]
+async fn open_user_guide(
+    app: tauri::AppHandle,
+    anchor: Option<String>,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("user-guide") {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        if let Some(ref target) = anchor {
+            let clean = target.trim().trim_start_matches('#');
+            if !clean.is_empty()
+                && clean
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
             {
-                let mut cmd = Command::new("cmd");
-                cmd.args(["/C", "start", "", candidate.to_str().unwrap_or("USER_GUIDE.md")]);
-                cmd.creation_flags(0x08000000);
-                if cmd.spawn().is_ok() {
-                    return Ok(());
-                }
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                if Command::new("xdg-open").arg(candidate).spawn().is_ok() {
-                    return Ok(());
-                }
+                let _ = app.emit_to("user-guide", "user-guide:navigate", clean.to_string());
             }
         }
+        return Ok(());
+    }
 
-        let url = "https://github.com/dryanwhitney-hub/LineageGraph/blob/main/USER_GUIDE.md";
-        #[cfg(target_os = "windows")]
-        {
-            let mut cmd = Command::new("cmd");
-            cmd.args(["/C", "start", "", url]);
-            cmd.creation_flags(0x08000000);
-            let _ = cmd.spawn();
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = Command::new("xdg-open").arg(url).spawn();
-        }
+    let url = build_user_guide_url(anchor.as_deref());
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "user-guide",
+        tauri::WebviewUrl::App(url.into()),
+    )
+    .title("LineageGraph – Anwenderhandbuch")
+    .inner_size(1060.0, 780.0)
+    .min_inner_size(640.0, 480.0)
+    .resizable(true)
+    .center()
+    .build()
+    .map_err(|e| format!("Failed to open user guide window: {e}"))?;
 
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    Ok(())
 }
 
 #[tauri::command]
@@ -5644,6 +5632,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+                )
+            {
+                if let Some(guide_win) = window.app_handle().get_webview_window("user-guide") {
+                    let _ = guide_win.close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_trees,
             switch_tree,
@@ -6688,10 +6688,29 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_user_guide_path() {
-        let path = resolve_user_guide_path();
-        // Im Arbeitsverzeichnis des Projekts existiert USER_GUIDE.md
-        assert!(path.is_some() || true);
+    fn test_build_user_guide_url() {
+        assert_eq!(build_user_guide_url(None), "index.html?view=user-guide");
+        assert_eq!(
+            build_user_guide_url(Some("kapitel-1-einstieg--workspace-verwaltung")),
+            "index.html?view=user-guide#kapitel-1-einstieg--workspace-verwaltung"
+        );
+        assert_eq!(
+            build_user_guide_url(Some("#11-die-programmoberfläche-im-überblick")),
+            "index.html?view=user-guide#11-die-programmoberfläche-im-überblick"
+        );
+        assert_eq!(
+            build_user_guide_url(Some("glossar-proband")),
+            "index.html?view=user-guide#glossar-proband"
+        );
+        // Unsichere / ungültige Zeichen werden verworfen
+        assert_eq!(
+            build_user_guide_url(Some("../evil?x=1")),
+            "index.html?view=user-guide"
+        );
+        assert_eq!(
+            build_user_guide_url(Some("   ")),
+            "index.html?view=user-guide"
+        );
     }
 
     #[test]

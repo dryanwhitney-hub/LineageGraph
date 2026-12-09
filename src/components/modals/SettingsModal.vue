@@ -1082,11 +1082,13 @@ async function openExternalUrl(url: string) {
   }
 }
 
-async function openUserGuide() {
+async function openUserGuide(anchor?: string | Event) {
+  const targetAnchor = typeof anchor === 'string' && anchor.trim() ? anchor.trim() : null;
   try {
-    await invoke('open_user_guide');
+    await invoke('open_user_guide', { anchor: targetAnchor });
   } catch {
-    await openExternalUrl('https://github.com/dryanwhitney-hub/LineageGraph/blob/main/USER_GUIDE.md');
+    const hash = targetAnchor ? `#${encodeURIComponent(targetAnchor.replace(/^#/, ''))}` : '';
+    window.open(`/?view=user-guide${hash}`, '_blank', 'noopener');
   }
 }
 
