@@ -14,9 +14,9 @@ import {
   type RootAncestorConfig,
 } from '../../composables/usePersons';
 import { useLineageBranches } from '../../composables/useLineageBranches';
+import BranchColorPicker from '../common/BranchColorPicker.vue';
 import {
   formatBranchRefLabel,
-  LINEAGE_BRANCH_COLOR_PALETTE,
   type LineageBranch,
 } from '../../domain/lineage/branchHierarchy';
 
@@ -726,17 +726,7 @@ function handleRemoveChild(childId: string) {
               </div>
               <div>
                 <label class="branch-form-label">{{ t('lineage_branch_color_label') }}</label>
-                <div class="branch-color-swatches">
-                  <button
-                    v-for="swatch in LINEAGE_BRANCH_COLOR_PALETTE"
-                    :key="swatch"
-                    type="button"
-                    class="branch-swatch-btn"
-                    :class="{ active: rootFormColor === swatch }"
-                    :style="{ backgroundColor: swatch }"
-                    @click="rootFormColor = rootFormColor === swatch ? '' : swatch"
-                  ></button>
-                </div>
+                <BranchColorPicker v-model="rootFormColor" size="md" />
               </div>
             </div>
             <label class="branch-form-label">{{ t('lineage_branch_notes_label') }}</label>
@@ -863,17 +853,7 @@ function handleRemoveChild(childId: string) {
               </div>
               <div>
                 <label class="branch-form-label">{{ t('lineage_branch_color_label') }}</label>
-                <div class="branch-color-swatches">
-                  <button
-                    v-for="swatch in LINEAGE_BRANCH_COLOR_PALETTE"
-                    :key="swatch"
-                    type="button"
-                    class="branch-swatch-btn"
-                    :class="{ active: branchFormColor === swatch }"
-                    :style="{ backgroundColor: swatch }"
-                    @click="branchFormColor = branchFormColor === swatch ? '' : swatch"
-                  ></button>
-                </div>
+                <BranchColorPicker v-model="branchFormColor" size="md" />
               </div>
             </div>
             <label class="branch-form-label">{{ t('lineage_branch_notes_label') }}</label>
@@ -2507,24 +2487,6 @@ function handleRemoveChild(childId: string) {
   grid-template-columns: 1fr 1.3fr;
   gap: 8px;
   align-items: start;
-}
-.branch-color-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-top: 2px;
-}
-.branch-swatch-btn {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  cursor: pointer;
-  padding: 0;
-}
-.branch-swatch-btn.active {
-  border-color: #0f172a;
-  transform: scale(1.12);
 }
 .branch-form-error {
   font-size: 0.74rem;

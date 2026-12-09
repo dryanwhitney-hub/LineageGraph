@@ -1033,6 +1033,7 @@ function insertTokenIntoSpouseMask(token: string) {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .config-sec-title {
@@ -1166,6 +1167,7 @@ function insertTokenIntoSpouseMask(token: string) {
   padding: 4px;
   border-radius: 8px;
   border: 1px solid #e2e8f0;
+  flex-shrink: 0;
 }
 
 .editor-mode-btn {

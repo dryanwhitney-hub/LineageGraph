@@ -64,15 +64,23 @@ export interface LineageBranchIndex {
   resolvedMeta: Map<string, ResolvedPersonMeta>;
 }
 
+/**
+ * 12 high-contrast, well-separated colors for branches on light card surfaces
+ * and dark badge pills (preserves core legacy hex codes for compatibility).
+ */
 export const LINEAGE_BRANCH_COLOR_PALETTE: readonly string[] = [
-  '#1d4ed8',
-  '#0f766e',
-  '#7c3aed',
-  '#b45309',
-  '#be123c',
-  '#334155',
-  '#047857',
-  '#0369a1',
+  '#1d4ed8', // Royal Blue
+  '#0f766e', // Deep Teal
+  '#7c3aed', // Violet
+  '#b45309', // Amber / Ochre
+  '#be123c', // Crimson
+  '#15803d', // Forest Green
+  '#d9480f', // Terracotta / Orange
+  '#3730a3', // Deep Indigo
+  '#a21caf', // Magenta / Plum
+  '#4d7c0f', // Olive Green
+  '#78350f', // Warm Brown
+  '#334155', // Slate Charcoal
 ];
 
 const BRANCH_TYPE_PREFIX_REGEX =

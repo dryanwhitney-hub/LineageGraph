@@ -24,9 +24,9 @@ import type {
   RootAncestorConfig,
 } from '../../composables/usePersons';
 import { useLineageBranches } from '../../composables/useLineageBranches';
+import BranchColorPicker from '../common/BranchColorPicker.vue';
 import {
   formatBranchRefLabel,
-  LINEAGE_BRANCH_COLOR_PALETTE,
   resolveLineageBranchIndex,
   type LineageBranch,
   type LineageBranchIndex,
@@ -1456,22 +1456,13 @@ onBeforeUnmount(() => {
                         :placeholder="t('lineage_branch_short_code_label')"
                       />
                     </div>
-                    <div class="d-flex align-items-center gap-2 mb-1">
-                      <div class="branch-swatches-inline">
-                        <button
-                          v-for="sw in LINEAGE_BRANCH_COLOR_PALETTE"
-                          :key="sw"
-                          type="button"
-                          class="swatch-circle"
-                          :class="{ active: editRootColor === sw }"
-                          :style="{ backgroundColor: sw }"
-                          @click="editRootColor = editRootColor === sw ? '' : sw"
-                        ></button>
-                      </div>
+                    <div class="d-flex align-items-center gap-2 mb-1" style="flex-wrap: wrap">
+                      <BranchColorPicker v-model="editRootColor" size="sm" />
                       <input
                         v-model="editRootNotes"
                         type="text"
                         class="flex-grow"
+                        style="min-width: 140px"
                         :placeholder="t('lineage_branch_notes_placeholder')"
                       />
                     </div>
@@ -1595,22 +1586,13 @@ onBeforeUnmount(() => {
                               :placeholder="t('lineage_branch_short_code_label')"
                             />
                           </div>
-                          <div class="d-flex align-items-center gap-2 mb-1">
-                            <div class="branch-swatches-inline">
-                              <button
-                                v-for="sw in LINEAGE_BRANCH_COLOR_PALETTE"
-                                :key="sw"
-                                type="button"
-                                class="swatch-circle"
-                                :class="{ active: editBranchColor === sw }"
-                                :style="{ backgroundColor: sw }"
-                                @click="editBranchColor = editBranchColor === sw ? '' : sw"
-                              ></button>
-                            </div>
+                          <div class="d-flex align-items-center gap-2 mb-1" style="flex-wrap: wrap">
+                            <BranchColorPicker v-model="editBranchColor" size="sm" />
                             <input
                               v-model="editBranchNotes"
                               type="text"
                               class="flex-grow"
+                              style="min-width: 140px"
                               :placeholder="t('lineage_branch_notes_placeholder')"
                             />
                           </div>
@@ -4313,22 +4295,6 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-.branch-swatches-inline {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-.swatch-circle {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  padding: 0;
-  cursor: pointer;
-}
-.swatch-circle.active {
-  border-color: #0f172a;
 }
 .branch-add-subpanel {
   border-top: 1px solid #e2e8f0;

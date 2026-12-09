@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { baseCompile } from '@intlify/message-compiler';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,12 +48,32 @@ function flattenMessages(obj, prefix = '', out = new Map()) {
 }
 
 /**
- * Extrahiert vue-i18n Platzhalter wie {name}, {count}.
+ * Extrahiert vue-i18n Platzhalter wie {name}, {count} und ignoriert
+ * Literal-Interpolationen wie {'{...}'} oder {'@'}.
  */
 function extractPlaceholders(text) {
   if (typeof text !== 'string') return [];
-  const matches = text.match(/\{([a-zA-Z0-9_]+)\}/g) || [];
+  const withoutLiterals = text.replace(/\{'[^']*'\}/g, '');
+  const matches = withoutLiterals.match(/\{([a-zA-Z0-9_]+)\}/g) || [];
   return [...new Set(matches)].sort();
+}
+
+/**
+ * Prüft einen Übersetzungsstring gegen den vue-i18n v11 Message-Compiler.
+ */
+function collectMessageCompileErrors(text) {
+  const errors = [];
+  if (typeof text !== 'string') return errors;
+  try {
+    baseCompile(text, {
+      onError: (err) => {
+        errors.push(err.message);
+      },
+    });
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+  return errors;
 }
 
 function main() {
@@ -98,6 +119,7 @@ function main() {
     const extra = [];
     const empty = [];
     const placeholderMismatches = [];
+    const compileErrors = [];
 
     for (const [key, refVal] of refMap.entries()) {
       if (!map.has(key)) {
@@ -120,9 +142,15 @@ function main() {
       }
     }
 
-    for (const key of map.keys()) {
+    for (const [key, val] of map.entries()) {
       if (!refMap.has(key)) {
         extra.push(key);
+      }
+      if (typeof val === 'string') {
+        const errs = collectMessageCompileErrors(val);
+        if (errs.length > 0) {
+          compileErrors.push({ key, message: errs[0] });
+        }
       }
     }
 
@@ -135,14 +163,18 @@ function main() {
       !isBlockingMissing &&
       extra.length === 0 &&
       empty.length === 0 &&
-      placeholderMismatches.length === 0
+      placeholderMismatches.length === 0 &&
+      compileErrors.length === 0
     ) {
       const betaTag = isBeta && missing.length > 0 ? ` [Beta: ${missing.length} fehlend]` : '';
       console.log(`  ✓ ${code}.json — ${translatedCount}/${totalRefKeys} (${coverage}%)${betaTag}`);
       continue;
     }
 
-    const prefix = isBeta && !extra.length && !empty.length && !placeholderMismatches.length ? '⚠' : '✗';
+    const prefix =
+      isBeta && !extra.length && !empty.length && !placeholderMismatches.length && !compileErrors.length
+        ? '⚠'
+        : '✗';
     console.log(`  ${prefix} ${code}.json — ${translatedCount}/${totalRefKeys} (${coverage}%)`);
 
     if (missing.length > 0) {
@@ -161,6 +193,12 @@ function main() {
       hasErrors = true;
       for (const m of placeholderMismatches.slice(0, 10)) {
         console.log(`    - Platzhalter-Fehler in "${m.key}": erwartet [${m.expected}], gefunden [${m.actual}]`);
+      }
+    }
+    if (compileErrors.length > 0) {
+      hasErrors = true;
+      for (const c of compileErrors.slice(0, 10)) {
+        console.log(`    - vue-i18n Compile-Fehler in "${c.key}": ${c.message}`);
       }
     }
   }
