@@ -32,7 +32,7 @@ export function useAppUpdater() {
       try {
         currentVersion.value = await getVersion();
       } catch {
-        currentVersion.value = '0.3.1';
+        currentVersion.value = '0.3.2';
       }
     }
     return currentVersion.value;
