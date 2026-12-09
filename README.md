@@ -1,39 +1,39 @@
-# LineageGraph (Froning Familienbuch)
+# LineageGraph (Froning Family Chronicle)
 
-Eine plattformübergreifende Desktop-Anwendung zur Erfassung, Verwaltung, computergestützten genealogischen Analyse, visuellen Aufbereitung und Veröffentlichung von Familiengeschichten.
+A cross-platform desktop application for recording, managing, computationally analyzing, visually designing, and publishing family histories.
 
 - **Frontend:** Vue 3 + TypeScript + Vite + HTML5 Canvas & SVG
-- **Backend:** Tauri v2 + Rust 2024 + Rusqlite (WAL-Modus)
-- **Persistenz:** Lokale SQLite-Datenbanken im Anwendungsdatenverzeichnis
+- **Backend:** Tauri v2 + Rust 2024 + Rusqlite (WAL mode / Rollback Journal on network shares)
+- **Persistence:** Local SQLite databases in the application data directory or user-configured local/network storage paths
 
 ---
 
-## Dokumentation & ALM-Spezifikationen
+## Documentation & ALM Specifications
 
-Die gesamte Dokumentation ist modular strukturiert und über den zentralen **[INDEX.md](file:///c:/dev/Froning/app/LineageGraph/INDEX.md)** zugänglich:
+The full documentation suite is modularly structured and accessible via the central **[INDEX.md](file:///c:/dev/Froning/app/LineageGraph/INDEX.md)**:
 
-- **[INDEX.md](file:///c:/dev/Froning/app/LineageGraph/INDEX.md):** Zentraler Dokumentations- und Navigations-Hub
-- **[USER_GUIDE.md](file:///c:/dev/Froning/app/LineageGraph/USER_GUIDE.md):** Mehrsprachiges Anwenderhandbuch ([Deutsch](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md) · [English](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md)) für Endnutzer & Genealogen
-- **[REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md):** Fachliches Anforderungsdokument (Requirements Specification)
-- **[SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md):** Technische Spezifikation & Komponenten-Mapping
-- **[Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md):** C4/Komponenten-Architekturschaubild & Traceability-Matrix
-- **[TEST_CASES.md](file:///c:/dev/Froning/app/LineageGraph/docs/TEST_CASES.md):** Test- und Qualitäts-Dokument (Unit-, Component- & Integrationstests)
-
----
-
-## Entwicklung & Build
-
-- `npm run dev` startet den Vite-Entwicklungsserver für das Frontend.
-- `npm run check:locales` prüft die vollständige Schlüssel-Parität aller Sprachdateien (`de`, `en`, `fr`, `pt`).
-- `npm run check:guide` prüft die Kapitel-, Glossar-Anker- und Link-Konsistenz aller Handbuch-Sprachen (`docs/user-guide/USER_GUIDE.<locale>.md`).
-- `npm run licenses:generate` aktualisiert [THIRD_PARTY_LICENSES.txt](file:///c:/dev/Froning/app/LineageGraph/THIRD_PARTY_LICENSES.txt) aus den installierten Abhängigkeiten.
-- `npm run build` führt `check:locales`, `check:guide`, die TypeScript-Typenprüfung (`vue-tsc`) und den Produktions-Build durch.
-- `npm run tauri dev` startet die vollständige Desktop-Anwendung im Entwicklungsmodus.
-- `cargo test --manifest-path src-tauri/Cargo.toml` führt alle Backend-Tests aus.
+- **[INDEX.md](file:///c:/dev/Froning/app/LineageGraph/INDEX.md):** Central Documentation & Navigation Hub
+- **[USER_GUIDE.md](file:///c:/dev/Froning/app/LineageGraph/USER_GUIDE.md):** Multilingual User Guide ([Deutsch](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md) · [English](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md)) for end users & genealogists
+- **[REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md):** Functional Requirements Specification
+- **[SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md):** Technical Specification & Component Mapping
+- **[Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md):** C4/Component Architecture Diagram, ERD & Traceability Matrix
+- **[TEST_CASES.md](file:///c:/dev/Froning/app/LineageGraph/docs/TEST_CASES.md):** Test & Quality Assurance Specification (Unit, Component & Integration Tests)
 
 ---
 
-## Lizenz & Sicherheit
+## Development & Build
 
-- **Lizenz:** Proprietär (Alle Rechte vorbehalten) – siehe [license.txt](file:///c:/dev/Froning/app/LineageGraph/license.txt). Hinweise zu verwendeten Open-Source-Komponenten finden sich in [THIRD_PARTY_LICENSES.txt](file:///c:/dev/Froning/app/LineageGraph/THIRD_PARTY_LICENSES.txt).
-- **Sicherheitsanalyse:** Automatisierte CodeQL-Scans für JavaScript/TypeScript und Rust über [`.github/workflows/codeql.yml`](file:///c:/dev/Froning/app/LineageGraph/.github/workflows/codeql.yml).
+- `npm run dev` starts the Vite development server for the frontend.
+- `npm run check:locales` verifies full key parity across all UI locale files (`de`, `en`, `fr`, `pt`).
+- `npm run check:guide` verifies section parity, glossary anchors, and internal links across all user guide translations (`docs/user-guide/USER_GUIDE.<locale>.md`).
+- `npm run licenses:generate` regenerates [THIRD_PARTY_LICENSES.txt](file:///c:/dev/Froning/app/LineageGraph/THIRD_PARTY_LICENSES.txt) from installed dependencies.
+- `npm run build` runs `check:locales`, `check:guide`, TypeScript verification (`vue-tsc`), and the frontend production build.
+- `npm run tauri dev` launches the full desktop application in development mode.
+- `cargo test --manifest-path src-tauri/Cargo.toml` executes all Rust backend tests.
+
+---
+
+## License & Security
+
+- **License:** Proprietary (All rights reserved) — see [license.txt](file:///c:/dev/Froning/app/LineageGraph/license.txt). Notices for included open-source components are documented in [THIRD_PARTY_LICENSES.txt](file:///c:/dev/Froning/app/LineageGraph/THIRD_PARTY_LICENSES.txt).
+- **Security Analysis:** Automated CodeQL scans for JavaScript/TypeScript and Rust configured in [`.github/workflows/codeql.yml`](file:///c:/dev/Froning/app/LineageGraph/.github/workflows/codeql.yml).

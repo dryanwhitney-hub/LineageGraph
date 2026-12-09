@@ -1,84 +1,83 @@
-# Dokumentations-Hub & System-Index: LineageGraph (Froning Familienbuch)
+# Documentation Hub & System Index: LineageGraph (Froning Family Chronicle)
 
 **System:** LineageGraph (*stammbaum*)  
-**Dokument-Version:** 3.3.0  
-**Datum:** 08. Dezember 2026  
-**Technologie-Stack:** Desktop-Applikation (Tauri v2 + Vue 3 + TypeScript + Rust 2024 + SQLite)
+**Document Version:** 3.3.0  
+**Date:** December 9, 2026  
+**Tech Stack:** Desktop Application (Tauri v2 + Vue 3 + TypeScript + Rust 2024 + SQLite)
 
 ---
 
-## Modulare Dokumentationsstruktur
+## Modular Documentation Structure
 
-Die Dokumentation von LineageGraph ist in fünf aufeinander abgestimmte Teildokumente mit durchgängiger **Traceability** aufgeteilt:
+LineageGraph's documentation is split into five coordinated sub-documents with end-to-end **traceability**:
 
 ```
 +----------------------------------------------------------------------------------------------------+
 |                                              INDEX.md                                              |
-|                               (Zentraler Dokumentations- & Navigations-Hub)                        |
+|                               (Central Documentation & Navigation Hub)                             |
 +----------------------------------------------------------------------------------------------------+
            |                                       |                                       |
            v                                       v                                       v
 +-----------------------+              +-----------------------+               +-----------------------+
 |     USER_GUIDE.md     |              |        REQ.md         |               |    Architecture.md    |
-| (Anwenderhandbuch für |              | (Fachliche            |               | (C4/Komponenten-      |
-|  Familienforscher)    |              |  Anforderungen)       |               |  Architektur & ERD)   |
+| (End-User Manual for  |              | (Business &           |               | (C4 / Component       |
+|  Genealogists)        |              |  Functional Reqs)     |               |  Architecture & ERD)  |
 +-----------------------+              +-----------------------+               +-----------------------+
                                                    |                                       |
                                                    v                                       |
                                        +-----------------------+                           |
                                        |        SPEC.md        | <-------------------------+
-                                       | (Technische           |                           |
-                                       |  Spezifikationen)     |                           |
+                                       | (Technical            |                           |
+                                       |  Specifications)      |                           |
                                        +-----------------------+                           |
                                                    |                                       |
                                                    v                                       v
                                        +-------------------------------------------------------+
                                        |                     TEST_CASES.md                     |
-                                       |    (Teststrategie, Testfälle & End-to-End Matrix)     |
+                                       |     (Test Strategy, Test Cases & End-to-End Matrix)   |
                                        +-------------------------------------------------------+
 ```
 
 ---
 
-## Die Dokumente im Detail
+## Documents in Detail
 
-1. **[USER_GUIDE.md – Mehrsprachiges Anwenderhandbuch](file:///c:/dev/Froning/app/LineageGraph/USER_GUIDE.md)** ([Deutsch](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md) · [English](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md))
-   * Vollständiges, verständliches Handbuch für Endnutzer und Genealogen ohne technischen Jargon (automatische Sprachwahl nach App-Locale mit Englisch-Fallback sowie nicht-persistenter Umschaltung im Handbuch-Fenster).
-   * Schritt-für-Schritt-Anleitungen für alle 30 Funktionen (Nutzen, Bedienung, Ergebnis).
-   * Praxistipps zu Datensicherheit (2-Stufen-Löschung), Rekursionsvermeidung, Update-Verwaltung, Merge-Konfliktlösung und strukturierter Lückenrecherche.
+1. **[USER_GUIDE.md – Multilingual User Guide](file:///c:/dev/Froning/app/LineageGraph/USER_GUIDE.md)** ([Deutsch](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md) · [English](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md))
+   * Complete, accessible manual for end users and genealogists without technical jargon (automatic language selection by app locale with English fallback, plus a non-persistent language switcher inside the guide window).
+   * Step-by-step instructions for all 30 features (Purpose, How to Use, Expected Result).
+   * Practical tips on data safety (2-step deletion), recursion prevention, update management, merge conflict resolution, and structured gap research.
 
-2. **[REQ.md – Fachliches Anforderungsdokument (Requirements Specification)](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md)**
-   * Enthält alle 43 fachlichen Anforderungen gegliedert nach 8 Domänen (`TRM`, `DAT`, `ALG`, `UI`, `DSG`, `IMP`, `EXP`, `RES`).
-   * Definiert für jede Anforderung: `REQ-ID`, Titel & Kurzbeschreibung, Fachlicher Zweck / Business Value sowie verbindliche Akzeptanzkriterien und Geschäftsregeln.
-   * Verlinkt direkt auf die entsprechenden technischen Spezifikationen in `SPEC.md`.
+2. **[REQ.md – Business Requirements Specification](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md)**
+   * Contains all 43 business requirements organized across 8 domains (`TRM`, `DAT`, `ALG`, `UI`, `DSG`, `IMP`, `EXP`, `RES`).
+   * Defines for each requirement: `REQ-ID`, Title & Summary, Business Value / Purpose, and binding Acceptance Criteria & Business Rules.
+   * Links directly to the corresponding technical specifications in `SPEC.md`.
 
-3. **[SPEC.md – Technische Spezifikation & Traceability](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md)**
-   * Übersetzt alle Anforderungen in präzise technische Spezifikationen (`SPEC-ID -> REQ-ID`).
-   * Beinhaltet die genaue Verortung in den Systemkomponenten (Vue-Komponenten, Composables, Tauri IPC-Commands, Rust-Module, Datenbank-Tabellen) mit Dateipfaden.
-   * Dokumentiert den Datenfluss, die State-Logik und Datenstrukturen.
+3. **[SPEC.md – Technical Specification & Traceability](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md)**
+   * Translates all requirements into precise technical specifications (`SPEC-ID -> REQ-ID`).
+   * Details exact system component locations (Vue components, composables, Tauri IPC commands, Rust modules, database tables) with file paths.
+   * Documents data flows, state logic, and data structures.
 
-4. **[Architecture.md – Systemarchitektur & Traceability-Matrix](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)**
-   * Vollständige **Traceability-Matrix** (`REQ-ID` | `Fachliche Anforderung` | `SPEC-ID` | `Schicht` | `Betroffene Quellcodedateien`).
-   * Detailliertes **Architekturschaubild (Mermaid.js)** mit der Trennung von Vue 3 Frontend, Tauri IPC-Bridge, Rust-Backend und lokaler SQLite-Speicherung.
-   * **Entity-Relationship-Diagramm (ERD)** des relationalen Datenmodells (`individuals`, `families`, `parent_child`, `root_ancestors`, `lineage_branches`, `proband_henry_codes`, `design_layouts`, `design_documents`, `design_person_rules`, `design_group_rules`, `design_subtree_mounts`, `design_edge_waypoints`, `media_assets`, `events`, `latex_export_templates`, `latex_book_configs`, `research_tasks`).
+4. **[Architecture.md – System Architecture & Traceability Matrix](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)**
+   * Complete **Traceability Matrix** (`REQ-ID` | `Business Requirement` | `SPEC-ID` | `Layer` | `Affected Source Files`).
+   * Detailed **Architecture Diagram (Mermaid.js)** showing the separation of Vue 3 frontend, Tauri IPC bridge, Rust backend, and local SQLite persistence.
+   * **Entity-Relationship Diagram (ERD)** of the relational data model (`individuals`, `families`, `parent_child`, `root_ancestors`, `lineage_branches`, `proband_henry_codes`, `design_layouts`, `design_documents`, `design_person_rules`, `design_group_rules`, `design_subtree_mounts`, `design_edge_waypoints`, `media_assets`, `events`, `latex_export_templates`, `latex_book_configs`, `research_tasks`).
 
-5. **[TEST_CASES.md – Test- und Qualitäts-Dokument](file:///c:/dev/Froning/app/LineageGraph/docs/TEST_CASES.md)**
-   * Vollständiges Test- und Qualitätssicherungskonzept für Rust-Unit-Tests, Vue-Component-Tests und Tauri-IPC-Integrationstests.
-   * Präzise definierte Testfälle je Domäne mit **Traceability** (`REQ-ID -> SPEC-ID -> TC-ID`), Preconditions, Testschritten und Erwartungswerten.
-   * **End-to-End Traceability-Matrix** (`Domäne` | `REQ-ID` | `SPEC-ID` | `TC-ID` | `Test-Typ` | `Abdeckungsgrad`).
+5. **[TEST_CASES.md – Test & Quality Assurance Specification](file:///c:/dev/Froning/app/LineageGraph/docs/TEST_CASES.md)**
+   * Comprehensive test and QA concept covering Rust unit tests, Vue component tests, and Tauri IPC integration tests.
+   * Precisely defined test cases per domain with **traceability** (`REQ-ID -> SPEC-ID -> TC-ID`), preconditions, test steps, and expected results.
+   * **End-to-End Traceability Matrix** (`Domain` | `REQ-ID` | `SPEC-ID` | `TC-ID` | `Test Type` | `Coverage`).
 
 ---
 
-## Schnellzugriff auf die Domänen
+## Domain Quick Reference
 
-| Domäne | Code | Inhaltliche Schwerpunkte | Verweise |
+| Domain | Code | Key Capabilities | References |
 | :--- | :---: | :--- | :--- |
-| **Stammbaum-Verwaltung** | `TRM` | Multi-Tree-Isolierung, 2-Stufen-Löschung mit Windows-Filelock-Schutz, Fallback-Zustände, App-Aktualisierung, Speicherort & Peer-Sync, Baum-Backups | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#21-stammbaum--und-workspace-verwaltung-trm) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#21-dom%C3%A4ne-stammbaum--und-workspace-verwaltung-trm) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#kapitel-1-einstieg--workspace-verwaltung) |
-| **Personen- & Beziehungsdaten** | `DAT` | XREF-Generierung, Inline-Batch-Editierung, Rekursionsschutz bei Elternwahl, Ehen/Scheidungen, CHAN/UID-Audit, Datums-Normalisierung & Formatierung | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#22-personen--und-beziehungsstammdaten-dat) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#22-dom%C3%A4ne-personen--und-beziehungsstammdaten-dat) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#21-personen--und-familiendaten-verwalten) |
-| **Genealogische Algorithmen** | `ALG` | Multi-Probanden-Verwaltung & Stamm-Metadaten, zentrale **Stämme & Substämme** (`lineage_branches`), chronologische & patrilineare/matrilineare Henry-Code-Engine, kürzester Beziehungspfad via A* | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#23-genealogische-berechnungen--algorithmen-alg) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#23-dom%C3%A4ne-genealogische-berechnungen--algorithmen-alg) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#22-genealogische-ordnungen--verwandtschaftsanalyse) |
-| **Benutzeroberfläche & Views** | `UI` | Multi-Filter-Datentabelle inkl. Stamm-Filter/-Spalte, Infinite-Canvas-Stammbaum mit Stamm-Sprüngen/-Badges, Slide-Over Detail Drawer (inkl. Stamm-Verwaltung), Freie Schnellsuche, I18n DE/EN/FR/PT, Statistik-Ansicht (D3.js & Stamm-Vergleich) | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#24-benutzeroberfl%C3%A4che--views-ui) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#24-dom%C3%A4ne-benutzeroberfl%C3%A4che--views-ui) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#23-benutzeroberfl%C3%A4che--interaktive-ansichten) |
-| **Design Studio & Layout** | `DSG` | Hierarchisches Kontur-Pedigree-Layout, Track Assignment & organische Kurven, Dichteprofile, Medien-Assets, Undo/Redo, Stamm-/Zweig-Komposition (Anbindung an zentrale Stämme), verschlüsseltes `.lgproj` | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#25-stammbaum-design-studio-dsg) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#25-dom%C3%A4ne-stammbaum-design-studio-dsg) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#24-stammbaum-design-studio) |
-| **Import & Merge-System** | `IMP` | Atomarer GEDCOM-Vollimport, RAM-Staging & Konfidenz-Matching, differentieller 3-Wege-Merge mit Konfliktlösung | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#26-import--differentieller-datenabgleich-imp) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#26-dom%C3%A4ne-import--differentieller-datenabgleich-imp) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#25-gedcom-import--3-wege-datenabgleich) |
-| **Export & Publikation** | `EXP` | Scoped GEDCOM-Export, strukturierter CSV-Export mit BOM, autarke Single-File-HTML-Chronik (mit Stamm-Fokus & Feedback-Formular), SVG/PNG-Export, 2+1-LaTeX-Familienbuch mit AST-Masken, Starter-Projekt (`main.tex`) & `% lg-anchor:`-Intro-Sync | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#27-multi-format-export--chronik-erstellung-exp) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#27-dom%C3%A4ne-multi-format-export--chronik-erstellung-exp) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#26-export-center--chronik-erstellung) |
-| **Forschungsassistent & Lücken-Finder** | `RES` | Regelbasierte Lückenerkennung (Eltern, Tod, Orte, Kinderlücken) inkl. Stamm-Filter & Dossier-Badges, konfigurierbare Portale & Personendossiers, Insel-Finder (Erkennung isolierter Zweige über *n* Generationen mit Anknüpfungs-Vorschlägen) | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#28-forschungsassistent--genealogischer-l%C3%BCcken-finder-res) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#38-forschungsassistent--genealogischer-l%C3%BCcken-finder-res) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md#27-forschungsassistent--l%C3%BCcken-finder) |
-
+| **Family Tree Management** | `TRM` | Multi-tree isolation, 2-step deletion with Windows file-lock protection, fallback states, app updates, storage location & peer sync, tree backups | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#21-family-tree--workspace-management-trm) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#21-domain-family-tree--workspace-management-trm) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#chapter-1-getting-started--workspace-management) |
+| **Person & Relationship Data** | `DAT` | XREF generation, inline batch editing, parent-selection recursion guard, marriages/divorces, CHAN/UID audit, date normalization & formatting | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#22-person--relationship-master-data-dat) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#22-domain-person--relationship-master-data-dat) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#21-managing-persons-and-family-data) |
+| **Genealogical Algorithms** | `ALG` | Multi-proband management & branch metadata, central **branches & sub-branches** (`lineage_branches`), chronological & patrilinear/matrilinear Henry code engine, shortest relationship path via A* | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#23-genealogical-calculations--algorithms-alg) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#23-domain-genealogical-calculations--algorithms-alg) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#22-genealogical-numbering--kinship-analysis) |
+| **User Interface & Views** | `UI` | Multi-filter data table incl. branch filter/column, infinite-canvas family tree with branch jumps/badges, slide-over detail drawer (incl. branch management), quick query, I18n DE/EN/FR/PT, statistics view (D3.js & branch comparison) | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#24-user-interface--views-ui) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#24-domain-user-interface--views-ui) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#23-user-interface--interactive-views) |
+| **Design Studio & Layout** | `DSG` | Hierarchical contour pedigree layout, track assignment & organic curves, density profiles, media assets, undo/redo, master/subtree composition (linked to central branches), encrypted `.lgproj` | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#25-family-tree-design-studio-dsg) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#25-domain-family-tree-design-studio-dsg) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#24-family-tree-design-studio) |
+| **Import & Merge System** | `IMP` | Atomic full GEDCOM import, RAM staging & confidence matching, differential 3-way merge with conflict resolution | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#26-import--differential-data-reconciliation-imp) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#26-domain-import--differential-data-reconciliation-imp) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#25-gedcom-import--3-way-data-reconciliation) |
+| **Export & Publishing** | `EXP` | Scoped GEDCOM export, structured CSV export with BOM, self-contained single-file HTML chronicle (with branch focus & feedback form), SVG/PNG export, 2+1 LaTeX family book with AST masks, starter project (`main.tex`) & `% lg-anchor:` intro sync | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#27-multi-format-export--chronicle-generation-exp) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#27-domain-multi-format-export--chronicle-generation-exp) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#26-export-center--chronicle-publishing) |
+| **Research Assistant & Gap Finder** | `RES` | Rule-based gap detection (parents, death, places, child gaps) incl. branch filter & dossier badges, configurable portals & person dossiers, Island Finder (detecting isolated branches over *n* generations with merge/link suggestions) | [REQ](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#28-research-assistant--genealogical-gap-finder-res) · [SPEC](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#28-domain-research-assistant--genealogical-gap-finder-res) · [Guide](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md#27-research-assistant--gap-finder) |

@@ -1,536 +1,544 @@
-# Fachliches Anforderungsdokument (Requirements Specification - REQ)
+# Functional Requirements Specification (REQ)
 
-**System:** LineageGraph (Froning Familienbuch)  
-**Dokument-Version:** 3.2.0  
-**Status:** Freigegebener Ist-Stand  
-**Datum:** 17. November 2026  
-**Referenzierte Dokumente:** [SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md), [Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)
+**System:** LineageGraph (Froning Family Chronicle)  
+**Document Version:** 3.3.0  
+**Status:** Released Current State  
+**Date:** December 9, 2026  
+**Referenced Documents:** [SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md), [Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)
 
 ---
 
-## 1. Einleitung & Zielsetzung
+## 1. Introduction & Objectives
 
-Dieses Dokument definiert alle fachlichen Anforderungen an das System **LineageGraph** (*stammbaum*). Es beschreibt den Funktionsumfang, den geschäftlichen Nutzen (Business Value) sowie die verbindlichen Akzeptanzkriterien und Geschäftsregeln.
+This document defines all functional requirements for the **LineageGraph** (*stammbaum*) system. It describes the functional scope, business value, and binding acceptance criteria and business rules.
 
-Jede Anforderung besitzt eine eindeutige Kennung (`REQ-<DOMÄNE>-<NR>`), die lückenlos in der technischen Spezifikation ([SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md)) und der Traceability-Matrix ([Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)) referenziert wird.
+Each requirement carries a unique identifier (`REQ-<DOMAIN>-<NR>`) that is traced end-to-end across the technical specification ([SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md)) and the traceability matrix ([Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)).
 
 ```mermaid
 graph TD
     classDef req fill:#e1f5fe,stroke:#0288d1,stroke-width:1.5px,color:#01579b;
     classDef cat fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:#4a148c;
 
-    CAT_TRM["1. Stammbaum-Verwaltung (TRM)"]:::cat
-    CAT_DAT["2. Personen- & Beziehungsdaten (DAT)"]:::cat
-    CAT_ALG["3. Genealogische Algorithmen (ALG)"]:::cat
-    CAT_UI["4. Benutzeroberfläche & Views (UI)"]:::cat
-    CAT_DSG["5. Design-Studio & Layout (DSG)"]:::cat
-    CAT_IMP["6. Import & Merge-System (IMP)"]:::cat
-    CAT_EXP["7. Export & Publikation (EXP)"]:::cat
+    CAT_TRM["1. Tree & Workspace Management (TRM)"]:::cat
+    CAT_DAT["2. Person & Relationship Data (DAT)"]:::cat
+    CAT_ALG["3. Genealogical Algorithms (ALG)"]:::cat
+    CAT_UI["4. User Interface & Views (UI)"]:::cat
+    CAT_DSG["5. Design Studio & Layout (DSG)"]:::cat
+    CAT_IMP["6. Import & Merge System (IMP)"]:::cat
+    CAT_EXP["7. Export & Publishing (EXP)"]:::cat
+    CAT_RES["8. Research Assistant (RES)"]:::cat
 
-    CAT_TRM --> REQ_TRM_001["REQ-TRM-001: Multi-Stammbaum-Verwaltung"]:::req
-    CAT_TRM --> REQ_TRM_002["REQ-TRM-002: 2-Stufen-Sicherheitslöschung"]:::req
-    CAT_TRM --> REQ_TRM_003["REQ-TRM-003: Leerzustand & Fallback"]:::req
-    CAT_TRM --> REQ_TRM_004["REQ-TRM-004: App-Aktualisierung & Versionsprüfung"]:::req
-    CAT_TRM --> REQ_TRM_005["REQ-TRM-005: Speicherort & Peer-Sync"]:::req
-    CAT_TRM --> REQ_TRM_006["REQ-TRM-006: Baum-Backups & Wiederherstellung"]:::req
+    CAT_TRM --> REQ_TRM_001["REQ-TRM-001: Multi-Tree Management"]:::req
+    CAT_TRM --> REQ_TRM_002["REQ-TRM-002: Two-Step Safe Deletion"]:::req
+    CAT_TRM --> REQ_TRM_003["REQ-TRM-003: Empty State & Fallback"]:::req
+    CAT_TRM --> REQ_TRM_004["REQ-TRM-004: App Updates & User Guide"]:::req
+    CAT_TRM --> REQ_TRM_005["REQ-TRM-005: Storage Path & Peer Sync"]:::req
+    CAT_TRM --> REQ_TRM_006["REQ-TRM-006: Tree Backups & Recovery"]:::req
 
-    CAT_DAT --> REQ_DAT_001["REQ-DAT-001: Personen-Erfassung & XREF-Gen"]:::req
-    CAT_DAT --> REQ_DAT_002["REQ-DAT-002: Batch-Editierung & Validierung"]:::req
-    CAT_DAT --> REQ_DAT_003["REQ-DAT-003: Eltern-Kind & Rekursionsprüfung"]:::req
-    CAT_DAT --> REQ_DAT_004["REQ-DAT-004: Ehe- & Partnerschafts-Lifecycle"]:::req
-    CAT_DAT --> REQ_DAT_005["REQ-DAT-005: Audit-Felder (CHAN / UID)"]:::req
-    CAT_DAT --> REQ_DAT_006["REQ-DAT-006: Einzel- & Zweig-Löschung mit Backup"]:::req
-    CAT_DAT --> REQ_DAT_007["REQ-DAT-007: Selektiver Personen-Merge"]:::req
-    CAT_DAT --> REQ_DAT_008["REQ-DAT-008: Datums-Normalisierung & Formatierung"]:::req
+    CAT_DAT --> REQ_DAT_001["REQ-DAT-001: Person Entry & XREF Gen"]:::req
+    CAT_DAT --> REQ_DAT_002["REQ-DAT-002: Batch Editing & Validation"]:::req
+    CAT_DAT --> REQ_DAT_003["REQ-DAT-003: Parent-Child & Cycle Check"]:::req
+    CAT_DAT --> REQ_DAT_004["REQ-DAT-004: Marriage & Partnership Lifecycle"]:::req
+    CAT_DAT --> REQ_DAT_005["REQ-DAT-005: Audit Fields (CHAN / UID)"]:::req
+    CAT_DAT --> REQ_DAT_006["REQ-DAT-006: Single & Branch Deletion w/ Backup"]:::req
+    CAT_DAT --> REQ_DAT_007["REQ-DAT-007: Selective Person Merge"]:::req
+    CAT_DAT --> REQ_DAT_008["REQ-DAT-008: Date Normalization & Formatting"]:::req
 
-    CAT_ALG --> REQ_ALG_001["REQ-ALG-001: Multi-Probanden-Verwaltung"]:::req
-    CAT_ALG --> REQ_ALG_002["REQ-ALG-002: Henry-Code-Berechnung"]:::req
-    CAT_ALG --> REQ_ALG_003["REQ-ALG-003: Kürzester Beziehungspfad (A*)"]:::req
+    CAT_ALG --> REQ_ALG_001["REQ-ALG-001: Multi-Proband & Central Branches"]:::req
+    CAT_ALG --> REQ_ALG_002["REQ-ALG-002: Henry Code Calculation"]:::req
+    CAT_ALG --> REQ_ALG_003["REQ-ALG-003: Shortest Relationship Path (A*)"]:::req
 
-    CAT_UI --> REQ_UI_001["REQ-UI-001: Interaktive Daten-Tabelle"]:::req
-    CAT_UI --> REQ_UI_002["REQ-UI-002: Infinite-Canvas-Stammbaum"]:::req
-    CAT_UI --> REQ_UI_003["REQ-UI-003: Detail-Drawer & Verwandtschafts-Inspector"]:::req
-    CAT_UI --> REQ_UI_004["REQ-UI-004: Freie Schnellabfrage (Free Query)"]:::req
-    CAT_UI --> REQ_UI_005["REQ-UI-005: Mehrsprachigkeit (DE/EN/FR/PT)"]:::req
-    CAT_UI --> REQ_UI_006["REQ-UI-006: Statistik- & Analyse-Ansicht"]:::req
+    CAT_UI --> REQ_UI_001["REQ-UI-001: Interactive Data Table"]:::req
+    CAT_UI --> REQ_UI_002["REQ-UI-002: Infinite-Canvas Family Tree"]:::req
+    CAT_UI --> REQ_UI_003["REQ-UI-003: Detail Drawer & Inspector"]:::req
+    CAT_UI --> REQ_UI_004["REQ-UI-004: Free Quick Query"]:::req
+    CAT_UI --> REQ_UI_005["REQ-UI-005: Internationalization (DE/EN/FR/PT)"]:::req
+    CAT_UI --> REQ_UI_006["REQ-UI-006: Statistics & Analytics View"]:::req
 
-    CAT_DSG --> REQ_DSG_001["REQ-DSG-001: Automatisches Pedigree-Layout"]:::req
-    CAT_DSG --> REQ_DSG_002["REQ-DSG-002: Orthogonale Linienbrücken"]:::req
-    CAT_DSG --> REQ_DSG_003["REQ-DSG-003: Customizing von Personenkarten"]:::req
-    CAT_DSG --> REQ_DSG_004["REQ-DSG-004: Hintergrundgestaltung & Bild-Persistenz"]:::req
-    CAT_DSG --> REQ_DSG_005["REQ-DSG-005: Layout-Historie & Undo/Redo"]:::req
-    CAT_DSG --> REQ_DSG_006["REQ-DSG-006: Hierarchische Stamm-/Zweig-Layouts"]:::req
-    CAT_DSG --> REQ_DSG_007["REQ-DSG-007: Verschlüsselter Projekt-Export/-Import"]:::req
+    CAT_DSG --> REQ_DSG_001["REQ-DSG-001: Automatic Pedigree Layout"]:::req
+    CAT_DSG --> REQ_DSG_002["REQ-DSG-002: Orthogonal Routing & Bridges"]:::req
+    CAT_DSG --> REQ_DSG_003["REQ-DSG-003: Person Card Customization"]:::req
+    CAT_DSG --> REQ_DSG_004["REQ-DSG-004: Background & Media Persistence"]:::req
+    CAT_DSG --> REQ_DSG_005["REQ-DSG-005: Document Persistence & Undo/Redo"]:::req
+    CAT_DSG --> REQ_DSG_006["REQ-DSG-006: Hierarchical Master/Subtree Layouts"]:::req
+    CAT_DSG --> REQ_DSG_007["REQ-DSG-007: Encrypted Project Export/Import"]:::req
 
-    CAT_IMP --> REQ_IMP_001["REQ-IMP-001: Atomarer GEDCOM-Vollimport"]:::req
-    CAT_IMP --> REQ_IMP_002["REQ-IMP-002: GEDCOM-Staging & Matching"]:::req
-    CAT_IMP --> REQ_IMP_003["REQ-IMP-003: Differentieller 3-Wege-Merge"]:::req
+    CAT_IMP --> REQ_IMP_001["REQ-IMP-001: Atomic GEDCOM Full Import"]:::req
+    CAT_IMP --> REQ_IMP_002["REQ-IMP-002: GEDCOM Staging & Matching"]:::req
+    CAT_IMP --> REQ_IMP_003["REQ-IMP-003: Differential 3-Way Merge"]:::req
 
-    CAT_EXP --> REQ_EXP_001["REQ-EXP-001: GEDCOM-Teilmengen-Export"]:::req
-    CAT_EXP --> REQ_EXP_002["REQ-EXP-002: Strukturierter CSV-Export"]:::req
-    CAT_EXP --> REQ_EXP_003["REQ-EXP-003: Autarke HTML-Chronik"]:::req
-    CAT_EXP --> REQ_EXP_004["REQ-EXP-004: Hochauflösender Bild-/Vektorexport"]:::req
-    CAT_EXP --> REQ_EXP_005["REQ-EXP-005: LaTeX/TikZ-Buchchronik"]:::req
+    CAT_EXP --> REQ_EXP_001["REQ-EXP-001: Scoped GEDCOM Export"]:::req
+    CAT_EXP --> REQ_EXP_002["REQ-EXP-002: Structured CSV Export"]:::req
+    CAT_EXP --> REQ_EXP_003["REQ-EXP-003: Self-Contained HTML Chronicle"]:::req
+    CAT_EXP --> REQ_EXP_004["REQ-EXP-004: High-Res Image/Vector Export"]:::req
+    CAT_EXP --> REQ_EXP_005["REQ-EXP-005: 2+1 LaTeX Chronicle & Book Sync"]:::req
+
+    CAT_RES --> REQ_RES_001["REQ-RES-001: Rule-Based Gap Detection"]:::req
+    CAT_RES --> REQ_RES_002["REQ-RES-002: Contextual Research Links"]:::req
+    CAT_RES --> REQ_RES_003["REQ-RES-003: Priority Scoring & Task State"]:::req
+    CAT_RES --> REQ_RES_004["REQ-RES-004: Configurable Portals & Dossiers"]:::req
+    CAT_RES --> REQ_RES_005["REQ-RES-005: Isolated Branch (Island) Finder"]:::req
 ```
 
 ---
 
-## 2. Fachliche Anforderungen nach Domänen
+## 2. Functional Requirements by Domain
 
-### 2.1 Stammbaum- & Workspace-Verwaltung (TRM)
+### 2.1 Family Tree & Workspace Management (TRM)
 
-#### REQ-TRM-001: Multi-Stammbaum-Verwaltung & Umschaltung
-- **Titel & Kurzbeschreibung:** Verwaltung voneinander vollständig isolierter Stammbäume mit nahtlosem Wechsel im laufenden Betrieb.
-- **Fachlicher Zweck / Business Value:** Ermöglicht Genealogen die parallele Bearbeitung verschiedener Familienlinien oder Forschungsstände ohne Vermischung von Datensätzen.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Alle Stammbäume müssen als eigenständige `.db`-Dateien im anwendungseigenen Verzeichnis abgelegt werden.
-  2. Die Benutzeroberfläche muss eine Auswahlliste aller verfügbaren Stammbäume anbieten.
-  3. Beim Wechsel des aktiven Stammbaums muss der SQLite-Verbindungspool im Backend transparent umgehängt werden, ohne dass die Desktop-Applikation neu gestartet werden muss.
-  4. Nach dem Umschalten müssen alle Frontend-Zustände (Personenliste, Probanden, Filter, Historie) synchron aktualisiert werden.
-- **Technische Spezifikation:** Siehe [SPEC-TRM-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001)
+#### REQ-TRM-001: Multi-Tree Management & Switching
+- **Title & Summary:** Management of completely isolated family trees with seamless runtime switching.
+- **Business Value:** Enables genealogists to work on different family lines or research snapshots in parallel without mixing datasets.
+- **Acceptance Criteria & Business Rules:**
+  1. All family trees must be stored as independent `.db` files in the configured application data directory.
+  2. The UI must present a selection list of all available family trees.
+  3. When switching the active tree, the SQLite connection pool in the backend must switch transparently without restarting the desktop application.
+  4. After switching, all frontend state (person list, probands, filters, history) must reload synchronously.
+- **Technical Specification:** See [SPEC-TRM-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001)
 
-#### REQ-TRM-002: Zweistufige Sicherheitslöschung mit Prozess-Schutz
-- **Titel & Kurzbeschreibung:** Physisches, rückstandsfreies Löschen eines Stammbaums mit zweistufiger Sicherheitsabfrage und Betriebssystem-Sperrschutz.
-- **Fachlicher Zweck / Business Value:** Verhindert katastrophalen Datenverlust durch versehentliche Klicks und garantiert die saubere Dateifreigabe unter Windows.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Das Löschen erfordert zwei aufeinanderfolgende modale Bestätigungsschritte.
-  2. Im Dialog muss der "Abbrechen"-Button optisch priorisiert gerendert werden und standardmäßig den Tastaturfokus besitzen (Autofokus).
-  3. Vor dem Entfernen muss die aktive SQLite-Verbindung geflusht (WAL-Checkpoint), geschlossen und auf eine In-Memory-Instanz umgeleitet werden, um Windows-Filelocks (`ERROR_SHARING_VIOLATION`) aufzuheben.
-  4. Alle zugehörigen Dateiartefakte (`.db`, `.db-wal`, `.db-shm`, `.db-journal`, `.sqlite*`) müssen physisch gelöscht werden; bei Sperrung greift eine Retry-Schleife mit exponentiellem Backoff.
-  5. Andere Stammbäume dürfen unter keinen Umständen tangiert werden.
-- **Technische Spezifikation:** Siehe [SPEC-TRM-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-002---req-trm-002)
+#### REQ-TRM-002: Two-Step Safe Deletion with File-Lock Protection
+- **Title & Summary:** Physical, residue-free deletion of a family tree with two-step confirmation and OS file-lock release.
+- **Business Value:** Prevents catastrophic data loss from accidental clicks and guarantees clean file removal on Windows.
+- **Acceptance Criteria & Business Rules:**
+  1. Deletion requires two consecutive modal confirmation steps.
+  2. In the dialog, the "Cancel" button must be visually prioritized and receive default keyboard focus (autofocus).
+  3. Before deletion, the active SQLite connection must be flushed (`wal_checkpoint(TRUNCATE)`), closed, and swapped to an in-memory instance to release Windows file locks (`ERROR_SHARING_VIOLATION`).
+  4. All associated file artifacts (`.db`, `.db-wal`, `.db-shm`, `.db-journal`, `.sqlite*`) must be physically removed; if locked, a retry loop with backoff applies.
+  5. Other family trees must never be touched under any circumstances.
+- **Technical Specification:** See [SPEC-TRM-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-002---req-trm-002)
 
-#### REQ-TRM-003: Automatischer Fallback & Leerzustands-Behandlung
-- **Titel & Kurzbeschreibung:** Zustandshandling beim Löschen des letzten aktiven Stammbaums sowie Neuanlage beim GEDCOM-Import.
-- **Fachlicher Zweck / Business Value:** Schützt die Anwendungsstabilität vor Null-Pointer-Zuständen und führt den Benutzer geführt durch die Neuerstellung.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Verbleiben nach einem Löschvorgang weitere Stammbäume, wird automatisch der lexikografisch nächste geöffnet.
-  2. War der gelöschte Stammbaum der letzte, wechselt die Anwendung in einen konsistenten Leerzustand: `activeTree = ''`, Deaktivierung des Lösch-Buttons, Anzeige von Hinweisen.
-  3. Erfolgt ein GEDCOM-Import im Leerzustand, muss automatisch ein neuer Stammbaum basierend auf dem Dateinamen erzeugt werden.
-- **Technische Spezifikation:** Siehe [SPEC-TRM-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-003---req-trm-003)
+#### REQ-TRM-003: Automatic Fallback & Empty State Handling
+- **Title & Summary:** State handling when deleting the last active family tree and auto-creating a tree upon GEDCOM import.
+- **Business Value:** Protects application stability against null-reference states and guides users smoothly through creating a new project.
+- **Acceptance Criteria & Business Rules:**
+  1. If additional trees remain after deletion, the lexicographically next tree is opened automatically.
+  2. If the deleted tree was the last one, the application enters a consistent empty state: `activeTree = ''`, deletion controls disabled, guidance banners displayed.
+  3. When importing a GEDCOM file in the empty state, a new family tree based on the file name must be created automatically.
+- **Technical Specification:** See [SPEC-TRM-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-003---req-trm-003)
 
-#### REQ-TRM-004: App-Aktualisierung & Versionsprüfung
-- **Titel & Kurzbeschreibung:** Integrierte Prüfung auf neue Softwareversionen beim Anwendungsstart sowie manuelle Aktualisierungsabfrage in den Programmeinstellungen mit Bestätigungsdialog.
-- **Fachlicher Zweck / Business Value:** Stellt sicher, dass Endanwender stets über Verbesserungen, Fehlerkorrekturen und neue genealogische Werkzeuge informiert werden und Updates transparent per Ein-Klick-Bestätigung installieren können.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Beim Start der Desktop-Applikation muss im Hintergrund über einen Low-Level-TCP-Ping geprüft werden, ob eine Internetverbindung aufgebaut werden kann.
-  2. Nur bei aktiver Internetverbindung wird die Update-Schnittstelle (GitHub Releases / Tauri Updater) abgefragt. Ist keine Verbindung vorhanden, bleibt die App geräuschlos im regulären Betrieb, ohne blockierende Fehlermeldungen anzuzeigen.
-  3. Im Einstellungsfenster (`⚙️ Einstellungen` -> dedizierter Bereich `ℹ️ Über LineageGraph`) sowie in der oberen Kopfleiste muss der Anwender jederzeit das mehrsprachige Anwenderhandbuch (`docs/user-guide/USER_GUIDE.<locale>.md`, mindestens `de` und `en`) im integrierten Handbuch-Fenster (`UserGuideWindow.vue`) aufrufen, manuell nach neuen Versionen suchen sowie App-Metadaten (Logo, Entwickler & Kontakt, Version, Technologie, proprietäre Lizenz gemäß `license.txt`, 100% lokale Datenspeicherung) und die Drittanbieter-Lizenzen (`THIRD_PARTY_LICENSES.txt`) einsehen können. Beim Öffnen startet das Handbuch automatisch in der eingestellten App-Sprache (`currentAppLocale`) mit Englisch (`en`) als Fallback; innerhalb des Handbuch-Fensters steht ein nicht-persistenter Sprachumschalter zur Verfügung.
-  4. Liegt eine neuere Version vor (sowohl beim Start als auch bei manueller Suche), muss ein Bestätigungsdialog eingeblendet werden, der Versionsnummer, optionale Release Notes und Optionen zum sofortigen Installieren (`✨ Jetzt aktualisieren`) oder Verschieben (`Später erinnern`) anbietet.
-  5. Erst nach expliziter Bestätigung durch den Anwender wird das Installationspaket heruntergeladen und die Installation eingeleitet. Nach erfolgreichem Versionswechsel kann ein „Was ist neu“-Dialog (`WhatsNewModal.vue`) die Versionshinweise (Markdown XSS-bereinigt via `releaseNotes.ts`) übersichtlich darstellen.
-- **Technische Spezifikation:** Siehe [SPEC-TRM-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-004---req-trm-004)
+#### REQ-TRM-004: Application Updates, Version Checks & Multilingual User Guide
+- **Title & Summary:** Integrated check for new software versions on startup, manual update check in Settings with confirmation dialog, and an integrated multilingual User Guide window.
+- **Business Value:** Ensures users stay informed about improvements, bug fixes, and new genealogical tools, can install signed updates via one-click confirmation, and can always access localized documentation offline.
+- **Acceptance Criteria & Business Rules:**
+  1. On desktop startup, background connectivity must be probed via a low-level TCP ping.
+  2. Only when online is the update endpoint (GitHub Releases / Tauri Updater) queried. When offline, the app runs silently without blocking error dialogs.
+  3. In Settings (`⚙️ Settings` → `ℹ️ About LineageGraph`) and in the top header bar, the user can open the multilingual User Guide (`docs/user-guide/USER_GUIDE.<locale>.md`, at least `de` and `en`) in the built-in guide window (`UserGuideWindow.vue`), manually check for updates, and view app metadata (logo, developer & contact, version, tech stack, proprietary license in `license.txt`, 100% local storage) as well as third-party licenses (`THIRD_PARTY_LICENSES.txt`). Upon opening, the guide starts in `currentAppLocale` with English (`en`) as fallback; a non-persistent language switcher is available inside the guide window toolbar.
+  4. When a newer version is found (either at startup or manually), a confirmation dialog displays the version number, optional release notes, and actions to install immediately (`✨ Update Now`) or defer (`Remind Me Later`).
+  5. Only after explicit user confirmation is the installer downloaded and launched. After upgrading, a "What's New" dialog (`WhatsNewModal.vue`) can present XSS-sanitized Markdown release notes via `releaseNotes.ts`.
+- **Technical Specification:** See [SPEC-TRM-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-004---req-trm-004)
 
-#### REQ-TRM-005: Konfigurierbarer Speicherort & Peer-Synchronisation
-- **Titel & Kurzbeschreibung:** Verlagerung des Datenbank-Verzeichnisses (z. B. auf ein Netzlaufwerk oder Cloud-Sync-Ordner) inklusive Vorab-Inspektion, automatischer Netzwerk-Erkennung und Multi-User-Peer-Polling.
-- **Fachlicher Zweck / Business Value:** Ermöglicht das gemeinsame Arbeiten an Familienstammbäumen über geteilte Verzeichnisse oder lokale Netzwerke mit transparenter Sichtbarkeit aktiver Sitzungen und automatischem Reload bei externen Änderungen.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Anwender können das Zielverzeichnis in den Einstellungen (`⚙️ Einstellungen` -> `Speicherort`) inspizieren (`inspect_storage_directory`), bevor sie den Speicherort wechseln (`change_storage_directory`).
-  2. Ist der konfigurierte benutzerdefinierte Pfad nicht erreichbar, fällt die Anwendung sicher auf das lokale Standardverzeichnis zurück und signalisiert dies über `is_fallback_active` und `storage_warning`.
-  3. Über `poll_storage_sync_state` werden Änderungen an Stammbäumen (`genealogy_fingerprint`), Design-Dokumenten (`design_doc_timestamps`) sowie aktive Peer-Sitzungen (mit konfigurierbarem Anzeigenamen) erkannt und beim Beenden über `close_peer_session` sauber abgemeldet.
-- **Technische Spezifikation:** Siehe [SPEC-TRM-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-005---req-trm-005)
+#### REQ-TRM-005: Configurable Storage Location & Peer Synchronization
+- **Title & Summary:** Relocation of the database directory (e.g., to a mapped network drive, UNC share, or cloud-sync folder) including pre-inspection, automatic network detection, and multi-user peer polling.
+- **Business Value:** Enables collaborative work on shared family tree folders or local networks with transparent visibility of active sessions and automatic reloads on external changes.
+- **Acceptance Criteria & Business Rules:**
+  1. Users can inspect the target directory in Settings (`⚙️ Settings` → `Storage & Data`) via `inspect_storage_directory` before switching (`change_storage_directory`) with transfer modes (`move`, `copy`, `switch`).
+  2. If the configured custom path is unreachable, the app safely falls back to the local default directory and surfaces `is_fallback_active` and `storage_warning`.
+  3. Via `poll_storage_sync_state`, external changes to trees (`genealogy_fingerprint`) and design documents (`design_doc_timestamps`) as well as active peer sessions (with configurable display name) are detected; sessions deregister cleanly on exit via `close_peer_session`.
+  4. On mapped network drives and UNC paths (`is_network_path`), SQLite automatically switches to Rollback Journal mode (`PRAGMA journal_mode = DELETE`) for safe SMB operation.
+- **Technical Specification:** See [SPEC-TRM-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-005---req-trm-005)
 
-#### REQ-TRM-006: Lokale Baum-Backups & Komplettsicherung
-- **Titel & Kurzbeschreibung:** Erstellen, Auflisten, Wiederherstellen und Löschen von Sicherungskopien einzelner Stammbäume sowie Export einer Komplettsicherung aller Datenbanken.
-- **Fachlicher Zweck / Business Value:** Bietet Endanwendern direkte, selbstständige Datensicherung und Punkt-Wiederherstellung ohne manuelles Hantieren mit SQLite-Dateien im Dateisystem.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Für den aktiven Stammbaum können jederzeit manuelle Backups angelegt (`create_tree_backup`), aufgelistet (`list_tree_backups`), wiederhergestellt (`restore_tree_backup`) und gelöscht (`delete_tree_backup`) werden.
-  2. Beim Wiederherstellen eines Backups wird die aktive SQLite-Verbindung sicher geschlossen, die Datei zurückgespielt und der Zustand im Frontend neu geladen.
-  3. Über `backup_all_databases` lassen sich sämtliche Stammbaum-Datenbanken des aktuellen Speicherorts gesammelt in ein gewähltes Zielverzeichnis sichern.
-- **Technische Spezifikation:** Siehe [SPEC-TRM-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-006---req-trm-006)
-
----
-
-### 2.2 Personen- & Beziehungsstammdaten (DAT)
-
-#### REQ-DAT-001: Personen-Erfassung & Inkrementelle XREF-Generierung
-- **Titel & Kurzbeschreibung:** Neuanlage von Einzelpersonen (unabhängig oder verknüpft) mit automatischer Vergabe eindeutiger GEDCOM-konformer XREF-Bezeichner.
-- **Fachlicher Zweck / Business Value:** Gewährleistet lückenlose Normierung und Kompatibilität mit dem GEDCOM-Standard ohne manuelle ID-Kollisionsprüfungen.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Unterstützt Anlage als Einzelperson, Kind eines Paares, Elternteil oder Partner einer Person.
-  2. Die neue ID wird über das Backend als höchste existierende numerische Folge im Format `@I<Nr>@` (z. B. `I1`, `I245`) ermittelt.
-  3. Erfassung von Vorname, Nachname, Geschlecht (`M`, `F`, `U`), Geburtsdatum, Geburtsort, Sterbedatum und Sterbeort.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001)
-
-#### REQ-DAT-002: Tabellarische Batch-Editierung & Validierungs-Engine
-- **Titel & Kurzbeschreibung:** Direkte Inline-Bearbeitung von Personendaten im Tabellenmodus mit Validierungsprüfung und atomarer Speicherung.
-- **Fachlicher Zweck / Business Value:** Ermöglicht Massenkorrekturen und rasche Datenpflege bei großen Genealogie-Beständen mit sofortiger Fehleranzeige.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Modifizierte Zellen werden im Frontend als Arbeitsentwurf gepuffert.
-  2. IDs müssen zwingend valide GEDCOM-XREFs sein (Regex: `^@?[A-Za-z0-9_:-]+@?$`).
-  3. Bei ID-Änderung werden alle relationalen Fremdschlüssel (`families`, `parent_child`, `events`, `root_ancestors`, `proband_henry_codes`, `design_layouts`) konsistent kaskadierend umbenannt.
-  4. Die Speicherung aller Änderungen erfolgt atomar in einer einzigen Datenbanktransaktion.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-002---req-dat-002)
-
-#### REQ-DAT-003: Eltern-Kind-Verknüpfung mit Zyklus- & Rekursionserkennung
-- **Titel & Kurzbeschreibung:** Zuweisung und Modifikation von Vater und Mutter mit Vorab-Prüfung gegen genealogische Schleifen.
-- **Fachlicher Zweck / Business Value:** Schützt die Datenbankintegrität vor biologisch und logisch unmöglichen Zyklen (z. B. eine Person wird ihr eigener Großelternteil).
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Vor dem Speichern prüft eine Tiefen- oder Breitensuche, ob das Kind bereits in der Ahnenlinie des vorgeschlagenen Elternteils existiert.
-  2. Selbstreferenzen (`Kind == Elternteil`) werden sofort abgewiesen.
-  3. Bei Erkennung einer Rekursion wird die Operation mit einer Fehlermeldung abgebrochen und die Datenbank verbleibt unverändert.
-  4. Nach erfolgreicher Modifikation werden die Henry-Codes aller aktiven Probanden automatisch neu berechnet.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-003---req-dat-003)
-
-#### REQ-DAT-004: Partnerschafts- und Ehedaten-Management
-- **Titel & Kurzbeschreibung:** Verknüpfung, Bearbeitung und Auflösung von Ehen und Lebenspartnerschaften inklusive Scheidungsstatus.
-- **Fachlicher Zweck / Business Value:** Vollständige Abbildung komplexer Familienverhältnisse über mehrere Generationen und Zweige.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Zu jeder Partnerverbindung können Heiratsdatum, Scheidungsdatum und ein explizites Scheidungsflag hinterlegt werden.
-  2. Partner können interaktiv neu miteinander verknüpft werden; dabei wird ein neuer Familiendatensatz angelegt.
-  3. Eine Familie kann aufgelöst werden (`unlink_family`), wodurch die Partner-Verknüpfung gelöscht wird, während die Personen erhalten bleiben.
-  4. Kinder können direkt zu einer Familie hinzugefügt oder entfernt werden.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004)
-
-#### REQ-DAT-005: Audit- & Revisionsfelder (GEDCOM CHAN / UID)
-- **Titel & Kurzbeschreibung:** Automatische Nachführung von Änderungszeitstempeln und eindeutigen Identifikatoren bei Modifikationen.
-- **Fachlicher Zweck / Business Value:** Revisionssicherheit und Synchronisierbarkeit bei anschließendem GEDCOM-Export.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Bei Neuanlage einer Person ohne UID wird automatisch eine UUID v4 im Feld `_UID` persistiert.
-  2. Jede Bearbeitung aktualisiert das Tag `CHAN` mit aktuellem Datum und Uhrzeit im Format `DD MMM YYYY / HH:MM:SS`.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005)
-
-#### REQ-DAT-006: Einzel- & Zweig-Löschung mit Backup-Sicherung
-- **Titel & Kurzbeschreibung:** Vollständiges Löschen einzelner Personen oder ganzer isolierter Familienzweige aus der Datenbank inklusive automatischer `.bak`-Snapshot-Erstellung und relationaler Kaskadenbereinigung.
-- **Fachlicher Zweck / Business Value:** Sicheres Entfernen fehlerhafter oder irrelevanter Datenbestände ohne Risiko eines Datenverlusts und ohne Verbleib von verwaisten Familien- oder Beziehungsfragmenten.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Vor Ausführung jeder Löschung muss automatisch ein Backup-Snapshot der aktiven `.db`-Datei (`<treename>_<action>_<timestamp>.db.bak`) im Datenbankverzeichnis angelegt werden.
-  2. Kaskadierende Bereinigung aller abhängigen Datensätze: `parent_child`, `families`, `events`, `research_tasks`, `root_ancestors` und `proband_henry_codes`.
-  3. Familien, die nach dem Entfernen der Person(en) weder Partner noch Kinder besitzen, werden automatisch entfernt.
-  4. Die Benutzeroberfläche erzwingt einen 2-stufigen Sicherheitsdialog mit Standardfokus auf der Abbrechen-Schaltfläche.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-006---req-dat-006)
-
-#### REQ-DAT-007: Selektiver Personen-Merge mit Konfliktlösung
-- **Titel & Kurzbeschreibung:** Interaktive Zusammenführung zweier Personendatensätze (Ziel- und Quell-Eintrag) über eine Vergleichsmaske mit feldweiser Attributübernahme, Eltern- und Partner-Auflösung sowie automatischer Revisionsnotiz.
-- **Fachlicher Zweck / Business Value:** Bereinigung von Dubletten und Konsolidierung isolierter Fragmente mit dem Hauptstammbaum unter voller Kontrolle über divergierende Werte.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Die Benutzeroberfläche bietet eine zweispaltige Gegenüberstellung von Ziel (bleibt erhalten) und Quelle (wird aufgelöst) mit Rollentausch-Funktion (`⇄`).
-  2. Selektive Übernahme via Radio-Pills für Vorname, Nachname, Geschlecht, Geburtsdatum/-ort, Sterbedatum/-ort.
-  3. Konfigurierbare Eltern-Übernahme (`target`, `source`, `none`) und Auflösung doppelter Ehepartner (`merge` vs. `keep_separate`).
-  4. Checklisten-Auswahl zu übernehmender Ereignisse (`events`) und automatische Generierung einer Revisionsnotiz zur Dokumentation der Quell-ID und verworfener Werte.
-  5. Atomare Transaktion mit automatischer `.bak`-Datenbanksicherung und Neuberechnung der Henry-Codes.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-007 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-007---req-dat-007)
-
-#### REQ-DAT-008: Mehrsprachige Datums-Normalisierung & Konfigurierbare Formatierung
-- **Titel & Kurzbeschreibung:** Tolerante Erfassung und mehrsprachiges Parsing von Datumsangaben im Frontend und Backend, kanonische Speicherung im GEDCOM-5.5.1-Format sowie benutzerdefinierte Anzeigeformatierung.
-- **Fachlicher Zweck / Business Value:** Verhindert inkonsistente Datumsstrings bei internationaler Nutzung, stellt volle GEDCOM-Konformität bei Import/Export sicher und erlaubt jedem Anwender sein bevorzugtes Datumsformat.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Eingaben in Datumsfeldern (`DateInput.vue`) akzeptieren lokalisierte Monatsnamen (DE, EN, FR, PT), numerische Formate (`DD.MM.YYYY`, `YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`) sowie GEDCOM-Qualifier (`ABT`, `CAL`, `EST`, `BEF`, `AFT`, `BET ... AND ...`, `FROM ... TO ...`, `INT`, Phrasen in Klammern).
-  2. Beim Verlassen des Eingabefelds sowie bei GEDCOM-Import/-Export und Datenbank-Speicherung werden gültige Datumsausdrücke in das kanonische GEDCOM-Format (englische 3-Buchstaben-Monate in Großbuchstaben, z. B. `14 NOV 2026`) normalisiert (`gedcom_date.rs`, `useDateFormat.ts`).
-  3. In den Einstellungen kann der Anwender zwischen automatischer Sprachanpassung (`locale`) und expliziten Formaten (`dd.mm.yyyy`, `yyyy-mm-dd`, `dd/mm/yyyy`, `mm/dd/yyyy`, `dd_mmm_yyyy`, `gedcom`) wählen.
-- **Technische Spezifikation:** Siehe [SPEC-DAT-008 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-008---req-dat-008)
+#### REQ-TRM-006: Local Tree Backups & Full Database Archive
+- **Title & Summary:** Creating, listing, restoring, and deleting snapshots of individual family trees, plus exporting a combined backup of all databases.
+- **Business Value:** Gives end users direct, self-service data protection and point-in-time recovery without manually manipulating SQLite files on disk.
+- **Acceptance Criteria & Business Rules:**
+  1. Manual backups of the active tree can be created (`create_tree_backup`), listed (`list_tree_backups`), restored (`restore_tree_backup`), and deleted (`delete_tree_backup`) at any time.
+  2. When restoring a backup, the active SQLite connection is safely closed, the file is restored, and frontend state is reloaded.
+  3. `backup_all_databases` copies all tree databases in the current storage directory into a chosen destination folder.
+- **Technical Specification:** See [SPEC-TRM-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-006---req-trm-006)
 
 ---
 
-### 2.3 Genealogische Berechnungen & Algorithmen (ALG)
+### 2.2 Person & Relationship Master Data (DAT)
 
-#### REQ-ALG-001: Multi-Probanden-Verwaltung (Multi-Root) & Zentrale Stämme
-- **Titel & Kurzbeschreibung:** Parallele Definition mehrerer Stammahnen (Probanden) mit individuellen Start-Codes und Metadaten sowie zentrale Verwaltung benannter, hierarchischer **Stämme & Substämme** (`lineage_branches`).
-- **Fachlicher Zweck / Business Value:** Ermöglicht die zeitgleiche Auswertung verschiedener Familienzweige innerhalb eines Stammbaums sowie eine einheitliche fachliche Benennung, Farbkodierung und Kürzelvergabe von Stämmen quer durch alle Ansichten und Exporte.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Beliebig viele Personen können als Stammahn in `root_ancestors` deklariert werden; jeder Stammahn besitzt Startkürzel (`starting_code`) sowie optionale Hauptstamm-Metadaten (`name`, `short_code`, `color`, `notes`).
-  2. Pro Stammahn können beliebig viele benannte Stämme/Substämme in `lineage_branches` (`root_person_id`, `anchor_person_id`, `name`, `short_code`, `color`, `notes`) gepflegt werden; eindeutiger Schlüssel pro Stammahn und Ankerperson (`UNIQUE(root_person_id, anchor_person_id)`).
-  3. Hierarchie- und Abstammungsauflösung erfolgen zentral über `resolveLineageBranchIndex` (`src/domain/lineage/branchHierarchy.ts`) gemäß aktiver Linienführung (`patrilinear` / `matrilinear` / `oldest_branch`), inklusive Vererbung der Stammzugehörigkeit auf direkte Nachkommen bis zu einem tieferen Substamm.
-  4. Die Benutzeroberfläche stellt Probanden als Umschalt-Tabs in der oberen Navigationsleiste dar und kaskadiert Personen-Umbenennungen, -Merges und -Löschungen konsistent auf `root_ancestors` und `lineage_branches`.
-- **Technische Spezifikation:** Siehe [SPEC-ALG-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001)
+#### REQ-DAT-001: Person Entry & Incremental XREF Generation
+- **Title & Summary:** Creation of individuals (standalone or linked) with automatic assignment of unique GEDCOM-compliant XREF identifiers.
+- **Business Value:** Guarantees consistent normalization and GEDCOM compatibility without manual ID collision checks.
+- **Acceptance Criteria & Business Rules:**
+  1. Supports creation as an independent person, child of a couple, parent, or spouse of an existing person.
+  2. The backend determines the next available numeric ID in `@I<Nr>@` format (e.g., `I1`, `I245`).
+  3. Captures given name, surname, sex (`M`, `F`, `U`), birth date, birth place, death date, and death place.
+- **Technical Specification:** See [SPEC-DAT-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001)
 
-#### REQ-ALG-002: Chronologische & Patrilineare/Matrilineare Henry-Code-Berechnung
-- **Titel & Kurzbeschreibung:** Automatische Vergabe von Henry-Codes entlang der Abstammungslinie mit Zyklenvermeidung und chronologischer Geschwistersortierung.
-- **Fachlicher Zweck / Business Value:** Standardisierte genealogische Ordnung zur eindeutigen hierarchischen Kennzeichnung jeder Person im Verhältnis zum Stammahn.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Standardmäßig patrilineare Vererbung über den Vater (`husband_id`).
-  2. Befindet sich der Vater nicht im Stammbaum oder ist der Proband weiblich, erfolgt matrilinearer Fallback über die Mutter (`wife_id`).
-  3. Geschwister innerhalb einer Familie werden chronologisch nach ihrem Geburtsdatum (Jahr, Monat, Tag) sortiert, bevor der Code-Suffix vergeben wird.
-  4. Code-Suffixe: Kinder 1–9 erhalten `1`–`9`, Kind 10 erhält `A`, Kind 11 `B` bis Kind 20 `K`; ab 21 `X<Nr>`.
-  5. Bereits besuchte Personen werden nicht erneut traversiert (strikter Zyklenschutz).
-- **Technische Spezifikation:** Siehe [SPEC-ALG-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-002---req-alg-002)
+#### REQ-DAT-002: Tabular Batch Editing & Validation Engine
+- **Title & Summary:** Direct inline editing of person records in Table View with validation checks and atomic persistence.
+- **Business Value:** Enables rapid bulk corrections and data entry across large genealogical datasets with immediate error feedback.
+- **Acceptance Criteria & Business Rules:**
+  1. Modified cells are buffered as a working draft in the frontend.
+  2. IDs must strictly match valid GEDCOM XREFs (regex: `^@?[A-Za-z0-9_:-]+@?$`).
+  3. When an ID changes, all relational foreign keys (`families`, `parent_child`, `events`, `root_ancestors`, `lineage_branches`, `proband_henry_codes`, `design_*`) are renamed in a consistent cascade.
+  4. All edits are persisted atomically within a single database transaction.
+- **Technical Specification:** See [SPEC-DAT-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-002---req-dat-002)
 
-#### REQ-ALG-003: Kürzester Verwandtschaftspfad (A*- & BFS-Graphsuche)
-- **Titel & Kurzbeschreibung:** Berechnung und Visualisierung des kürzesten Verwandtschaftspfades zwischen zwei beliebigen Personen im Stammbaum.
-- **Fachlicher Zweck / Business Value:** Liefert Anwendern den direkten Nachweis, wie zwei Personen miteinander verwandt oder verschwägert sind.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Graph-Traversierung über Eltern-, Kind- und optional Partnerbeziehungen.
-  2. Backend: A*-Algorithmus über `petgraph` zur deterministischen Pfadberechnung.
-  3. Frontend: Breitensuche mit interaktiver Klick-Navigation und farblicher Hervorhebung im Canvas-Stammbaum.
-- **Technische Spezifikation:** Siehe [SPEC-ALG-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-003---req-alg-003)
+#### REQ-DAT-003: Parent-Child Linking with Cycle & Recursion Detection
+- **Title & Summary:** Assigning and modifying father and mother links with pre-save validation against genealogical loops.
+- **Business Value:** Protects database integrity against biologically and logically impossible cycles (e.g., a person becoming their own grandparent).
+- **Acceptance Criteria & Business Rules:**
+  1. Before saving, a graph traversal checks whether the child already appears in the proposed parent's ancestry.
+  2. Self-references (`child == parent`) are rejected immediately.
+  3. If a recursion is detected, the operation aborts with an error message and the database remains unchanged.
+  4. After successful modification, Henry codes for all active probands are recalculated automatically.
+- **Technical Specification:** See [SPEC-DAT-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-003---req-dat-003)
 
----
+#### REQ-DAT-004: Partnership & Marriage Data Management
+- **Title & Summary:** Linking, editing, and dissolving marriages and partnerships including divorce status.
+- **Business Value:** Complete representation of complex family structures across multiple generations and branches.
+- **Acceptance Criteria & Business Rules:**
+  1. Marriage date, divorce date, and an explicit divorce flag can be stored per partner link.
+  2. Partners can be linked interactively, creating a new family record.
+  3. A family can be unlinked (`unlink_family`), removing the partnership link while preserving both individuals.
+  4. Children can be added to or removed from a family directly.
+- **Technical Specification:** See [SPEC-DAT-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004)
 
-### 2.4 Benutzeroberfläche & Views (UI)
+#### REQ-DAT-005: Audit & Revision Fields (GEDCOM CHAN / UID)
+- **Title & Summary:** Automatic maintenance of modification timestamps and unique identifiers on edits.
+- **Business Value:** Audit traceability and synchronization readiness for downstream GEDCOM exports.
+- **Acceptance Criteria & Business Rules:**
+  1. When creating a person without a UID, a UUID v4 is automatically persisted in `_UID`.
+  2. Every modification updates the `CHAN` tag with current date and time in `DD MMM YYYY / HH:MM:SS` format.
+- **Technical Specification:** See [SPEC-DAT-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005)
 
-#### REQ-UI-001: Interaktive Datentabelle mit Sortierung & Multi-Filtern
-- **Titel & Kurzbeschreibung:** Leistungsfähige Vollbild-Tabellenansicht mit globaler Schnellsuche, spaltenweiser Text- und Popover-Datumsfilterung, zentralem Stamm-Filter/-Spalte, Spaltensortierung und direkter 2-Spalten-Attributmatrix in den Einstellungen.
-- **Fachlicher Zweck / Business Value:** Schnelles Auffinden, Vergleichen und Selektieren von Personen aus großen Datenbeständen (> 10.000 Einträge) bei maximaler horizontaler und vertikaler Platzersparnis.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Spalten für ID, Nachname, Vorname, Geschlecht, Geburtsdatum/-ort, Sterbedatum/-ort, Stamm (`branch`), Henry-Code und Generation in einer `100vh`-Desktop-Shell mit Sticky-Header und angepinnter Paginierungsleiste.
-  2. Globale Schnellsuche (`tableQuickSearch`), optionaler Stamm-Filter (inkl. Toggle *„inkl. Unterstämme“* und Option *„Nur Vorlauf (ohne Stamm)“*) bei aktivem Stammahn sowie Sammel-Schaltfläche zum Zurücksetzen aller aktiven Filter; Datumsfilter (exakt, vor, nach) sind in kompakten Popovern im Spaltenkopf gekapselt.
-  3. In den Einstellungen werden Sichtbarkeit und Reihenfolge über eine direkt sichtbare 2-Spalten-Matrix (`In Tabelle` | `In Details` | `Reihenfolge`) gesteuert.
-  4. Klick auf Spaltenkopf schaltet zwischen aufsteigender, absteigender und Standard-Sortierung um (inkl. Stamm-Spalte mit Farbpunkt und Kurzcode).
-- **Technische Spezifikation:** Siehe [SPEC-UI-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001)
+#### REQ-DAT-006: Single & Branch Deletion with Automatic Backup
+- **Title & Summary:** Complete deletion of individual persons or entire isolated family branches from the database including automatic `.bak` snapshot creation and relational cascade cleanup.
+- **Business Value:** Safe removal of erroneous or irrelevant datasets without risk of data loss or orphaned family/relationship fragments.
+- **Acceptance Criteria & Business Rules:**
+  1. Before executing any deletion, a backup snapshot of the active `.db` file (`<treename>_<action>_<timestamp>.db.bak`) must be created automatically in the database directory.
+  2. Cascading cleanup of all dependent records: `parent_child`, `families`, `events`, `research_tasks`, `root_ancestors`, `lineage_branches`, and `proband_henry_codes`.
+  3. Families left without partners or children after removal are deleted automatically.
+  4. The UI enforces a 2-step confirmation dialog with default focus on Cancel.
+- **Technical Specification:** See [SPEC-DAT-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-006---req-dat-006)
 
-#### REQ-UI-002: Infinite Canvas Stammbaum-Visualisierung
-- **Titel & Kurzbeschreibung:** Interaktiver grafischer Stammbaum mit stufenlosem Zoom, Panning, Stamm-Schnellsprung und Clusterung von Seitenästen.
-- **Fachlicher Zweck / Business Value:** Intuitive visuelle Exploration des Stammbaums von den Ahnen bis zu den Nachkommen inklusive sofortiger Orientierung nach definierten Familienzweigen.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Zoomfaktor von 20 % bis 250 % stufenlos steuerbar via Mausrad oder Kontrollleiste.
-  2. Seitenäste (Ehepartner, Eltern) können ein- und ausgeklappt werden.
-  3. Schaltfläche zum Nachladen von Eltern an der Baumwurzel, Schnell-Zentrierung auf den Stammahn sowie hierarchisches Schnell-Sprungmenü (`🌿 Zu Stamm springen…`) bei definierten Stämmen.
-  4. Knoten von Stamm-Ankern zeigen ein farbiges Stamm-Badge (`short_code || name` inkl. Hierarchie-Tooltip); Nachkommen innerhalb eines Stamms erhalten einen dezenten farbigen linken Akzentstreifen (`branch.color`).
-- **Technische Spezifikation:** Siehe [SPEC-UI-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)
+#### REQ-DAT-007: Selective Person Merge with Conflict Resolution
+- **Title & Summary:** Interactive consolidation of two person records (target and source) via a comparison modal with field-level attribute selection, parent/spouse resolution, and automatic revision note.
+- **Business Value:** Deduplication and consolidation of isolated fragments into the main tree with full control over diverging fields.
+- **Acceptance Criteria & Business Rules:**
+  1. The UI provides a two-column comparison between Target (retained) and Source (dissolved) with a role-swap control (`⇄`).
+  2. Selective adoption via radio pills for given name, surname, sex, birth date/place, and death date/place.
+  3. Configurable parent adoption (`target`, `source`, `none`) and resolution of shared spouses (`merge` vs. `keep_separate`).
+  4. Checklist selection of events (`events`) to transfer and automatic generation of a revision note documenting the source ID and discarded values.
+  5. Atomic transaction with automatic `.bak` backup and Henry code recalculation.
+- **Technical Specification:** See [SPEC-DAT-007 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-007---req-dat-007)
 
-#### REQ-UI-003: Slide-Over Detail-Drawer & Verwandtschafts-Inspector
-- **Titel & Kurzbeschreibung:** Einklappbare rechte Inspector-Seitenleiste (exklusiv in Tabellen- und Stammbaum-Ansicht) mit vollständiger Übersicht aller Attribute, Eltern, Partner, Kinder, Stamm-Verwaltung, Notizen und GEDCOM-Rohdaten.
-- **Fachlicher Zweck / Business Value:** Schneller Zugriff auf den genealogischen Kontext und die direkte Stamm-Zuordnung einer selektierten Person ohne Verlassen der aktuellen Hauptansicht und ohne Platzverlust im eingeklappten Zustand (`0px` Breite).
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Wird ausschließlich in der Tabellen- und Stammbaum-Ansicht eingeblendet (nicht im Design Studio oder Export) und beansprucht eingeklappt bzw. ohne Selektion `0px` Breite.
-  2. Schnellsprung (`@jump-to`) durch Klick auf Verwandte (Eltern, Partner, Kinder) sowie auf geerbte bzw. definierte Stamm-Anker im Lesemodus.
-  3. Direkte Verwaltung zentraler Stämme im Detail-Drawer: Für den aktiven Stammahn kann die selektierte Person direkt als neuer Stamm/Substamm angelegt, mit Eigenname/Kürzel/Farbe/Notizen bearbeitet oder als Stamm-Definition wieder aufgehoben werden.
-  4. Im Editiermodus stehen durchsuchbare Schnellauswahl-Picker (`.searchable-picker`) für Vater, Mutter, Ehepartner und Kinder sowie **ein einziger zentraler Speichern-Button** (`Alle Änderungen speichern`) im angepinnten Drawer-Footer bereit, der Lebensdaten, Eltern und Ehen atomar speichert.
-  5. Anzeige strukturierter GEDCOM-Tags und Freitextnotizen.
-- **Technische Spezifikation:** Siehe [SPEC-UI-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
-
-#### REQ-UI-004: Freie Schnellabfrage (Free Query Modal)
-- **Titel & Kurzbeschreibung:** Tastaturbedienbares Schnell-Suchfenster zur kombinierten Suche nach Name, Vorname, Geburtsdaten und ID.
-- **Fachlicher Zweck / Business Value:** Blitzschnelles Navigieren zu einer gesuchten Person im Stammbaum.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Live-Filterung während der Eingabe.
-  2. Klick auf ein Suchergebnis selektiert die Person und zentriert die Visualisierung.
-- **Technische Spezifikation:** Siehe [SPEC-UI-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-004---req-ui-004)
-
-#### REQ-UI-005: Vollständige Internationalisierung (DE / EN / FR / PT)
-- **Titel & Kurzbeschreibung:** Umschaltbare Mehrsprachigkeit für Deutsch, Englisch, Französisch und Portugiesisch über alle UI-Elemente, Datumsanzeigen, Exporte und Fehlermeldungen.
-- **Fachlicher Zweck / Business Value:** Zugänglichkeit für internationale Forscher und Familienmitglieder im deutschen, englischen, französischen und portugiesischen Sprachraum.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Zentrale Sprach-Registry (`src/locales/registry.ts`) mit Unterstützung für `de`, `en`, `fr` und `pt` inklusive BCP-47-Tag und LaTeX-Babel-Mapping.
-  2. Umschaltung in den Einstellungen oder über den `LanguageSelector` mit sofortiger Auswirkung ohne Neuladen und Persistierung in `localStorage`.
-  3. Vollständige Übersetzung aller Tabellentexte, Dialoge, Badges und Tooltips sowie automatisierte Schlüssel-Konsistenzprüfung beim Build (`npm run check:locales`).
-  4. Mehrsprachiges In-App-Anwenderhandbuch (`docs/user-guide/USER_GUIDE.de.md`, `USER_GUIDE.en.md`, optional weitere Locales) mit automatischer Übernahme der `currentAppLocale` beim Öffnen, Englisch-Fallback (`en`) für nicht übersetzte Sprachen, einem nicht-persistenten Sprachumschalter im Handbuch-Fenster sowie Konsistenzprüfung beim Build (`npm run check:guide`).
-- **Technische Spezifikation:** Siehe [SPEC-UI-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005)
-
-#### REQ-UI-006: Genealogische Statistik- & Analyse-Ansicht
-- **Titel & Kurzbeschreibung:** Interaktive Auswertungs-Ansicht mit D3.js-Visualisierungen zu Demografie, Familienstrukturen, Namen & Orten sowie Datenqualität & Implex-Analyse.
-- **Fachlicher Zweck / Business Value:** Liefert Familienforschern quantitative Einblicke in Lebenserwartung, Kinderzahlen, Namens-/Ortsverteilung und Datenlücken mit direktem Rücksprung zu den betroffenen Personen.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Globale Filterleiste nach Proband (`probandId`), optionalem Stamm (`branchId` inkl. *„inkl. Unterstämme“* und *„Nur Vorlauf“* bei gewähltem Stammahn), Geschlecht (`all` / `M` / `F`), Zeitraum (`yearFrom` / `yearTo`), exakten Daten (`onlyExactDates`) und Familiengruppierung (`couple` / `person`).
-  2. Vier strukturierte Analyse-Tabs: **Demografie** (`DemographicsTab.vue`), **Familien** (`FamiliesTab.vue`), **Namen & Orte** (`NamesPlacesTab.vue`) und **Qualität & Struktur** (`QualityStructureTab.vue`, inkl. Implex-/Ahnenschwund-Analyse sowie **Stamm-Vergleichstabelle** nach definierten Stämmen mit direkter/gesamter Personenzahl, Vollständigkeit und durchschnittlicher Lebensspanne).
-  3. Interaktive D3-Diagramme (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) und Stamm-Vergleichszeilen mit Klick-Drilldown in eine Personenliste, aus der direkt der Detail-Drawer oder die Datentabelle geöffnet werden kann.
-- **Technische Spezifikation:** Siehe [SPEC-UI-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006)
+#### REQ-DAT-008: Multilingual Date Normalization & Configurable Formatting
+- **Title & Summary:** Tolerant date entry and multilingual parsing across frontend and backend, canonical storage in GEDCOM 5.5.1 format, and user-configurable display formatting.
+- **Business Value:** Prevents inconsistent date strings across international users, ensures full GEDCOM compliance on import/export, and lets each user pick their preferred display format.
+- **Acceptance Criteria & Business Rules:**
+  1. Inputs in date fields (`DateInput.vue`) accept localized month names (DE, EN, FR, PT), numeric formats (`DD.MM.YYYY`, `YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`), and GEDCOM qualifiers (`ABT`, `CAL`, `EST`, `BEF`, `AFT`, `BET ... AND ...`, `FROM ... TO ...`, `INT`, parenthesized phrases).
+  2. On blur as well as during GEDCOM import/export and database writes, valid date expressions normalize to canonical GEDCOM format (uppercase 3-letter English months, e.g., `14 NOV 2026`) via `gedcom_date.rs` and `useDateFormat.ts`.
+  3. In Settings, users can choose between locale-adaptive (`locale`) and explicit formats (`dd.mm.yyyy`, `yyyy-mm-dd`, `dd/mm/yyyy`, `mm/dd/yyyy`, `dd_mmm_yyyy`, `gedcom`).
+- **Technical Specification:** See [SPEC-DAT-008 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-008---req-dat-008)
 
 ---
 
-### 2.5 Stammbaum Design Studio (DSG)
+### 2.3 Genealogical Calculations & Algorithms (ALG)
 
-#### REQ-DSG-001: Automatisches hierarchisches Pedigree-Layout & Wuchsrichtung
-- **Titel & Kurzbeschreibung:** Berechnung ästhetischer, kollisionsfreier Kontur-Layouts mit konfigurierbarer Wuchsrichtung (`bottom_up` / `top_down`) und Abstammungspolicy (`patrilinear` / `matrilinear` / `oldest_branch`).
-- **Fachlicher Zweck / Business Value:** Erstellung druckreifer Stammbaum-Diagramme ohne mühsames manuelles Anordnen einzelner Karten.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Gruppierung von Geschwistern und Partnern in gemeinsamen horizontalen Bändern.
-  2. Automatische Kontur- und Sub-Lane-Berechnung (`contourLayoutEngine.ts`) zur Vermeidung von Überlappungen bei dichten Familienzweigen.
-  3. Konfigurierbare Wuchsrichtung (`bottom_up` oder `top_down`), Abstammungspolicy (`patrilinear`, `matrilinear`, `oldest_branch`) sowie anpassbare Abstände.
-- **Technische Spezifikation:** Siehe [SPEC-DSG-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-001---req-dsg-001)
+#### REQ-ALG-001: Multi-Proband Management (Multi-Root) & Central Branches
+- **Title & Summary:** Parallel definition of multiple root ancestors (probands) with custom starting codes and metadata, plus central management of named, hierarchical **Branches & Sub-Branches** (`lineage_branches`).
+- **Business Value:** Enables simultaneous analysis of multiple family lines within a single tree and consistent naming, color-coding, and short codes for branches across all views and exports.
+- **Acceptance Criteria & Business Rules:**
+  1. Any number of persons can be declared as root ancestors in `root_ancestors`, each with a `starting_code` and optional main-branch metadata (`name`, `short_code`, `color`, `notes`).
+  2. Any number of named branches/sub-branches per root ancestor can be maintained in `lineage_branches` (`root_person_id`, `anchor_person_id`, `name`, `short_code`, `color`, `notes`), enforced by `UNIQUE(root_person_id, anchor_person_id)`.
+  3. Hierarchy and lineage resolution run centrally via `resolveLineageBranchIndex` (`src/domain/lineage/branchHierarchy.ts`) according to the active lineage policy (`patrilinear` / `matrilinear` / `oldest_branch`), inheriting branch membership down to descendants until a deeper sub-branch is reached.
+  4. The UI renders probands as switchable tabs in the top navigation bar and cascades person renames, merges, and deletions consistently across `root_ancestors` and `lineage_branches`.
+- **Technical Specification:** See [SPEC-ALG-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001)
 
-#### REQ-DSG-002: Orthogonale & organische Linienführung, Track Assignment & Linienbrücken
-- **Titel & Kurzbeschreibung:** Rechtwinklige (`orthogonal_bus`) oder geschwungene (`organic_bezier`) SVG-Verbindungslinien mit Track Assignment, Implex-Auflösung, Wegpunkt-Korrekturen und optionalen Linienbrücken.
-- **Fachlicher Zweck / Business Value:** Klare, kreuzungsminimierte Nachverfolgbarkeit von Abstammungslinien zwischen Elterneinträgen und Kindern bzw. Gruppierungen von Kindern im Design Mode sowie im Bild-/Vektorexport.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Verbunden werden Elterneinträge mit ihren Kindern bzw. zusammenhängenden Gruppierungen von Kindern wahlweise über orthogonale Bus-Segmente (`orthogonal_bus`) oder organische Bezier-Kurven (`organic_bezier`).
-  2. Bei Implex-Fällen wird gemäß der gewählten `lineagePolicy` (Standard: `patrilinear`) bzw. der expliziten `implexActiveParentId`-Regel genau ein aktiver Elternstrang geroutet.
+#### REQ-ALG-002: Chronological & Patrilinear/Matrilinear Henry Code Calculation
+- **Title & Summary:** Automatic assignment of Henry codes along the descent line with cycle protection and chronological sibling sorting.
+- **Business Value:** Standardized genealogical ordering for unambiguous hierarchical identification of every descendant relative to the root ancestor.
+- **Acceptance Criteria & Business Rules:**
+  1. Default patrilinear inheritance via the father (`husband_id`).
+  2. Matrilinear fallback via the mother (`wife_id`) if the father is absent from the tree or the proband is female.
+  3. Siblings within a family are sorted chronologically by birth date (year, month, day) before assigning code suffixes.
+  4. Code suffixes: children 1–9 receive `1`–`9`, child 10 receives `A`, child 11 `B` through child 20 `K`; from 21 onward `X<Nr>`.
+  5. Previously visited persons are never traversed again (strict cycle guard).
+- **Technical Specification:** See [SPEC-ALG-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-002---req-alg-002)
+
+#### REQ-ALG-003: Shortest Relationship Path (A* & BFS Graph Search)
+- **Title & Summary:** Calculation and visualization of the shortest kinship path between any two individuals in the family tree.
+- **Business Value:** Provides immediate proof of how any two people are related by blood or marriage.
+- **Acceptance Criteria & Business Rules:**
+  1. Graph traversal across parent, child, and optional spouse edges.
+  2. Backend: A* algorithm via `petgraph` for deterministic shortest-path computation.
+  3. Frontend: Breadth-first search with interactive click navigation and color highlighting in the canvas tree.
+- **Technical Specification:** See [SPEC-ALG-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-003---req-alg-003)
+
+---
+
+### 2.4 User Interface & Views (UI)
+
+#### REQ-UI-001: Interactive Data Table with Sorting & Multi-Filters
+- **Title & Summary:** High-performance full-viewport table view with global quick search, column text and popover date filtering, central branch filter/column, sorting, and a direct 2-column attribute matrix in Settings.
+- **Business Value:** Fast discovery, comparison, and selection across large datasets (> 10,000 records) with maximum horizontal and vertical space efficiency.
+- **Acceptance Criteria & Business Rules:**
+  1. Columns for ID, surname, given name, sex, birth date/place, death date/place, branch (`branch`), Henry code, and generation inside a `100vh` desktop shell with sticky header and pinned pagination bar.
+  2. Global quick search (`tableQuickSearch`), optional branch filter (including *Include sub-branches* and *Pre-branch only*) when a proband is active, and a reset-all-filters button; date filters (exact, before, after) are encapsulated in compact header popovers.
+  3. Settings controls visibility and order via a 2-column matrix (`In Table` | `In Details` | `Order`).
+  4. Clicking a column header cycles through ascending, descending, and default sort order (including the Branch column with color dot and short code).
+- **Technical Specification:** See [SPEC-UI-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001)
+
+#### REQ-UI-002: Infinite-Canvas Family Tree Visualization
+- **Title & Summary:** Interactive graphical family tree with smooth zoom, panning, branch quick-jump, and collapsible side-branch clusters.
+- **Business Value:** Intuitive visual exploration from ancestors to descendants with immediate orientation across defined family branches.
+- **Acceptance Criteria & Business Rules:**
+  1. Smooth zoom range from 20% to 250% via mouse wheel or floating toolbar controls.
+  2. Side branches (spouses, parents) can be expanded and collapsed.
+  3. Controls to load parents at the tree root, recenter on the root ancestor, and jump directly to central branches (`🌿 Jump to Branch…`).
+  4. Branch anchor nodes display a colored badge (`short_code || name` with hierarchy tooltip); descendants inside a branch receive a subtle colored left accent strip (`branch.color`).
+- **Technical Specification:** See [SPEC-UI-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)
+
+#### REQ-UI-003: Slide-Over Detail Drawer & Kinship Inspector
+- **Title & Summary:** Collapsible right-hand inspector sidebar (exclusively in Table and Tree views) showing all attributes, parents, spouses, children, branch management, notes, and raw GEDCOM data.
+- **Business Value:** Rapid access to genealogical context and branch assignment for a selected person without leaving the active view and with zero wasted space when collapsed (`0px` width).
+- **Acceptance Criteria & Business Rules:**
+  1. Rendered exclusively in Table and Family Tree views (not in Design Studio or Export), consuming `0px` when collapsed or with no selection.
+  2. Quick jump (`@jump-to`) when clicking relatives (parents, spouses, children) or inherited/defined branch anchors in read mode.
+  3. Direct central branch management in the drawer: for the active root ancestor, the selected person can be defined, edited (name, short code, color, notes), or removed as a branch/sub-branch.
+  4. Edit mode provides searchable pickers (`.searchable-picker`) for father, mother, spouses, and children, plus **a single central save button** (`Save All Changes`) in the pinned footer persisting vital data, parents, and marriages atomically.
+  5. Displays structured GEDCOM tags and free-text notes.
+- **Technical Specification:** See [SPEC-UI-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
+
+#### REQ-UI-004: Free Quick Query Modal
+- **Title & Summary:** Keyboard-friendly quick search dialog for combined queries across surname, given name, birth data, and ID.
+- **Business Value:** Instant navigation to any searched person in the tree.
+- **Acceptance Criteria & Business Rules:**
+  1. Live filtering as the user types.
+  2. Clicking a search hit selects the person and centers the visualization.
+- **Technical Specification:** See [SPEC-UI-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-004---req-ui-004)
+
+#### REQ-UI-005: Full Internationalization (DE / EN / FR / PT)
+- **Title & Summary:** Runtime-switchable localization for German, English, French, and Portuguese across all UI elements, date displays, exports, user guide, and error messages.
+- **Business Value:** Accessibility for international researchers and family members across German, English, French, and Portuguese speaking regions.
+- **Acceptance Criteria & Business Rules:**
+  1. Central locale registry (`src/locales/registry.ts`) supporting `de`, `en`, `fr`, and `pt` with BCP-47 tags and LaTeX babel mappings.
+  2. Switchable in Settings or via `LanguageSelector` with immediate effect without reload and persistence in `localStorage`.
+  3. Complete translation of all labels, dialogs, badges, and tooltips with automated build-time key parity verification (`npm run check:locales`).
+  4. Multilingual in-app User Guide (`docs/user-guide/USER_GUIDE.de.md`, `USER_GUIDE.en.md`, optionally additional locales) automatically opening in `currentAppLocale` with English (`en`) fallback for untranslated locales, a non-persistent language switcher in the guide toolbar, and build-time consistency verification (`npm run check:guide`).
+- **Technical Specification:** See [SPEC-UI-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005)
+
+#### REQ-UI-006: Genealogical Statistics & Analytics View
+- **Title & Summary:** Interactive analytics view with D3.js visualizations for demographics, family structures, names & places, and data quality & implex analysis.
+- **Business Value:** Gives genealogists quantitative insights into life expectancy, family sizes, name/place distributions, and data completeness with direct drilldown to affected individuals.
+- **Acceptance Criteria & Business Rules:**
+  1. Global filter bar by proband (`probandId`), optional branch (`branchId` including *Include sub-branches* and *Pre-branch only*), sex (`all` / `M` / `F`), period (`yearFrom` / `yearTo`), exact dates (`onlyExactDates`), and family grouping (`couple` / `person`).
+  2. Four structured tabs: **Demographics** (`DemographicsTab.vue`), **Families** (`FamiliesTab.vue`), **Names & Places** (`NamesPlacesTab.vue`), and **Quality & Structure** (`QualityStructureTab.vue`, including pedigree collapse/implex analysis and a **Branch Comparison Table** showing direct vs. total counts, completeness, and average lifespan per branch).
+  3. Interactive D3 charts (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) and branch comparison rows with click drilldown into a person list supporting direct jumps to the details drawer or data table.
+- **Technical Specification:** See [SPEC-UI-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006)
+
+---
+
+### 2.5 Family Tree Design Studio (DSG)
+
+#### REQ-DSG-001: Automatic Hierarchical Pedigree Layout & Growth Direction
+- **Title & Summary:** Calculation of aesthetic, collision-free contour layouts with configurable growth direction (`bottom_up` / `top_down`) and lineage policy (`patrilinear` / `matrilinear` / `oldest_branch`).
+- **Business Value:** Creation of print-ready family tree charts without tedious manual card placement.
+- **Acceptance Criteria & Business Rules:**
+  1. Grouping of siblings and spouses in shared horizontal generation bands.
+  2. Automatic contour and sub-lane calculation (`contourLayoutEngine.ts`) to eliminate overlaps in dense branches.
+  3. Configurable growth direction (`bottom_up` or `top_down`), lineage policy (`patrilinear`, `matrilinear`, `oldest_branch`), and adjustable spacing.
+- **Technical Specification:** See [SPEC-DSG-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-001---req-dsg-001)
+
+#### REQ-DSG-002: Orthogonal & Organic Edge Routing, Track Assignment & Line Bridges
+- **Title & Summary:** Orthogonal (`orthogonal_bus`) or curved (`organic_bezier`) SVG connector routing with track assignment, implex resolution, waypoint adjustments, and optional line bridges.
+- **Business Value:** Clear, crossing-minimized traceability of descent lines between parent cards and child groupings in Design Studio and image/vector exports.
+- **Acceptance Criteria & Business Rules:**
+  1. Connects parent entries with their children or contiguous child groupings via orthogonal bus segments (`orthogonal_bus`) or organic Bezier curves (`organic_bezier`).
+  2. In implex cases, exactly one active parent line is routed according to `lineagePolicy` (default: `patrilinear`) or explicit `implexActiveParentId` rules.
   3. **Track Assignment:**
-     - Jede horizontale Verbindung `C` definiert das gepolsterte Intervall `[min(x_start, x_end) - PADDING, max(x_start, x_end) + PADDING]`.
-     - Alle Verbindungen eines Korridors werden absteigend nach ihrer horizontalen Spannweite `abs(x_start - x_end)` sortiert.
-     - Greedy Track-Zuweisung verhindert horizontale Intervall-Überlappungen (**Bedingung A**) und Kreuzungen vertikaler Kind-Zuleitungen (**Bedingung B**). Manuelle Feinjustierungen werden als `EdgeWaypointRule` persistiert.
-  4. Unvermeidbare Schnittpunkte zwischen horizontalen und vertikalen Segmenten werden bei aktiviertem `enableLineBridges` als Halbkreis-Bogen (`bridgeRadius`) gerendert.
-- **Technische Spezifikation:** Siehe [SPEC-DSG-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-002---req-dsg-002)
+     - Each horizontal segment `C` defines a padded interval `[min(x_start, x_end) - PADDING, max(x_start, x_end) + PADDING]`.
+     - Edges in a corridor are sorted descending by horizontal span `abs(x_start - x_end)`.
+     - Greedy track assignment prevents horizontal interval overlaps (**Condition A**) and crossings with vertical child drops (**Condition B**). Manual adjustments are persisted as `EdgeWaypointRule`.
+  4. Unavoidable intersections between horizontal and vertical segments render as semicircular bridge arcs (`bridgeRadius`) when `enableLineBridges` is enabled.
+- **Technical Specification:** See [SPEC-DSG-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-002---req-dsg-002)
 
-#### REQ-DSG-003: Voll konfigurierbare Personenkarten & Dichteprofile
-- **Titel & Kurzbeschreibung:** Detaillierte Gestaltung von Kartenbreite, Dichteprofilen (`detail`, `standard`, `compact_years`, `narrow`), Typografie, Rahmenfarben, Schatten und angezeigten Datenfeldern.
-- **Fachlicher Zweck / Business Value:** Anpassung des visuellen Erscheinungsbildes mit sofortiger Live-Vorschau am echten Schaubild, ohne die Arbeitsfläche des Design Studios zu überfrachten.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Farben für männliche, weibliche und neutrale Personen getrennt konfigurierbar; Auswahl aus vier vorkonfigurierten Dichteprofilen (`detail`, `standard`, `compact_years`, `narrow`).
-  2. Optionale Einblendung von Geburts-/Sterbedatum, Lebensspanne, Henry-Code und Generation direkt über das Studio-Panel mit unmittelbarer Live-Vorschau auf der Canvas.
-  3. Alle kontextabhängigen Karten- und Gruppenaktionen sind an einem einzigen schwebenden HUD über der selektierten Karte/Gruppe gebündelt.
-- **Technische Spezifikation:** Siehe [SPEC-DSG-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-003---req-dsg-003)
+#### REQ-DSG-003: Fully Configurable Person Cards & Density Profiles
+- **Title & Summary:** Detailed customization of card width, density profiles (`detail`, `standard`, `compact_years`, `narrow`), typography, border colors, shadows, and displayed fields with live preview.
+- **Business Value:** Visual customization with instant live feedback directly on the chart without cluttering the Design Studio workspace.
+- **Acceptance Criteria & Business Rules:**
+  1. Separate color configuration for male, female, and neutral persons; selection among four preset density profiles (`detail`, `standard`, `compact_years`, `narrow`).
+  2. Optional display of birth/death dates, lifespan, Henry code, and generation directly from the studio panel with live canvas preview.
+  3. Contextual card and group actions are consolidated into a floating HUD above the selected card/group.
+- **Technical Specification:** See [SPEC-DSG-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-003---req-dsg-003)
 
-#### REQ-DSG-004: Hintergrundgestaltung & Medien-Asset-Persistierung
-- **Titel & Kurzbeschreibung:** Hinterlegen von Farben, Verläufen oder Wappen/Kartenbildern mit Deckkraft- und Skalierungsregelung sowie dedizierter Medien-Verwaltung.
-- **Fachlicher Zweck / Business Value:** Hochwertige optische Untermalung für Familienfeste und Chroniken ohne Duplizierung großer Bilddateien.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Import lokaler Bilddateien (PNG, JPG, SVG).
-  2. Dauerhafte, deduplizierte Speicherung der Bilddaten in der SQLite-Tabelle `media_assets` mit Referenzierung über `bg_asset_id` am Design-Dokument.
-  3. Frei justierbare Deckkraft (Opacity), Skalierung und Positionierung.
-- **Technische Spezifikation:** Siehe [SPEC-DSG-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-004---req-dsg-004)
+#### REQ-DSG-004: Background Styling & Media Asset Persistence
+- **Title & Summary:** Embedding colors, gradients, or family crests/background images with opacity and scaling controls plus dedicated media asset management.
+- **Business Value:** High-quality visual presentation for family reunions and chronicles without duplicating large image binaries.
+- **Acceptance Criteria & Business Rules:**
+  1. Import of local image files (PNG, JPG, SVG).
+  2. Persistent, deduplicated binary storage in the SQLite `media_assets` table referenced via `bg_asset_id` on the design document.
+  3. Freely adjustable opacity, scaling, and positioning.
+- **Technical Specification:** See [SPEC-DSG-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-004---req-dsg-004)
 
-#### REQ-DSG-005: Dokumenten-Persistenz (v2), Dateiverwaltung & Undo/Redo-Verlauf
-- **Titel & Kurzbeschreibung:** Speichern beliebig vieler strukturierter Design-Dokumente (`design_documents` mit Regel-Tabellen) pro Proband in SQLite, Anlegen neuer Designs, Öffnen/Exportieren externer JSON-Dateien sowie lückenlose Rückgängig-Funktion.
-- **Fachlicher Zweck / Business Value:** Sicheres Experimentieren mit visuellen Anordnungen ohne Datenverlust, strukturierte Regelverwaltung und nahtloser Austausch.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Speichern und Laden strukturierter Design-Dokumente in `design_documents` inklusive `design_person_rules`, `design_group_rules`, `design_subtree_mounts` und `design_edge_waypoints` (mit Legacy-Kompatibilität zu `design_layouts`).
-  2. Möglichkeit zum Anlegen eines neuen Entwurfs ("Neues Design") mit freier Stammahnen-Auswahl und Warnhinweis bei ungespeicherten Änderungen.
-  3. Beim Umschalten auf einen anderen Stammahnen werden ausschließlich Dokumente dieses spezifischen Stammahnen geladen bzw. ein initialer Zustand erzeugt.
-  4. Direktes Öffnen und Exportieren externer Design-Dateien (`.json`) über den nativen Dateidialog (`read_design_file`, `save_design_file`).
-  5. Undo/Redo-Stack im `useDesignStudioStore` für Regel-, Verschiebungs- und Stilanpassungen.
-- **Technische Spezifikation:** Siehe [SPEC-DSG-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-005---req-dsg-005)
+#### REQ-DSG-005: Document Persistence (v2), File I/O & Undo/Redo History
+- **Title & Summary:** Saving any number of structured design documents (`design_documents` with rule tables) per proband in SQLite, creating new designs, opening/exporting external JSON files, and full undo/redo history.
+- **Business Value:** Safe experimentation with visual layouts without data loss, structured rule persistence, and easy file exchange.
+- **Acceptance Criteria & Business Rules:**
+  1. Saving and loading structured design documents in `design_documents` together with `design_person_rules`, `design_group_rules`, `design_subtree_mounts`, and `design_edge_waypoints` (with legacy compatibility for `design_layouts`).
+  2. Creating a new draft ("New Design") with free root ancestor selection and unsaved-changes warning.
+  3. Switching root ancestors strictly loads only documents belonging to that root ancestor or generates an initial layout.
+  4. Direct opening and exporting of external `.json` design files via native OS file dialogs (`read_design_file`, `save_design_file`).
+  5. Undo/Redo stack in `useDesignStudioStore` for rule, position, and style edits.
+- **Technical Specification:** See [SPEC-DSG-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-005---req-dsg-005)
 
-#### REQ-DSG-006: Hierarchische Stamm- und Zweig-Layouts (Subtree Composition)
-- **Titel & Kurzbeschreibung:** Modulares, getrenntes Gestalten und Speichern von Nachkommenzweigen (`document_kind = 'subtree'`) sowie dynamische Einbettung im übergeordneten Master-Stammbaum als `inline`- oder `capsule`-Darstellung.
-- **Fachlicher Zweck / Business Value:** Ermöglicht die dezentrale oder schrittweise Bearbeitung großer Stammbäume, indem komplexe Familienzweige isoliert entworfen und im Gesamtbaum konsistent wiederverwendet werden können.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. **Zweig-Layouts (Subtree):** Ein Teilstamm zu einem beliebigen Nachkommen kann als eigenständiges Subtree-Design (`document_kind = 'subtree'`) mit eigenem Wurzelanker (`anchor_person_id`), individuellem Layout und lokalem Hintergrundbild separat gespeichert und verwaltet werden.
-  2. **Verknüpfung im Master-Layout:** Über `design_subtree_mounts` kann einer Person mit Nachkommen ein gespeichertes Zweig-Layout wahlweise im Modus `inline` (direkt eingebettet) oder `capsule` (kompakte Kapsel) zugeordnet werden.
-  3. **Dynamische Einbettung & Outward Push:** Die Szene berechnet (`sceneGraphBuilder.ts`, `contourLayoutEngine.ts`) die Geometrie des eingebetteten Zweigs und verdrängt Nachbarzweige kollisionsfrei nach außen.
-  4. **Lokale Wappen/Hintergründe:** Etwaige im Teilstamm hinterlegte Hintergrundbilder (`bg_asset_id`) werden am Zweiganker auf der Canvas gerendert.
-  5. **Schreibschutz im Master (Isolation):** Eingebettete Zweig-Karten sind im Master-Layout schreibgeschützt; ein Klick auf „Zweig bearbeiten“ wechselt nahtlos in das Subtree-Dokument.
-  6. **Bidirektionale Anbindung an zentrale Stämme (`lineage_branches`):** Definierte Stämme können im Bereich *„🌿 Stämme“* einzeln per 1-Klick oder gesammelt als Subtree-Dokument (unter Übernahme des Stammnamens) ausgelagert werden; umgekehrt lassen sich noch nicht registrierte Subtree-Anker als zentraler Stamm speichern. Das Lösen eines `subtreeMounts` entfernt nur die Layout-Verknüpfung, erhält aber die zentrale Stamm-Definition. Karten von Stamm-Ankern und Stamm-Nachkommen zeigen dezente Farbakzente.
-- **Technische Spezifikation:** Siehe [SPEC-DSG-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006)
+#### REQ-DSG-006: Hierarchical Master & Subtree Layouts (Subtree Composition)
+- **Title & Summary:** Modular, isolated design and storage of descendant subtrees (`document_kind = 'subtree'`) and dynamic embedding into a parent master chart in `inline` or `capsule` display mode.
+- **Business Value:** Enables incremental, modular maintenance of large family trees by designing complex branches independently and reusing them consistently inside the master chart.
+- **Acceptance Criteria & Business Rules:**
+  1. **Subtree Layouts:** Any descendant subtree can be saved and managed as an independent subtree design (`document_kind = 'subtree'`) with its own root anchor (`anchor_person_id`), layout rules, and local background image.
+  2. **Master Mounting:** Via `design_subtree_mounts`, a saved subtree can be mounted onto an anchor person in `inline` (fully embedded) or `capsule` (compact summary) mode.
+  3. **Dynamic Embedding & Outward Push:** Scene graph composition (`sceneGraphBuilder.ts`, `contourLayoutEngine.ts`) computes mounted subtree geometry and pushes adjacent master branches outward without collisions.
+  4. **Local Crests/Backgrounds:** Subtree `bg_asset_id` images render anchored to the mounted subtree region.
+  5. **Read-Only Isolation in Master:** Mounted subtree cards are read-only in the master view; clicking "Edit Branch" switches seamlessly into the subtree document.
+  6. **Bidirectional Sync with Central Branches (`lineage_branches`):** Central branches can be exported individually or in bulk as subtree documents (preserving branch names), and unregistered subtree anchors can be promoted to central branches. Unmounting a `subtreeMount` removes only the layout link while keeping the central branch definition intact. Anchor and descendant cards display subtle branch color accents.
+- **Technical Specification:** See [SPEC-DSG-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006)
 
-#### REQ-DSG-007: Verschlüsselter Projekt-Export & -Import (.lgproj)
-- **Titel & Kurzbeschreibung:** Passwortgeschützter Export und Import vollständiger Design-Projektbündel (Master-Dokument, verknüpfte Subtree-Dokumente, eingebettete Medien-Assets und Personendaten-Referenzen) als verschlüsselte `.lgproj`-Datei.
-- **Fachlicher Zweck / Business Value:** Ermöglicht den sicheren Austausch kompletter, gestalteter Stammbaum-Projekte inklusive Wappen/Bildern über unsichere Kanäle (E-Mail, Cloud).
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Der Anwender vergibt beim Export ein Passwort; die Nutzdaten werden mit **AES-256-GCM** verschlüsselt, wobei der Schlüssel per **PBKDF2-HMAC-SHA256** (100.000 Iterationen) und zufälligem Salt abgeleitet wird.
-  2. Die Binärdatei beginnt mit dem Magic-Header `LGPROJ01` und enthält Salt, Nonce und Chiffretext.
-  3. Beim Import (`import_encrypted_project`) wird das Passwort abgefragt, die Entschlüsselung verifiziert und das Design-Bundle (inklusive Medien-Assets) atomar in die Datenbank des aktiven Stammbaums übernommen.
-- **Technische Spezifikation:** Siehe [SPEC-DSG-007 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-007---req-dsg-007)
-
----
-
-### 2.6 Import & Differentieller Datenabgleich (IMP)
-
-#### REQ-IMP-001: Atomarer GEDCOM-Vollimport (5.5 / 5.5.1)
-- **Titel & Kurzbeschreibung:** Robuster Import ganzer GEDCOM-Dateien mit transaktionalem Ersetzen des Stammbaums.
-- **Fachlicher Zweck / Business Value:** Schnelle Migration bestehender Stammbäume aus Drittsoftware (z. B. Ahnenblatt, Ancestry, FamilySearch).
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Unterstützung von GEDCOM 5.5 und 5.5.1 (Level-Tags `INDI`, `FAM`, `CHIL`, `FAMC`, `FAMS`, `MARR`, `DIV`).
-  2. Vor dem Import werden Altdaten des aktiven Stammbaums atomar in einer Transaktion bereinigt.
-  3. Vollständige Extraktion aller Ereignisse und Rohdaten in das `json_data`-Feld.
-- **Technische Spezifikation:** Siehe [SPEC-IMP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
-
-#### REQ-IMP-002: Intelligentes GEDCOM-Staging & Matching
-- **Titel & Kurzbeschreibung:** Vorab-Analyse einer GEDCOM-Datei gegen den bestehenden Datenbestand ohne sofortiges Schreiben.
-- **Fachlicher Zweck / Business Value:** Erkennung von Dubletten und Veränderungen vor dem finalen Zusammenführen.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Berechnung eines Konfidenz-Scores basierend auf XREF-Gleichheit, Namensähnlichkeit und Übereinstimmung von Geburts-/Sterbedaten.
-  2. Klassifikation der Personen in "Zugeordnet" (Mapped) und "Neue Personen".
-- **Technische Spezifikation:** Siehe [SPEC-IMP-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-002---req-imp-002)
-
-#### REQ-IMP-003: Differentieller 3-Wege-Merge mit Konfliktlösung
-- **Titel & Kurzbeschreibung:** Feldweises Vergleichen und interaktives Auswählen von Übernahme-Werten (Datenbank vs. Importdatei).
-- **Fachlicher Zweck / Business Value:** Gezielte Pflege und Ergänzung bestehender Datensätze ohne unbeabsichtigtes Überschreiben valider Forschungsergebnisse.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Visualisierung von Feldern als "Identisch", "Ergänzung" oder "Konflikt".
-  2. Benutzer kann pro Feld entscheiden, ob der DB-Wert oder der Import-Wert übernommen wird.
-  3. Kaskadierende Pflege von Familien- und Eltern-Kind-Verbindungen.
-- **Technische Spezifikation:** Siehe [SPEC-IMP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003)
+#### REQ-DSG-007: Encrypted Project Export & Import (.lgproj)
+- **Title & Summary:** Password-protected export and import of complete design project bundles (master document, linked subtree documents, embedded media assets, and person references) as encrypted `.lgproj` files.
+- **Business Value:** Enables secure exchange of complete styled family tree projects including crests and images over untrusted channels (email, cloud storage).
+- **Acceptance Criteria & Business Rules:**
+  1. The user supplies a password on export; payloads are encrypted using **AES-256-GCM** with a key derived via **PBKDF2-HMAC-SHA256** (100,000 iterations) and random salt.
+  2. Binary files start with the magic header `LGPROJ01` followed by salt, nonce, and ciphertext.
+  3. On import (`import_encrypted_project`), the password is verified, decryption is authenticated, and the design bundle (including media assets) is imported atomically into the active tree's database.
+- **Technical Specification:** See [SPEC-DSG-007 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-007---req-dsg-007)
 
 ---
 
-### 2.7 Multi-Format-Export & Chronik-Erstellung (EXP)
+### 2.6 Import & Differential Data Reconciliation (IMP)
 
-#### REQ-EXP-001: GEDCOM-Teilmengen-Export
-- **Titel & Kurzbeschreibung:** Export standardkonformer GEDCOM-Dateien mit definierbarem Umfang (Gesamt, Nachkommen, Ahnen, Einzelliste).
-- **Fachlicher Zweck / Business Value:** Reibungsloser Datenaustausch mit anderen Forschern unter Schutz nicht gewünschter Zweige.
-- **Akzeptanzkriterien & Geschäftsregeln:**
+#### REQ-IMP-001: Atomic Full GEDCOM Import (5.5 / 5.5.1)
+- **Title & Summary:** Robust import of full GEDCOM files with transactional replacement of the active tree.
+- **Business Value:** Fast migration of existing family trees from third-party genealogy software (e.g., Ahnenblatt, Ancestry, FamilySearch).
+- **Acceptance Criteria & Business Rules:**
+  1. Supports GEDCOM 5.5 and 5.5.1 (`INDI`, `FAM`, `CHIL`, `FAMC`, `FAMS`, `MARR`, `DIV`).
+  2. Clears previous records of the active tree atomically within a single transaction before importing.
+  3. Extracts all additional events and raw tags into `json_data`.
+- **Technical Specification:** See [SPEC-IMP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
+
+#### REQ-IMP-002: Smart GEDCOM Staging & Matching
+- **Title & Summary:** Pre-analysis of a GEDCOM file against the existing database without modifying persisted records.
+- **Business Value:** Detection of duplicates and differences prior to committing a merge.
+- **Acceptance Criteria & Business Rules:**
+  1. Computes a match confidence score from XREF equality, name similarity, and birth/death date matching.
+  2. Classifies individuals into "Mapped" and "New Persons".
+- **Technical Specification:** See [SPEC-IMP-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-002---req-imp-002)
+
+#### REQ-IMP-003: Differential 3-Way Merge with Conflict Resolution
+- **Title & Summary:** Field-by-field comparison and interactive selection of target values (database vs. import file).
+- **Business Value:** Targeted maintenance and enrichment of existing records without accidentally overwriting validated research.
+- **Acceptance Criteria & Business Rules:**
+  1. Visualizes fields as "Identical", "Addition", or "Conflict".
+  2. Allows per-field selection between the DB value and the imported value.
+  3. Cascading reconciliation of family and parent-child relationships.
+- **Technical Specification:** See [SPEC-IMP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003)
+
+---
+
+### 2.7 Multi-Format Export & Chronicle Generation (EXP)
+
+#### REQ-EXP-001: Scoped GEDCOM Export
+- **Title & Summary:** Export of standard-compliant GEDCOM files with configurable scope (All, Descendants, Ancestors, SpecificList).
+- **Business Value:** Seamless data sharing with other researchers while protecting unrelated branches.
+- **Acceptance Criteria & Business Rules:**
   1. Scopes: `All`, `Descendants`, `Ancestors`, `SpecificList`.
-  2. Option zur Einbeziehung von Ehepartnern.
-  3. Standardkonforme Kopfzeile (`HEAD`) mit aktuellem Datumsstempel und Kodierung.
-- **Technische Spezifikation:** Siehe [SPEC-EXP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
+  2. Option to include spouses.
+  3. Standard-compliant `HEAD` header with current timestamp and encoding.
+- **Technical Specification:** See [SPEC-EXP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
 
-#### REQ-EXP-002: Strukturierter CSV-Export
-- **Titel & Kurzbeschreibung:** Tabellarischer Export mit anpassbaren Trennzeichen, optionalem UTF-8-BOM für Microsoft Excel und umschaltbarer Tabellen-/Rohtext-Vorschau.
-- **Fachlicher Zweck / Business Value:** Weiterverarbeitung der Genealogiedaten in Tabellenkalkulationen und Statistikprogrammen mit direkter visueller Tabellenkontrolle vor dem Export.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Einstellbare Trennzeichen: Komma, Semikolon, Tabulator.
-  2. Optionaler Byte-Order-Mark (`\u{FEFF}`) für native UTF-8-Erkennung in Excel.
-  3. Vollständige Namensauflösung für Vater und Mutter statt bloßer IDs sowie Umschalter zwischen gerenderter Tabellen-Vorschau und `.csv`-Rohtext.
-- **Technische Spezifikation:** Siehe [SPEC-EXP-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002)
+#### REQ-EXP-002: Structured CSV Export
+- **Title & Summary:** Tabular export with configurable delimiters, optional UTF-8 BOM for Microsoft Excel, and toggleable table/raw preview.
+- **Business Value:** Downstream analysis in spreadsheet and statistics tools with instant visual inspection before saving.
+- **Acceptance Criteria & Business Rules:**
+  1. Configurable delimiters: comma, semicolon, tab.
+  2. Optional Byte Order Mark (`\u{FEFF}`) for native UTF-8 detection in Excel.
+  3. Full plain-text name resolution for father and mother instead of raw IDs, plus toggle between rendered table preview and `.csv` raw text.
+- **Technical Specification:** See [SPEC-EXP-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002)
 
-#### REQ-EXP-003: Autarke interaktive HTML-Chronik
-- **Titel & Kurzbeschreibung:** Generierung einer eigenständigen, installationsfreien Single-File-HTML-Datei mit Suchfunktion, Stammbäumen und interaktivem Detail-Drawer.
-- **Fachlicher Zweck / Business Value:** Einfaches Teilen der Forschungsergebnisse mit Verwandten ohne Software-Installation inklusive bidirektionaler Verwandtschaftsnavigation im Detail-Drawer.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Alle Stile (CSS), Skripte (JS inklusive D3-Engine) und Datenstrukturen werden in einer einzigen `.html`-Datei gebündelt. Keine externen CDN- oder Netzanfragen.
-  2. Voll funktionsfähige clientseitige Volltextsuche und Stammbaum-Navigation im Browser.
-  3. Der Detail-Drawer (`#sidebar`) ist sowohl mobil als auch auf dem Desktop ein- und ausklappbar und bietet klickbare Sprunglinks (`jumpToHenry`) für Eltern, Implex-Verweise und eine vollständige Kinder-Liste.
-  4. Vollständige Plattformunabhängigkeit: Natives Öffnen und Ausführen ohne funktionale Einbußen lokal auf Desktop, Android- und iOS-Geräten (inklusive iOS Dateien-App/Quick Look, WhatsApp-Viewer, Offline-Dateien) sowie auf Webservern.
-  5. Touch- & Viewport-Optimierung: Viewport mit `viewport-fit=cover`, Mindestgröße von 44x44px für Steuerelemente und transparente SVG-Knoten-Hitboxen (`r=22`), Dynamic Viewport Units (`100dvh`), Safe-Area-Insets (`env(safe-area-inset-*)`) und `touch-action: none` auf dem SVG-Container gegen Gestenkonflikte. Auf mobilen Bildschirmen bleibt das Suchfeld stets vollflächig sichtbar und Vorschlagslisten öffnen unbeschnitten über dem Canvas, während Werkzeug-Aktionen in einem Touch-Kontextmenü (`[☰ Menü]`) gebündelt werden.
-  6. Resilientes State Management & Dateninjektion: Datenhaltung über isoliertes `<script type="application/json" id="tree-data-json">` und abgesicherter Speicher-Zugriff (`safeStorage` mit In-Memory-Fallback) zur Prävention von `SecurityError`-Abbrüchen in iOS-Sandboxes.
-  7. Mehrsprachige Export-Generierung (`de`, `en`, `fr`, `pt`) über `ExportLanguageSelect.vue` und `tLocale`, inklusive umschaltbarer Desktop- und Mobile-Vorschau (Portrait/Landscape) direkt im Export-Panel (`HtmlExportPane.vue`).
-  8. Optional hinterlegbare Ersteller-Informationen (Name, Kontakt/E-Mail), eingebettetes Favicon (`faviconIconLight.ts`) sowie ein optionales, direkt in die HTML-Chronik integriertes **Info- & Rückmeldeformular**, mit dem Leser Korrekturen oder Ergänzungen (Personendaten, Ehepartner, Kind oder allgemeine Hinweise) strukturiert erfassen und per E-Mail (`mailto:`) oder Zwischenablage übermitteln können.
-  9. **Zentrale Stämme im HTML-Export:** Sind für den exportierten Stammahn zentrale Stämme definiert, blendet die HTML-Chronik ein interaktives **„🌿 Stämme“**-Menü (Direktsprung zum Stamm-Anker, temporärer Ast-Fokus auf einen Stamm inkl. *„Alle Stämme anzeigen“*), Farbstreifen bzw. Stamm-Badges an den SVG-Knoten (über CSS-validierte Hex-Farben) sowie die Stamm-Zuordnung im Detail-Drawer ein.
-- **Technische Spezifikation:** Siehe [SPEC-EXP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003)
+#### REQ-EXP-003: Self-Contained Interactive HTML Chronicle
+- **Title & Summary:** Generation of a standalone, installation-free single-file HTML chronicle with search, trees, branch focus, interactive details drawer, and optional feedback form.
+- **Business Value:** Effortless sharing of research results with relatives without software installation, including bidirectional relationship navigation.
+- **Acceptance Criteria & Business Rules:**
+  1. All CSS, JavaScript (including D3 engine), and data structures are bundled into a single `.html` file with zero external CDN or network requests.
+  2. Fully functional client-side full-text search and tree navigation in the browser.
+  3. Collapsible details drawer (`#sidebar`) on both mobile and desktop with clickable jump links (`jumpToHenry`) for parents, implex references, and child lists.
+  4. Full cross-platform independence across desktop, Android, and iOS (including iOS Files/Quick Look, WhatsApp viewers, offline files) as well as web servers.
+  5. Touch & viewport hardening: `viewport-fit=cover`, minimum `44x44px` controls and transparent SVG hitboxes (`r=22`), `100dvh`, safe-area insets (`env(safe-area-inset-*)`), `touch-action: none` on SVG, full-width mobile search with floating suggestions, and compact touch menu (`[☰ Menu]`).
+  6. Resilient state & data injection: isolated `<script type="application/json" id="tree-data-json">` block and `safeStorage` wrapper with in-memory fallback preventing `SecurityError` crashes in iOS sandboxes.
+  7. Multilingual export generation (`de`, `en`, `fr`, `pt`) via `ExportLanguageSelect.vue` and `tLocale`, plus Desktop/Mobile preview switcher (portrait/landscape) in `HtmlExportPane.vue`.
+  8. Optional creator metadata (name, contact/email), embedded favicon (`faviconIconLight.ts`), and an optional integrated **Info & Feedback** form enabling readers to report corrections/additions (person data, spouse, child, general note) via `mailto:` or clipboard copy.
+  9. **Central Branches in HTML Export:** When central branches are defined for the exported root ancestor, the chronicle shows an interactive **🌿 Branches** menu (jump to branch anchor, isolated branch focus with *Show all branches* reset), color accents/badges on SVG nodes (validated hex colors), and branch assignment in the details drawer.
+- **Technical Specification:** See [SPEC-EXP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003)
 
-#### REQ-EXP-004: Hochauflösender Bild- & Vektorexport des Stammbaums
-- **Titel & Kurzbeschreibung:** Export des visualisierten Design-Stammbaums als SVG, hochauflösendes PNG oder PDF.
-- **Fachlicher Zweck / Business Value:** Erstellung von Druckvorlagen für Poster und Wandbilder.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Frei wählbarer Skalierungsfaktor (z. B. 2x, 3x) für gestochen scharfe Rastergrafiken.
-  2. Vektorbasierter SVG-Export für verlustfreie Weiterverarbeitung in Vektorgrafikprogrammen.
-- **Technische Spezifikation:** Siehe [SPEC-EXP-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004)
+#### REQ-EXP-004: High-Resolution Image & Vector Tree Export
+- **Title & Summary:** Export of the styled Design Studio tree as SVG or high-resolution PNG/JPG.
+- **Business Value:** Print-ready artwork for posters and wall charts.
+- **Acceptance Criteria & Business Rules:**
+  1. Selectable resolution scaling factor (e.g., 1x, 2x) for crisp raster exports.
+  2. Vector-based SVG export for lossless editing in vector graphics applications.
+- **Technical Specification:** See [SPEC-EXP-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004)
 
-#### REQ-EXP-005: 2+1-LaTeX-Familienbuch, AST-Masken & geschützter Buchverzeichnis-Sync
-- **Titel & Kurzbeschreibung:** Modulares 2+1-LaTeX-Buchsystem (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), ergänzt um ein schreibgeschütztes Starter-Projekt (`main.tex`), wiedererkennbare Intro-Dateien (`texte/intros/intro_*.tex` mit `% lg-anchor:`), AST-Masken-Engine (Standard- & Expertenmodus) und persistierte Buchkonfigurationen (`latex_book_configs`).
-- **Fachlicher Zweck / Business Value:** Ermöglicht fortlaufend aktualisierbare Familienbücher im professionellen Satz (`pdflatex` / `lualatex`): Generierter Code unter `export/` kann jederzeit risikofrei neu synchronisiert werden, während `main.tex` und manuell gepflegte Kapitel-Einleitungen unter `texte/intros/` dauerhaft Eigentum des Autors bleiben.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. **2+1-Buchstruktur (`export/`):**
-     - `export/lineagegraph-format.tex`: Konfliktfreie `\providecommand`-Makros inklusive dokumentierter Zeilenabstands-Multiplikatoren (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`), `stammEinleitung`, `\lgAfterIntroSep` und `\lgBranchHeading`.
-     - `export/stammfolge.tex`: Gesamtreihenfolge der Kapitel (optionales Vorfahren-Kapitel, optionale Stamm-Übersichtstabelle, Einbinden vorhandener Intros via `\lgLoadIntroIfExists{texte/intros/...}` sowie flaches `\input{export/stammbaum/...}` ohne verschachtelte rekursive `\input`-Ketten).
-     - `export/stammbaum/stamm_*.tex`: Modulare Stammdateien (`stamm_vorfahren.tex`, `stamm_hauptstamm.tex`, `stamm_<code_slug>.tex`) inklusive Generationeneinrückung, Genealogie-Symbolen und Personen-/Ortsregister (`\index` / `imakeidx`).
-  2. **Intro-Dateien mit stabilem Personen-Anker (`% lg-anchor:`):** Intro-Dateien werden primär als `texte/intros/intro_<stamm-name>.tex` (Fallback: `intro_<henry>_<name>.tex`) angelegt und erhalten in der ersten Kommentarzeile `% lg-anchor: <person_id>`. Bei einer Stamm-Umbenennung findet `inspect_latex_book_directory` bestehende Intro-Dateien über diesen Anker weiter; der Umbruch nach einer Intro-Datei ist zwischen Seitenumbruch (`page_break`) und Fließübergang (`flow`) wählbar.
-  3. **Datenquelle, Linienführung & Stämme-Zuschnitt:** Auswahl zwischen **Stammahn**, **Design Studio** (Übernahme von Subtree-Schnitten) oder **Andere Linie**, mit Linienführung (`patrilinear`, `matrilinear`, `oldest_branch`), definierbaren/ausschließbaren zentralen Stämmen (`lineage_branches` / `excludedBranchIds`), persistiert pro Stammahn in `latex_book_configs`.
-  4. **AST-Masken-Engine (Standard- & Expertenmodus):** `latexAst.ts` unterstützt Variablen (`{stamm_kuerzel}`, `{stamm_name}`, `{eltern_hinweis}`, etc.) und `@if`-Bedingungen. Der **Standard-Modus** kompiliert typografische Schalter (u. a. `showParentHint`, `showBranchShortCode`, `introBreakStyle`) automatisch in geprüfte Masken; der **Experten-Modus** erlaubt direkte Template-Bearbeitung. Benutzervorlagen werden in `latex_export_templates` gespeichert.
-  5. **Starter-Projekt & geschützter Sync:** `init_latex_starter_project` erzeugt auf Wunsch eine vollständige `main.tex` (wählbar für `pdfLaTeX` oder `LuaLaTeX`, `scrbook`/`scrartcl`/`article`, Ränder und `imakeidx`-Register), während `sync_latex_export_directory` ausschließlich unter `export/` schreibt und optional verwaiste `export/stammbaum/stamm_*.tex`-Dateien bereinigt (`pruneObsoleteFiles`). Alternativ steht der Einmal-Export (`export_latex_one_shot_bundle`) bereit.
-- **Technische Spezifikation:** Siehe [SPEC-EXP-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
+#### REQ-EXP-005: 2+1 LaTeX Family Book, AST Masks & Protected Book Directory Sync
+- **Title & Summary:** Modular 2+1 LaTeX book architecture (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), complemented by a write-protected starter project (`main.tex`), anchor-tracked intro files (`texte/intros/intro_*.tex` with `% lg-anchor:`), AST mask engine (Standard & Expert modes), and persisted book configurations (`latex_book_configs`).
+- **Business Value:** Enables continuously updatable family books in professional typesetting (`pdflatex` / `lualatex`): generated code under `export/` can be re-synced safely at any time while `main.tex` and manually authored chapter introductions under `texte/intros/` remain untouched.
+- **Acceptance Criteria & Business Rules:**
+  1. **2+1 Book Structure (`export/`):**
+     - `export/lineagegraph-format.tex`: Conflict-free `\providecommand` macros including documented spacing multipliers (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`), `stammEinleitung`, `\lgAfterIntroSep`, and `\lgBranchHeading`.
+     - `export/stammfolge.tex`: Chapter sequence (optional ancestors chapter, optional branch overview table, conditional intro inclusion via `\lgLoadIntroIfExists{texte/intros/...}`, and flat `\input{export/stammbaum/...}` without nested recursive `\input` chains).
+     - `export/stammbaum/stamm_*.tex`: Modular chapter files (`stamm_vorfahren.tex`, `stamm_hauptstamm.tex`, `stamm_<code_slug>.tex`) with generation indentation, genealogical symbols, and person/place index (`\index` / `imakeidx`).
+  2. **Intro Files with Stable Person Anchor (`% lg-anchor:`):** Intro files are created as `texte/intros/intro_<branch-name>.tex` (fallback: `intro_<henry>_<name>.tex`) with `% lg-anchor: <person_id>` on the first line. Even if a branch is renamed later, `inspect_latex_book_directory` continues resolving the existing intro file via this anchor; post-intro transitions support `page_break` or `flow`.
+  3. **Data Source, Lineage Policy & Branch Slicing:** Choice between **Root Ancestor**, **Design Studio** (adopting subtree splits), or **Other Line**, with lineage policy (`patrilinear`, `matrilinear`, `oldest_branch`), selectable/excludable central branches (`lineage_branches` / `excludedBranchIds`), persisted per proband in `latex_book_configs`.
+  4. **AST Mask Engine (Standard & Expert Modes):** `latexAst.ts` supports variables (`{stamm_kuerzel}`, `{stamm_name}`, `{eltern_hinweis}`, etc.) and `@if` conditionals. **Standard Mode** compiles typographic switches (`showParentHint`, `showBranchShortCode`, `introBreakStyle`, etc.) into validated masks; **Expert Mode** allows direct template editing. Custom templates persist in `latex_export_templates`.
+  5. **Starter Project & Protected Sync:** `init_latex_starter_project` generates a ready-to-compile `main.tex` (`pdfLaTeX` or `LuaLaTeX`, `scrbook`/`scrartcl`/`article`, margins, `imakeidx`), while `sync_latex_export_directory` writes exclusively under `export/` and optionally prunes obsolete `export/stammbaum/stamm_*.tex` files (`pruneObsoleteFiles`). One-shot bundle export (`export_latex_one_shot_bundle`) remains available.
+- **Technical Specification:** See [SPEC-EXP-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
 
-### 2.8 Forschungsassistent & Genealogischer Lücken-Finder (RES)
+---
 
-#### REQ-RES-001: Regelbasierte Lückenerkennung & Heuristiken
-- **Titel & Kurzbeschreibung:** Automatische Identifikation unvollständiger Ahnenlinien (fehlende Elternteile/Stammeltern), unvollständiger Lebensdaten (fehlender Sterbeeintrag bei Personen mit Geburtsjahr > 110 Jahre), fehlender Orte (Geburt/Tod) und auffälliger Geschwisterabstände (> 3,5 Jahre).
-- **Fachlicher Zweck / Business Value:** Genealogen erhalten sofortigen Einblick in die dringendsten Forschungsdesiderate und Brüche ihrer Datenbank, ohne manuell Hunderte Personen durchforsten zu müssen.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Erkennung der Kategorien `MISSING_PARENTS` (beide Eltern oder Einzelelternteil fehlt), `MISSING_DEATH` (Geburtsjahr vorhanden, kein Tod, Alter > Schwellenwert), `MISSING_PLACE` (Datum vorhanden, aber Ort fehlt) und `CHILD_GAP` (Geburtsabstand zwischen zwei Kindern > Schwellenwert).
-  2. Anpassbare Schwellenwerte für `max_age_years` (Standard 110) und `child_gap_years` (Standard 3,5) in den Programmeinstellungen.
-  3. Flexibler Analyse-Scope: Vollständiger Stammbaum, Ahnenlinie des Probanden, Nachkommenlinie (optional gefiltert auf definierte zentrale Stämme inkl. Unterstämme oder Vorlauf) oder Einzelfigur, jeweils mit Anzeige der Stamm-Zuordnung am Personendossier.
-- **Technische Spezifikation:** Siehe [SPEC-RES-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001)
+### 2.8 Research Assistant & Genealogical Gap Finder (RES)
 
-#### REQ-RES-002: Kontextuelle Recherche-Handlungsempfehlungen & Archiv-Links
-- **Titel & Kurzbeschreibung:** Generierung methodischer Handlungsempfehlungen mit historisch-archivischem Kontext (z. B. Standesamtsgrenze ab 1874/1876 in Deutschland) und 1-Klick-Rechercheaufrufen in Online-Archiven (FamilySearch, Matricula Online, Archion, Meyers Gazetteer).
-- **Fachlicher Zweck / Business Value:** Konkrete Handlungsanweisungen leiten Genealogen zielgerichtet in die richtigen Archive und sparen Zeit bei der Onlinesuche.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Jede Lücke enthält eine präzise formulierte Handlungsempfehlung (`advice`) und bei Datums-/Ortsbezug einen Archiv-Tipp (`archive_hint`).
-  2. Direkte Generierung suchfertig parametrisierter Weblinks für FamilySearch, Matricula, Archion und Meyers Gazetteer.
-  3. Öffnen externer Links über Tauri-Opener im Standard-Webbrowser des Benutzers.
-- **Technische Spezifikation:** Siehe [SPEC-RES-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-002---req-res-002)
+#### REQ-RES-001: Rule-Based Gap Detection & Heuristics
+- **Title & Summary:** Automatic identification of incomplete ancestral lines (missing parents), incomplete vital data (missing death entry for birth year > 110 years ago), missing places (birth/death), and notable sibling intervals (> 3.5 years).
+- **Business Value:** Gives genealogists instant visibility into the highest-priority research gaps without manually scanning hundreds of records.
+- **Acceptance Criteria & Business Rules:**
+  1. Detects `MISSING_PARENTS`, `MISSING_DEATH`, `MISSING_PLACE`, and `CHILD_GAP`.
+  2. Configurable thresholds for `max_age_years` (default 110) and `child_gap_years` (default 3.5) in Settings.
+  3. Flexible analysis scope: full tree, proband's ancestors, proband's descendants (optionally filtered by central branches including sub-branches or pre-branch), or single person, showing branch badges on person dossiers.
+- **Technical Specification:** See [SPEC-RES-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001)
 
-#### REQ-RES-003: Priorisierungs-Scoring & Persistente Aufgabenverwaltung
-- **Titel & Kurzbeschreibung:** Relevanzgewichteter Prioritäts-Score (Dringend, Hoch, Mittel, Gering) mit persistentem Aufgaben-Tracking (`Offen`, `In Recherche`, `Erledigt`, `Ignoriert`) und Notizverwaltung in SQLite.
-- **Fachlicher Zweck / Business Value:** Strukturierte Organisation des Forschungsfortschritts mit hybridem Erledigungsstatus (automatische Schließung bei Datenänderung und manuelle Pflege).
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Automatische Score-Ermittlung (direkte Ahnenlinie des Probanden wird höher gewichtet als Nebenlinien; vorhandene Kontextdaten erhöhen die Lösbarkeit).
-  2. Status- und Notizenpersistenz in der projekteigenen SQLite-Tabelle `research_tasks` mit Kaskadierung bei Personenlöschung.
-  3. Hybride Statuserkennung: Nachträglich im Stammbaum ergänzte Daten markieren die Lücke automatisch als erledigt.
-  4. 1-Klick-Navigation zur Person in den Stammbaum, die Tabelle oder den Detail-Drawer.
-- **Technische Spezifikation:** Siehe [SPEC-RES-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-003---req-res-003)
+#### REQ-RES-002: Contextual Research Recommendations & Archive Links
+- **Title & Summary:** Generation of methodical research advice with historical archive context (e.g., civil registry cutoff 1874/1876 in Germany) and 1-click links to online archives.
+- **Business Value:** Guides researchers directly to the appropriate historical records and saves search time.
+- **Acceptance Criteria & Business Rules:**
+  1. Each gap provides clear `advice` and, where applicable, an `archive_hint`.
+  2. Generates pre-populated search URLs for configured online portals (FamilySearch, Matricula, Archion, Meyers Gazetteer, etc.).
+  3. Opens external links in the user's default browser via Tauri Opener.
+- **Technical Specification:** See [SPEC-RES-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-002---req-res-002)
 
-#### REQ-RES-004: Konfigurierbare Recherche-Portale & Personenzentriertes Forschungsdossier
-- **Titel & Kurzbeschreibung:** Dynamisch konfigurierbare Liste genealogischer Medien und Portale mit Kennzeichnung von Spezialisierung und Kostenart sowie personenzentrierte Darstellung im Forschungsassistenten als kompaktes Dossier mit schlanker Lücken-Checkliste und zentraler Rechercheleiste.
-- **Fachlicher Zweck / Business Value:** Reduktion kognitiver Überlastung und Redundanz bei mehreren Lücken einer Person; Vermeidung von Fehlaufrufen kostenpflichtiger Portale ohne aktives Abonnement; ganzheitliche Forschungsführung pro Person/Familienzweig.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. In den Einstellungen (`Recherche-Portale & Archive`) kann der Benutzer individuelle Portale (FamilySearch, Matricula Online, Archion, Ancestry, MyHeritage, CompGen GEDBAS, Meyers Gazetteer, Find a Grave, Geneanet) aktivieren/deaktivieren.
-  2. Jedes Portal wird mit Name, Icon, Spezialisierungs-Kurzbeschreibung und Kostenart (Kostenlos, Kostenlos mit Registrierung, Kostenpflichtiges Abo, Freemium) transparent dargestellt.
-  3. Im Forschungsassistenten werden Portale einmalig pro Person in einer prominenten Recherche-Leiste angezeigt, statt mehrfach redundant bei jeder Teillücke.
-  4. Lücken einer Person werden als kompakte Checklistenzeilen mit 1-Klick-Statuswahl (`Offen`, `In Recherche`, `Erledigt`, `Ignoriert`), dezenten Archiv-Badges und aufklappbarem Empfehlungs-/Notiz-Akkordeon geführt.
-  5. Bereitstellung eines Batch-Buttons („Alle als erledigt“) sowie eines Schnellfilters „Erledigte ausblenden“.
-- **Technische Spezifikation:** Siehe [SPEC-RES-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-004---req-res-004)
+#### REQ-RES-003: Priority Scoring & Persistent Task Management
+- **Title & Summary:** Relevance-weighted priority score (Urgent, High, Medium, Low) with persistent task status (`open`, `in_progress`, `completed`, `ignored`) and notes in SQLite.
+- **Business Value:** Structured research tracking combining automatic resolution when data is added with manual status management.
+- **Acceptance Criteria & Business Rules:**
+  1. Automatic scoring (direct ancestral lines of the proband rank higher; available context boosts solvability).
+  2. Status and notes persist in `research_tasks` with cascade cleanup on person deletion.
+  3. Hybrid completion detection: adding missing data in the tree automatically resolves the corresponding gap.
+  4. 1-click navigation to the person in the tree, table, or detail drawer.
+- **Technical Specification:** See [SPEC-RES-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-003---req-res-003)
 
-#### REQ-RES-005: Erkennung und Analyse isolierter Zweige (Insel-Finder)
-- **Titel & Kurzbeschreibung:** Automatische Diagnose von Zusammenhangskomponenten im Verwandtschaftsgraphen zur Identifikation isolierter Zweige, Familienfragmente und unverbundener Einzelpersonen über *n* Generationen, inklusive heuristischer Anknüpfungs-Hinweise an den Hauptstamm.
-- **Fachlicher Zweck / Business Value:** In Datenbanken mit Teilimporten oder zufälligen Einzelfunden verlieren Genealogen leicht die Übersicht über unverknüpfte Personen. Das Werkzeug listet diese Inseln übersichtlich auf und schlägt konkrete Verbindungspersonen im Hauptstamm vor.
-- **Akzeptanzkriterien & Geschäftsregeln:**
-  1. Zwei Personen gelten als verbunden, wenn eine ungerichtete Kette aus Eltern-Kind-Beziehungen oder Ehen/Partnerschaften zwischen ihnen besteht.
-  2. Die Komponente des aktiven Probanden (oder die personell größte Komponente bei fehlendem Probanden) wird automatisch als Hauptstamm klassifiziert; alle weiteren Komponenten gelten als isolierte Zweige oder Inseln.
-  3. Berechnung von Metadaten pro Zweig: Personenanzahl, Generationentiefe (längster Abstammungspfad), Zeitspanne (frühestes bis spätestes Lebensjahr), Spitzenahnen (Personen ohne Eltern im Zweig), wichtigste Orte und Nachnamen.
-  4. Flexibler Generationsfilter ("n Generationen") in der Benutzeroberfläche: Alle Generationen, Einzelpersonen (1 Gen.), bis zu *n* Generationen (≤ *n*), ab *n* Generationen (≥ *n*) und genau *n* Generationen (= *n*).
-  5. Heuristische Anknüpfungs-Vorschläge: Automatischer Abgleich isolierter Personen mit dem Hauptstamm auf Basis von Nachnamensgleichheit, Ortsidentität und plausibler Zeitdifferenz mit Konfidenz-Scoring.
-  6. 1-Klick-Aktionen zur Navigation in den Baum, die Tabelle und zur direkten Lückenanalyse des isolierten Zweiges.
-- **Technische Spezifikation:** Siehe [SPEC-RES-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-005---req-res-005)
+#### REQ-RES-004: Configurable Research Portals & Person-Centered Research Dossier
+- **Title & Summary:** Dynamically configurable list of genealogical archives with specialization and pricing indicators, plus compact person-centered dossiers with checklist rows and a single portal search bar.
+- **Business Value:** Reduces cognitive clutter across multiple gaps per person, prevents dead-end clicks on paid portals without a subscription, and supports holistic per-person research.
+- **Acceptance Criteria & Business Rules:**
+  1. In Settings (`Research Portals & Archives`), users toggle individual portals (FamilySearch, Matricula Online, Archion, Ancestry, MyHeritage, CompGen GEDBAS, Meyers Gazetteer, Find a Grave, Geneanet).
+  2. Each portal displays name, icon, specialization summary, and cost model (Free, Free Account, Subscription, Freemium).
+  3. Portals appear once per person in the dossier header rather than repeated per gap row.
+  4. Person gaps render as compact checklist rows with 1-click status selector, archive badges, and expandable advice/notes accordion.
+  5. Provides a batch button ("Mark All Completed") and quick filter ("Hide Completed").
+- **Technical Specification:** See [SPEC-RES-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-004---req-res-004)
 
-
+#### REQ-RES-005: Isolated Branch Detection & Analysis (Island Finder)
+- **Title & Summary:** Automatic connected-component analysis of the kinship graph to detect isolated branches, family fragments, and unlinked individuals across *n* generations, including heuristic reconnection suggestions to the main tree.
+- **Business Value:** Prevents disconnected fragments from partial GEDCOM imports or stray finds from getting lost and suggests concrete anchor candidates in the main tree.
+- **Acceptance Criteria & Business Rules:**
+  1. Two persons are connected if an undirected path of parent-child or spouse edges links them.
+  2. The component containing the active proband (or largest component if none is active) is classified as the Main Tree; all others are isolated branches/islands.
+  3. Computes per-branch metadata: person count, generation depth, year span, earliest ancestors, top places, and surnames.
+  4. Flexible generation filter ("n generations") in UI: All, Singletons (1 gen.), up to *n* (≤ *n*), at least *n* (≥ *n*), and exactly *n* (= *n*).
+  5. Heuristic reconnection suggestions match isolated individuals against the main tree by surname, place, and plausible age/time proximity with confidence scoring.
+  6. 1-click actions to jump to the tree, table, or gap analysis scoped to that isolated branch.
+- **Technical Specification:** See [SPEC-RES-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-005---req-res-005)

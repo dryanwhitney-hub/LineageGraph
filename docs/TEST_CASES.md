@@ -1,730 +1,722 @@
-# Test- und Qualitäts-Dokument (TEST_CASES.md)
+# Test & Quality Assurance Specification (TEST_CASES.md)
 
-**System:** LineageGraph (Froning Familienbuch)  
-**Dokument-Version:** 3.2.0  
-**Status:** Freigegebenes Qualitäts- und Testdokument  
-**Datum:** 17. November 2026  
-**Referenzierte Dokumente:** [REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md), [SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md), [Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)
+**System:** LineageGraph (Froning Family Chronicle)  
+**Document Version:** 3.3.0  
+**Status:** Released QA & Test Specification  
+**Date:** December 9, 2026  
+**Referenced Documents:** [REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md), [SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md), [Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)
 
 ---
 
-## Teil 1: Teststrategie & Testumfang
+## Part 1: Test Strategy & Scope
 
-### 1.1 Testmethodik & Qualitätssicherungs-Architektur
+### 1.1 Test Methodology & QA Architecture
 
-LineageGraph folgt einer mehrstufigen Test- und Qualitätssicherungsstrategie (*Testing Pyramid*), die auf die Besonderheiten einer hybriden Desktop-Anwendung (Tauri v2 mit Rust-Backend und Vue 3/TypeScript-Frontend) zugeschnitten ist:
+LineageGraph follows a multi-layered testing and quality assurance strategy (*Testing Pyramid*) tailored to a hybrid desktop application (Tauri v2 with a Rust backend and a Vue 3 / TypeScript frontend):
 
 ```
            / \
-          /   \        E2E- & Manuelle UI-Tests
-         / E2E \       (Tauri Desktop Applikation, Canvas Panning & Zoom, Dialoge)
+          /   \        E2E & Manual UI Tests
+         / E2E \       (Tauri desktop app, canvas panning & zoom, dialogs)
         /-------\
-       /         \     Integrationstests & Tauri-IPC-Tests
-      / IPC / INT \    (Tauri-Commands, DB-Transaktionen, GEDCOM Merge, Scoped Exports)
+       /         \     Integration & Tauri IPC Tests
+      / IPC / INT \    (Tauri commands, DB transactions, GEDCOM merge, scoped exports)
      /-------------\
-    /               \  Unit-Tests (Rust Cargo & Frontend Composables)
-   /   UNIT TESTS    \ (Henry-Code-Engine, Petgraph A*, Rekursionsprüfung, XREF-Gen, Layout)
+    /               \  Unit Tests (Rust Cargo & Frontend Composables)
+   /   UNIT TESTS    \ (Henry code engine, petgraph A*, recursion check, XREF gen, layout)
   /-------------------\
 ```
 
-1. **Unit-Tests (Rust / `cargo test`):**
-   * Verifikation aller mathematischen, graphentheoretischen und datenbanknahen Kernalgorithmen in [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs), [`src-tauri/src/gedcom_import_merge.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs) und [`src-tauri/src/csv_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/csv_export.rs).
-   * Deterministische Ausführung mit In-Memory-Datenbanken (`Connection::open_in_memory()`) oder isolierten temporären Verzeichnissen.
-   * Aktueller Stand: 16 automatisierte Rust-Unit-Tests im Backend (`cargo test --manifest-path src-tauri/Cargo.toml`).
+1. **Unit Tests (Rust / `cargo test`):**
+   * Verification of all mathematical, graph-theoretic, and database core algorithms in [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs), [`src-tauri/src/gedcom_import_merge.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs), [`src-tauri/src/csv_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/csv_export.rs), [`src-tauri/src/gedcom_date.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_date.rs), [`src-tauri/src/design_repo.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_repo.rs), and [`src-tauri/src/research.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/research.rs).
+   * Deterministic execution using in-memory databases (`Connection::open_in_memory()`) or isolated temporary directories via `cargo test --manifest-path src-tauri/Cargo.toml`.
 
-2. **Component-, Composable- & State-Tests (Vue 3 / TypeScript):**
-   * Validierung reaktiver State-Stores und Berechnungslogik in [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts), [`src/composables/useShortestPath.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useShortestPath.ts), [`src/composables/useDesignLayout.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignLayout.ts) und [`src/composables/useDesignHistory.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignHistory.ts).
-   * Validierung der Filter-, Sortier- und Formatierungsfunktionen sowie des Canvas-Viewports und SVG-Routings.
-   * Statische Typprüfung via `vue-tsc --noEmit`.
+2. **Component, Composable & Build Tests (Vue 3 / TypeScript):**
+   * Validation of reactive state stores and computation logic in [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts), [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts), [`src/composables/useShortestPath.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useShortestPath.ts), [`src/composables/useDesignStudioStore.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignStudioStore.ts), [`src/domain/design/contourLayoutEngine.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/contourLayoutEngine.ts), and [`src/domain/design/edgeRouter.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/edgeRouter.ts).
+   * Validation of filter, sort, and formatting logic, as well as the canvas viewport and SVG routing.
+   * Automated localization parity (`npm run check:locales`), multilingual User Guide parity/link checks (`npm run check:guide`), and static type checking (`vue-tsc --noEmit`).
 
-3. **Integrationstests (Tauri IPC & System-Integration):**
-   * Testen des JSON-RPC-Protokolls zwischen `@tauri-apps/api/core::invoke()` und den registrierten Command-Handlern.
-   * Überprüfung von Betriebssystem-Interaktionen: Filelock-Freigabe unter Windows bei Datenbanklöschung, Erzeugen temporärer Dateien für den LaTeX-Kompilierungsprozess (`pdflatex`), Native OS-Dateidialoge via `@tauri-apps/plugin-dialog`.
-
----
-
-## Teil 2: Strukturierte Testfälle nach Domänen
-
-### 2.1 Domäne: Stammbaum- & Workspace-Verwaltung (TRM)
-
-#### TC-TRM-001: Auflisten und Umschalten von Stammbäumen
-- **Traceability:** [REQ-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-001-multi-stammbaum-verwaltung--umschaltung) -> [SPEC-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001)
-- **Test-Typ:** Integration Test (Tauri IPC / State)
-- **Test-Ziel:** Sicherstellen, dass alle im AppData-Ordner vorhandenen `.db`-Dateien erkannt und unterbrechungsfrei geladen werden können.
-- **Preconditions:** Mindestens zwei Datenbanken (`BaumA.db`, `BaumB.db`) existieren im Anwendungsdatenverzeichnis. `BaumA` ist aktuell geladen.
-- **Testschritte:**
-  1. IPC-Kommando `get_trees` aufrufen.
-  2. Rückgabeliste prüfen.
-  3. IPC-Kommando `switch_tree("BaumB")` aufrufen.
-  4. IPC-Kommando `get_all_persons` aufrufen.
-- **Erwartetes Ergebnis:**
-  * `get_trees` liefert `["BaumA", "BaumB"]`.
-  * `switch_tree` schließt die Verbindung zu `BaumA.db` und öffnet `BaumB.db` ohne Dateilocks.
-  * `get_all_persons` liefert ausschließlich die Entitäten aus `BaumB`.
-
-#### TC-TRM-002: Zweistufige Sicherheitslöschung mit Filelock-Freigabe & Schutz fremder Bäume
-- **Traceability:** [REQ-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-002-zweistufige-sicherheitsl%C3%B6schung-mit-prozess-schutz) -> [SPEC-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-002---req-trm-002)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_delete_tree_removes_database_and_preserves_others`*)
-- **Test-Ziel:** Verifikation, dass das Löschen eines Baumes alle zugehörigen Dateien (`.db`, `-wal`, `-shm`, `-journal`) physisch tilgt, andere Bäume unberührt lässt und unter Windows keine Dateilocks blockieren.
-- **Preconditions:** Drei Test-Datenbanken (`delete_me.db`, `keep_a.db`, `keep_b.db`) mit WAL-Modus sind angelegt. `delete_me` ist aktiv verbunden.
-- **Testschritte:**
-  1. `delete_tree_internal(&mut conn, &app_dir, &mut active_tree, "delete_me")` ausführen.
-  2. Dateisystem im App-Verzeichnis prüfen.
-  3. Prüfen, ob `keep_a.db` und `keep_b.db` unverändert existieren.
-- **Erwartetes Ergebnis:**
-  * Verbindung wird via `wal_checkpoint` geleert und auf In-Memory umgebogen.
-  * Alle `delete_me.*`-Dateien sind von der Festplatte gelöscht.
-  * `keep_a.db` und `keep_b.db` bleiben vollständig intakt.
-  * Die Rückgabeliste enthält nur noch `["keep_a", "keep_b"]`.
-
-#### TC-TRM-003: Konsistenter Leerzustand nach Löschung des letzten Stammbaums
-- **Traceability:** [REQ-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-003-automatischer-fallback--leerzustands-behandlung) -> [SPEC-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-003---req-trm-003)
-- **Test-Typ:** Integration Test (Frontend Orchestrierung & Backend)
-- **Test-Ziel:** Validieren, dass nach Löschen des einzigen vorhandenen Stammbaums kein Geisterzustand entsteht und die UI in den sauberen Leerzustand wechselt.
-- **Preconditions:** Es existiert genau ein Stammbaum (`LetzterBaum.db`).
-- **Testschritte:**
-  1. Löschvorgang für `LetzterBaum` im UI durchlaufen und bestätigen.
-  2. Reaktiven Zustand in `usePersons.ts` prüfen.
-  3. Konfigurationsdialog (`SettingsModal.vue`) aufrufen.
-- **Erwartetes Ergebnis:**
-  * `delete_tree` liefert ein leeres Array `[]`.
-  * `activeTree.value` ist leerer String `""`.
-  * `persons.value` und `rootAncestors.value` sind vollständig geleert (`[]`).
-  * In `SettingsModal.vue` erscheint der Text *"Kein aktiver Stammbaum vorhanden"* und der Löschbutton ist deaktiviert/ausgeblendet.
-
-#### TC-TRM-004: Automatisierte Versionsprüfung bei Start, Manuelle Prüfung & Mehrsprachiges Handbuch
-- **Traceability:** [REQ-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-004-app-aktualisierung--versionspr%C3%BCfung) -> [SPEC-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-004---req-trm-004)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_check_internet_connection`, `tests::test_build_user_guide_url` & Tauri IPC / Composable*)
-- **Test-Ziel:** Validieren der robusten Konnektivitätsprüfung, des geräuschlosen Startverhaltens, der manuellen Aktualisierungsprüfung in den Einstellungen, des mehrsprachigen Handbuch-Fensters (`UserGuideWindow.vue`) inkl. App-Locale-Übernahme, Englisch-Fallback und nicht-persistentem Sprachumschalter sowie der obligatorischen Bestätigungsabfrage vor dem Download.
-- **Preconditions:** Anwendung initialisiert; Testumgebung verfügt wahlweise über Internetzugang oder Offline-Zustand.
-- **Testschritte:**
-  1. `cargo test -- test_check_internet_connection test_build_user_guide_url` ausführen.
-  2. IPC-Aufruf `check_internet_connection` im Frontend über `useAppUpdater` absetzen.
-  3. Beim Start (`onMounted` in `App.vue`): Verhalten bei fehlender Verbindung (kein Popup) vs. aktiver Verbindung prüfen.
-  4. Im Einstellungsfenster (`SettingsModal.vue` -> Bereich `ℹ️ Über LineageGraph`) auf `🔍 Auf Updates prüfen` klicken.
-  5. Bei gefundener neuer Version Anzeige von `UpdateConfirmModal.vue` und Abbruch via `Später erinnern` vs. Ausführung via `✨ Jetzt aktualisieren` prüfen; nach Versionswechsel Anzeige von `WhatsNewModal.vue` mit `renderReleaseNotesHtml` (XSS-Schutz) sowie Einsicht in Drittanbieter-Lizenzen (`THIRD_PARTY_LICENSES.txt`) im Bereich `ℹ️ Über LineageGraph` prüfen.
-  6. App-Sprache nacheinander auf `de`, `en` und `fr` stellen, jeweils `📖 Handbuch` / `📖 User Guide` anklicken (`open_user_guide`) und im Handbuch-Fenster die Sprache über den Toolbar-Schalter testweise umschalten, anschließend Fenster schließen und neu öffnen.
-- **Erwartetes Ergebnis:**
-  * `check_connectivity()` bzw. `check_internet_connection()` terminiert innerhalb des Timeouts (<= 1500 ms) ohne Panic oder Blockieren der UI-Engine.
-  * Beim Start blockiert eine fehlende Internetverbindung den Anwendungsstart in keiner Weise.
-  * Die manuelle Suche in den Einstellungen gibt verständliche Statusmeldungen (`Die Anwendung ist auf dem neuesten Stand.`, `Keine Internetverbindung verfügbar.` etc.) aus.
-  * Die Installation wird **niemals** ungefragt gestartet; das Bestätigungsmodal fordert zwingend die explizite Nutzerentscheidung ein.
-  * Das Handbuch-Fenster öffnet bei `de` auf Deutsch, bei `en` auf Englisch und bei `fr` im Englisch-Fallback mit Hinweisbanner; der Sprachumschalter im Handbuch-Fenster ändert `localStorage` nicht und beim erneuten Öffnen greift wieder die eingestellte App-Sprache.
-
-#### TC-TRM-005: Konfigurierbarer Speicherort, Fallback & Peer-Synchronisation
-- **Traceability:** [REQ-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-005-konfigurierbarer-speicherort--peer-synchronisation) -> [SPEC-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-005---req-trm-005)
-- **Test-Typ:** Integration Test (Tauri IPC / Storage / Sync)
-- **Test-Ziel:** Verifikation der Vorab-Inspektion, des Speicherortwechsels, des Fallback-Verhaltens bei nicht erreichbarem Zielpfad sowie des Peer-Sync-Pollings.
-- **Preconditions:** Anwendung mit aktivem Stammbaum im Standardverzeichnis; zweiter beschreibbarer Zielordner vorhanden.
-- **Testschritte:**
-  1. In `SettingsModal.vue` -> `Speicherort` den Zielordner über `inspect_storage_directory` prüfen.
-  2. Speicherort über `change_storage_directory` wechseln und prüfen, dass `get_storage_info` `is_custom = true` liefert.
-  3. `poll_storage_sync_state` aufrufen und `genealogy_fingerprint`, `design_doc_timestamps` sowie `active_peers` prüfen.
-  4. Beim Beenden `close_peer_session` auslösen.
-- **Erwartetes Ergebnis:**
-  * `inspect_storage_directory` erkennt Schreibbarkeit und vorhandene `.db`-Dateien korrekt.
-  * Bei nicht erreichbarem Pfad greift der Fallback auf `default_data_dir` (`is_fallback_active = true`, `storage_warning != null`).
-  * Peer-Sitzungen werden sauber registriert und beim Schließen entfernt.
-
-#### TC-TRM-006: Lokale Baum-Backups & Komplettsicherung
-- **Traceability:** [REQ-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-006-lokale-baum-backups--komplettsicherung) -> [SPEC-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-006---req-trm-006)
-- **Test-Typ:** Integration Test (Tauri IPC / SQLite Backup)
-- **Test-Ziel:** Sicherstellen, dass manuelle Backups erstellt, aufgelistet, wiederhergestellt, gelöscht und gesammelt gesichert werden können.
-- **Preconditions:** Aktiver Stammbaum mit mindestens 5 Personen.
-- **Testschritte:**
-  1. `create_tree_backup` aufrufen und über `list_tree_backups` prüfen.
-  2. Eine Person testweise ändern oder löschen.
-  3. `restore_tree_backup` mit dem zuvor erstellten Backup-Dateinamen aufrufen.
-  4. `backup_all_databases` in einen Export-Ordner ausführen und anschließend `delete_tree_backup` testen.
-- **Erwartetes Ergebnis:**
-  * Backup-Datei wird mit Zeitstempel angelegt und korrekt in `list_tree_backups` aufgeführt.
-  * Nach `restore_tree_backup` entspricht der Datenbestand exakt dem Zustand vor der Änderung.
-  * `backup_all_databases` sichert alle vorhandenen `.db`-Dateien in das Zielverzeichnis.
+3. **Integration Tests (Tauri IPC & OS Integration):**
+   * Testing the JSON-RPC protocol between `@tauri-apps/api/core::invoke()` and registered command handlers.
+   * Verification of OS interactions: file-lock release on Windows during database deletion, temporary/project file generation for LaTeX compilation (`pdflatex` / `lualatex`), and native OS file dialogs via `@tauri-apps/plugin-dialog`.
 
 ---
 
-### 2.2 Domäne: Personen- & Beziehungsstammdaten (DAT)
+## Part 2: Structured Test Cases by Domain
 
-#### TC-DAT-001: Inkrementelle XREF-Generierung bei Neuanlage
-- **Traceability:** [REQ-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-001-personen-erfassung--inkrementelle-xref-generierung) -> [SPEC-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001)
-- **Test-Typ:** Unit Test (*Implemented: `tests::test_get_next_individual_id`*)
-- **Test-Ziel:** Sicherstellen, dass die nächste freie ID numerisch inkrementiert wird und Lücken/höhere Nummern korrekt berücksichtigt werden.
-- **Preconditions:** Datenbank enthält Personen mit den IDs `@I1@`, `@I2@`, `@I9@`.
-- **Testschritte:**
-  1. `get_next_individual_id(&conn)` ausführen.
-  2. Person mit der neuen ID anlegen.
-  3. Erneut `get_next_individual_id(&conn)` ausführen.
-- **Erwartetes Ergebnis:**
-  * Erster Aufruf liefert `"I10"`.
-  * Zweiter Aufruf liefert `"I11"`.
+### 2.1 Domain: Family Tree & Workspace Management (TRM)
 
-#### TC-DAT-002: Batch-Aktualisierung von Personendaten & Kaskadierende ID-Umbenennung
-- **Traceability:** [REQ-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-002-tabellarische-batch-editierung--validierungs-engine) -> [SPEC-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-002---req-dat-002)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_update_persons_batch_and_traceability` & `test_update_persons_batch_rejects_invalid_xref`*)
-- **Test-Ziel:** Absicherung der atomaren Speicherung geänderter Personendaten und kaskadierenden Umbenennung von Fremdschlüsseln in Familien, Relationen und Probanden.
-- **Preconditions:** Person `I1` ist Vater in Familie `F1` mit Kind `I2` und Proband in `root_ancestors`.
-- **Testschritte:**
-  1. Update-Batch absenden: Person `I1` umbenennen nach `I999`, Vorname ändern auf `"Maximilian"`.
-  2. Batch mit ungültiger ID `"I 999 with space"` absenden.
-- **Erwartetes Ergebnis:**
-  * Schritt 1: `individuals.id` ist `I999`, Name ist `Maximilian`. In `families.husband_id` steht `I999`, in `root_ancestors.person_id` steht `I999`. Alle Relationen bleiben erhalten.
-  * Schritt 2: Aufruf schlägt fehl mit `Err("Ungültiges XREF-Format")`, keine Datenbankänderung.
+#### TC-TRM-001: Listing and Switching Family Trees
+- **Traceability:** [REQ-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-001-multi-tree-management--switching) -> [SPEC-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001)
+- **Test Type:** Integration Test (Tauri IPC / State)
+- **Objective:** Ensure that all `.db` files present in the storage folder are discovered and loaded seamlessly without interference.
+- **Preconditions:** At least two databases (`BaumA.db`, `BaumB.db`) exist in the application data directory. `BaumA` is currently loaded.
+- **Test Steps:**
+  1. Invoke the `get_trees` IPC command.
+  2. Inspect the returned list.
+  3. Invoke `switch_tree("BaumB")`.
+  4. Invoke `get_all_persons`.
+- **Expected Result:**
+  * `get_trees` returns `["BaumA", "BaumB"]`.
+  * `switch_tree` closes the connection to `BaumA.db` and opens `BaumB.db` without file locks.
+  * `get_all_persons` returns exclusively the entities from `BaumB`.
 
-#### TC-DAT-003: Vorfahren-Rekursionsprüfung bei Elternzuweisung
-- **Traceability:** [REQ-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-003-eltern-kind-verkn%C3%BCpfung-mit-zyklus---rekursionserkennung) -> [SPEC-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-003---req-dat-003)
-- **Test-Typ:** Unit Test (Backend Rekursionsalgorithmus)
-- **Test-Ziel:** Nachweis, dass zyklische Abstammungsverhältnisse (Person wird ihr eigener Ahne) zuverlässig erkannt und abgewiesen werden.
-- **Preconditions:** Stammreihe: Großvater `I1` -> Vater `I2` -> Kind `I3`.
-- **Testschritte:**
-  1. Versuch, `I3` als Vater von `I1` zuzuweisen (`update_person_parents("I1", Some("I3"), None)`).
-  2. Versuch, `I1` als eigenen Vater zuzuweisen (`update_person_parents("I1", Some("I1"), None)`).
-- **Erwartetes Ergebnis:**
-  * Beide Aufrufe schlagen fehl mit `Err("Rekursion erkannt: Die Person ist bereits ein Vorfahre")`.
-  * Die Datenbank bleibt unverändert; es entsteht kein Zyklus.
+#### TC-TRM-002: Two-Step Safe Deletion with File-Lock Release & Preservation of Other Trees
+- **Traceability:** [REQ-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-002-two-step-safe-deletion-with-file-lock-protection) -> [SPEC-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-002---req-trm-002)
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_delete_tree_removes_database_and_preserves_others`*)
+- **Objective:** Verify that deleting a tree physically removes all associated files (`.db`, `-wal`, `-shm`, `-journal`), leaves other trees untouched, and avoids Windows file-lock errors.
+- **Preconditions:** Three test databases (`delete_me.db`, `keep_a.db`, `keep_b.db`) in WAL mode exist; `delete_me` is actively connected.
+- **Test Steps:**
+  1. Execute `delete_tree_internal(&mut conn, &app_dir, &mut active_tree, "delete_me")`.
+  2. Inspect the filesystem inside the application data directory.
+  3. Verify `keep_a.db` and `keep_b.db` remain unmodified.
+- **Expected Result:**
+  * Connection flushes via `wal_checkpoint` and switches to an in-memory connection.
+  * All `delete_me.*` files are deleted from disk.
+  * `keep_a.db` and `keep_b.db` remain completely intact.
+  * The returned tree list contains only `["keep_a", "keep_b"]`.
 
-#### TC-DAT-004: Ehe-, Partner- und Kinder-Lifecycle (Link & Unlink)
-- **Traceability:** [REQ-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-004-partnerschafts--und-ehedaten-management) -> [SPEC-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004)
-- **Test-Typ:** Unit Test (*Implemented: `tests::test_update_family_marriage`, `tests::test_link_and_unlink_spouses`, `tests::test_add_and_remove_child_link`*)
-- **Test-Ziel:** Validieren des Anlegens, Modifizierens und Lösens von Partner- und Eltern-Kind-Verbindungen.
-- **Preconditions:** Zwei unverbundene Personen `I1` (M) und `I2` (F) sowie Kind `I3`.
-- **Testschritte:**
-  1. `link_spouses_internal(&mut conn, "I1", "I2")` aufrufen.
-  2. `update_family_marriage_internal` ausführen (Heirat: 1950, Scheidung: 1960, is_divorced: true).
-  3. `add_child_link_internal` für `I3` ausführen.
-  4. `unlink_family_internal` für die erzeugte Familie ausführen.
-- **Erwartetes Ergebnis:**
-  * Nach Schritt 1: Neue Familie `F...` existiert mit Mann `I1` und Frau `I2`.
-  * Nach Schritt 2: Ehedaten und Scheidungs-Flag sind korrekt in `families` hinterlegt.
-  * Nach Schritt 3: In `parent_child` existiert das Paar `(Familie, I3)`.
-  * Nach Schritt 4: Familie und `parent_child`-Eintrag sind gelöscht; die Personen `I1`, `I2`, `I3` existieren weiterhin.
+#### TC-TRM-003: Consistent Empty State After Deleting the Last Family Tree
+- **Traceability:** [REQ-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-003-automatic-fallback--empty-state-handling) -> [SPEC-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-003---req-trm-003)
+- **Test Type:** Integration Test (Frontend Orchestration & Backend)
+- **Objective:** Validate that deleting the only existing family tree leaves no stale ghost state and transitions the UI cleanly to an empty state.
+- **Preconditions:** Exactly one family tree (`LastTree.db`) exists.
+- **Test Steps:**
+  1. Complete and confirm deletion of `LastTree` in the UI.
+  2. Inspect reactive state in `usePersons.ts`.
+  3. Open the configuration dialog (`SettingsModal.vue`).
+- **Expected Result:**
+  * `delete_tree` returns an empty array `[]`.
+  * `activeTree.value` is empty string `""`.
+  * `persons.value` and `rootAncestors.value` are completely cleared (`[]`).
+  * `SettingsModal.vue` shows the empty-state notice (*"No active family tree"*) and disables/hides the delete button.
 
-#### TC-DAT-005: Audit-Felder (GEDCOM CHAN und UUID)
-- **Traceability:** [REQ-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-005-audit---revisionsfelder-gedcom-chan--uid) -> [SPEC-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005)
-- **Test-Typ:** Unit Test (*Implemented: `tests::test_system_fields_chan_and_uid`*)
-- **Test-Ziel:** Sicherstellen, dass jede Neuanlage eine UUID erhält und jede Modifikation den `CHAN`-Zeitstempel aktualisiert.
-- **Preconditions:** Person in Datenbank vorhanden.
-- **Testschritte:**
-  1. Personendaten über `update_persons_batch_internal` modifizieren.
-  2. Feld `json_data` der Person in SQLite auslesen.
-- **Erwartetes Ergebnis:**
-  * `json_data` enthält das Objekt `"CHAN": {"DATE": "...", "TIME": "..."}` mit aktuellem Tagesdatum.
-  * `_UID` enthält eine valide 32-Zeichen-Hexadezimal-UUID.
+#### TC-TRM-004: Automated Startup Version Check, Manual Check & Multilingual User Guide
+- **Traceability:** [REQ-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-004-application-updates-version-checks--multilingual-user-guide) -> [SPEC-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-004---req-trm-004)
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_check_internet_connection`, `tests::test_build_user_guide_url` & Tauri IPC / Composable*)
+- **Objective:** Validate resilient connectivity probing, silent startup behavior, manual update check in Settings, the multilingual User Guide window (`UserGuideWindow.vue`) including app-locale selection, English fallback, and non-persistent toolbar switcher, plus mandatory confirmation before download.
+- **Preconditions:** Application initialized; test environment running either online or offline.
+- **Test Steps:**
+  1. Run `cargo test --manifest-path src-tauri/Cargo.toml -- test_check_internet_connection test_build_user_guide_url`.
+  2. Invoke `check_internet_connection` in the frontend via `useAppUpdater`.
+  3. On startup (`onMounted` in `App.vue`), verify offline behavior (no popup) vs. online behavior.
+  4. In Settings (`SettingsModal.vue` -> section `ℹ️ About LineageGraph`), click `🔍 Check for Updates`.
+  5. When a newer version is found, inspect `UpdateConfirmModal.vue` (`Remind Me Later` cancel vs. `✨ Update Now`); after a version upgrade, verify `WhatsNewModal.vue` with `renderReleaseNotesHtml` (XSS sanitization) and inspect third-party licenses (`THIRD_PARTY_LICENSES.txt`) in `ℹ️ About LineageGraph`.
+  6. Switch the app language sequentially to `de`, `en`, and `fr`, click `📖 User Guide` (`open_user_guide`) for each, toggle the guide language via the guide toolbar switcher, then close and reopen the guide window.
+- **Expected Result:**
+  * `check_connectivity()` / `check_internet_connection()` terminates within timeout (`<= 1500 ms`) without panic or UI thread blocking.
+  * Offline startup never delays or blocks application launch.
+  * Manual update search in Settings displays clear status messages (up to date, offline, etc.).
+  * Installation is **never** started unprompted; the confirmation modal enforces explicit user consent.
+  * The guide window opens in German for `de`, English for `en`, and English fallback (with notice banner) for `fr`; toggling the guide-window language switcher does not overwrite `localStorage`, and reopening restores alignment with the configured app locale.
 
-#### TC-DAT-006: Einzel- und Batch-Löschung mit Kaskadenbereinigung & Backup
-- **Traceability:** [REQ-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-006-einzel---zweig-l%C3%B6schung-mit-backup-sicherung) -> [SPEC-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-006---req-dat-006)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_delete_person_and_cleanup_empty_families`*)
-- **Test-Ziel:** Sicherstellen, dass das Löschen von Personen alle abhängigen Referenzen (Familien, parent_child, Events, Henry-Codes, Research-Tasks) sauber kaskadierend entfernt und leere Familienverwaiste bereinigt werden.
-- **Preconditions:** Familie F1 mit Vater I1, Mutter I2, Kind I3.
-- **Testschritte:**
-  1. `delete_person_internal(&mut conn, "I3")` aufrufen.
-  2. Prüfen, dass `parent_child` für I3 entfernt ist, F1 aber mit I1 und I2 bestehen bleibt.
-  3. `delete_persons_batch_internal(&mut conn, &["I1".to_string(), "I2".to_string()])` aufrufen.
-  4. Prüfen, dass I1 und I2 aus `individuals` gelöscht sind und die verwaiste Familie F1 vollständig gelöscht wurde.
-- **Erwartetes Ergebnis:**
-  * I1, I2, I3 existieren nicht mehr in `individuals`.
-  * Familie F1 wird vollständig aus `families` entfernt.
-  * Keine verwaisten Fremdschlüsselverletzungen oder Zombi-Datensätze in der SQLite-Datenbank.
+#### TC-TRM-005: Configurable Storage Location, Fallback & Peer Synchronization
+- **Traceability:** [REQ-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-005-configurable-storage-location--peer-synchronization) -> [SPEC-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-005---req-trm-005)
+- **Test Type:** Integration Test (Tauri IPC / Storage / Sync)
+- **Objective:** Verify pre-flight directory inspection, storage directory migration, fallback behavior when the configured path is unreachable, and peer sync polling.
+- **Preconditions:** App running with an active tree in the default directory; a second writable target directory exists.
+- **Test Steps:**
+  1. In `SettingsModal.vue` -> `Storage Location`, inspect the target directory via `inspect_storage_directory`.
+  2. Switch storage location via `change_storage_directory` and confirm `get_storage_info` returns `is_custom = true`.
+  3. Call `poll_storage_sync_state` and verify `genealogy_fingerprint`, `design_doc_timestamps`, and `active_peers`.
+  4. Trigger `close_peer_session` on shutdown.
+- **Expected Result:**
+  * `inspect_storage_directory` accurately reports writability and existing `.db` files.
+  * If the custom path is unreachable, fallback activates `default_data_dir` (`is_fallback_active = true`, `storage_warning != null`).
+  * Peer session marker files are cleanly registered and removed on exit.
 
-#### TC-DAT-007: Selektiver Personen-Merge mit Attribut- & Partner-Auflösung
-- **Traceability:** [REQ-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-007-selektiver-personen-merge-mit-konfliktl%C3%B6sung) -> [SPEC-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-007---req-dat-007)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_merge_persons_selective_fields`*)
-- **Test-Ziel:** Verifikation, dass der Merge selektiv Stammdaten übernimmt, Kinder und Partner auf die Zielperson umhängt, Ereignisse filtert und eine Revisionsnotiz dokumentiert.
-- **Preconditions:** Zielperson I_TARGET und Quellperson I_SOURCE mit jeweils eigenem Kind und eigenem Partner.
-- **Testschritte:**
-  1. `merge_persons_internal` aufrufen mit:
-     - `given_name`: "Johann Heinrich" (von Quelle)
-     - `surname`: "Froning" (von Ziel)
-     - `birth_date`: "1800-01-01"
-     - `parent_family_source`: "target"
-     - `audit_note`: "Zusammengeführt am 2026-11-09."
-  2. Zielperson I_TARGET und Quellperson I_SOURCE prüfen.
-- **Erwartetes Ergebnis:**
-  * I_TARGET besitzt `given_name = "Johann Heinrich"`, `birth_date = "1800-01-01"`.
-  * Kinder und Partner von I_SOURCE sind nun mit I_TARGET verknüpft.
-  * I_SOURCE existiert nicht mehr in `individuals`.
-  * In `json_data` von I_TARGET ist die Revisionsnotiz in `NOTE` hinterlegt.
-
-#### TC-DAT-008: Mehrsprachige Datums-Normalisierung & Anzeigeformatierung
-- **Traceability:** [REQ-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-008-mehrsprachige-datums-normalisierung--konfigurierbare-formatierung) -> [SPEC-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-008---req-dat-008)
-- **Test-Typ:** Unit & Component Test (`gedcom_date.rs`, `useDateFormat.ts`, `DateInput.vue`)
-- **Test-Ziel:** Verifikation der Normalisierung internationaler Eingaben auf kanonisches GEDCOM-Format sowie der Umschaltung des Anzeigeformats.
-- **Preconditions:** `DateInput.vue` in `PersonDetailsDrawer.vue` geöffnet.
-- **Testschritte:**
-  1. `cargo test --manifest-path src-tauri/Cargo.toml` für die Unit-Tests in `gedcom_date.rs` ausführen.
-  2. In `DateInput.vue` lokalisierte Eingaben wie `"14. März 1890"`, `"ca. 1850"`, `"ABT 1850"` oder `"14/11/2026"` eingeben und Fokus verlassen (`onBlur`).
-  3. Datumsformat in `SettingsModal.vue` zwischen `locale`, `dd.mm.yyyy`, `yyyy-mm-dd`, `mm/dd/yyyy` und `gedcom` umschalten.
-- **Erwartetes Ergebnis:**
-  * `normalizeDateInputToGedcom` liefert kanonisches GEDCOM (z. B. `14 MAR 1890`, `ABT 1850`).
-  * `formatDisplayDate` formatiert den gespeicherten GEDCOM-String sofort entsprechend der gewählten `DateFormatOption`.
+#### TC-TRM-006: Local Tree Backups & Full Database Archive
+- **Traceability:** [REQ-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-006-local-tree-backups--full-database-archive) -> [SPEC-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-006---req-trm-006)
+- **Test Type:** Integration Test (Tauri IPC / SQLite Backup)
+- **Objective:** Verify that manual backups can be created, listed, restored, deleted, and archived in bulk.
+- **Preconditions:** Active family tree containing at least 5 individuals.
+- **Test Steps:**
+  1. Call `create_tree_backup` and verify via `list_tree_backups`.
+  2. Modify or delete a test person.
+  3. Call `restore_tree_backup` with the backup filename created in step 1.
+  4. Execute `backup_all_databases` to an export folder and test `delete_tree_backup`.
+- **Expected Result:**
+  * Backup file is created with a timestamp and listed accurately by `list_tree_backups`.
+  * After `restore_tree_backup`, database contents match the pre-modification state exactly.
+  * `backup_all_databases` copies all `.db` files to the destination folder.
 
 ---
 
-### 2.3 Domäne: Genealogische Berechnungen & Algorithmen (ALG)
+### 2.2 Domain: Person & Relationship Master Data (DAT)
 
-#### TC-ALG-001: Multi-Probanden-Verwaltung, Zentrale Stämme & Unabhängige Nummernkreise
-- **Traceability:** [REQ-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-001-multi-probanden-verwaltung-multi-root) -> [SPEC-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001)
-- **Test-Typ:** Integration & Unit Test (*Implemented: Rust Backend `tests::test_lineage_branches_crud_and_unique_constraint`, `tests::test_lineage_branches_migration_from_latex_book_configs`, `tests::test_lineage_branches_cascades_on_rename_merge_delete`, `tests::test_remove_root_ancestor_preserves_or_deletes_branches_and_cleanup`, `tests::test_root_ancestor_metadata_and_migration`*)
-- **Test-Ziel:** Nachweis, dass mehrere Stammahnen (inkl. `name`, `short_code`, `color`, `notes`) und hierarchische zentrale Stämme (`lineage_branches`) unabhängig voneinander verwaltet, migriert, beim Löschen/Umbenennen/Mergen kaskadiert und über `resolveLineageBranchIndex` korrekt auf Nachkommen vererbt werden.
-- **Preconditions:** Datenbank mit zwei getrennten Stammbäumen/Familienstämmen.
-- **Testschritte:**
-  1. `add_root_ancestor("I1", "1")` und `add_root_ancestor("I100", "A")` sowie `upsert_lineage_branch` für Haupt- und Substämme aufrufen.
-  2. `calculate_henry_codes_from_roots` ausführen und `resolveLineageBranchIndex` im Frontend prüfen.
-  3. ID-Umbenennung, Personen-Merge und Löschen von Personen/Stammahnen via `cargo test` verifizieren.
-- **Erwartetes Ergebnis:**
-  * Nachkommen von `I1` erhalten Codes beginnend mit `1` (z. B. `11`, `12`); Nachkommen von `I100` beginnen mit `A`.
-  * `lineage_branches` erzwingt `UNIQUE(root_person_id, anchor_person_id)` und führt bei Umbenennung/Merge/Löschung konsistente Kaskaden durch; `cleanup_orphaned_lineage_branches` bereinigt verwaiste Stämme nach Entfernung eines Probanden.
-  * `resolveLineageBranchIndex` ordnet Unterstämme hierarchisch unter Elternstämme ein und vererbt sie an Nachkommen.
+#### TC-DAT-001: Incremental XREF Generation on Person Creation
+- **Traceability:** [REQ-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-001-person-entry--incremental-xref-generation) -> [SPEC-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001)
+- **Test Type:** Unit Test (*Implemented: `tests::test_get_next_individual_id`*)
+- **Objective:** Ensure the next free ID increments numerically past the highest existing number regardless of gaps.
+- **Preconditions:** Database contains individuals with IDs `@I1@`, `@I2@`, `@I9@`.
+- **Test Steps:**
+  1. Execute `get_next_individual_id(&conn)`.
+  2. Insert a person with the returned ID.
+  3. Execute `get_next_individual_id(&conn)` again.
+- **Expected Result:**
+  * First call returns `"I10"`.
+  * Second call returns `"I11"`.
 
-#### TC-ALG-002: Patrilineare/Matrilineare Henry-Code-Berechnung mit chronologischer Geschwister-Reihenfolge
-- **Traceability:** [REQ-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-002-chronologische--patrilinearematrilineare-henry-code-berechnung) -> [SPEC-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-002---req-alg-002)
-- **Test-Typ:** Unit Test (*Implemented: `tests::test_henry_code_matrilinear_when_father_not_in_tree_and_patrilinear_when_both_in_tree` & `tests::test_birth_date_sorting_of_descendants`*)
-- **Test-Ziel:** Prüfung der patrilinearen Bevorzugung, des matrilinearen Fallbacks sowie der strengen Sortierung der Geschwister nach Geburtsdatum.
-- **Preconditions:** Proband `I1` hat drei Kinder: Kind A (* 1885), Kind B (* 1880), Kind C (* 1890).
-- **Testschritte:**
-  1. Henry-Code-Berechnung ausführen.
-  2. Codes von Kind B, Kind A, Kind C prüfen.
-- **Erwartetes Ergebnis:**
-  * Ältestes Kind B (* 1880) erhält Suffix `1` (Code `11`).
-  * Zweitältestes Kind A (* 1885) erhält Suffix `2` (Code `12`).
-  * Jüngstes Kind C (* 1890) erhält Suffix `3` (Code `13`).
+#### TC-DAT-002: Batch Update of Person Data & Cascading ID Renaming
+- **Traceability:** [REQ-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-002-tabular-batch-editing--validation-engine) -> [SPEC-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-002---req-dat-002)
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_update_persons_batch_and_traceability` & `test_update_persons_batch_rejects_invalid_xref`*)
+- **Objective:** Verify atomic persistence of edited person fields and cascading foreign-key renaming across families, parent-child links, and root ancestors.
+- **Preconditions:** Person `I1` is father in family `F1` with child `I2` and listed in `root_ancestors`.
+- **Test Steps:**
+  1. Submit an update batch renaming `I1` to `I999` and changing given name to `"Maximilian"`.
+  2. Submit a batch containing an invalid ID `"I 999 with space"`.
+- **Expected Result:**
+  * Step 1: `individuals.id` becomes `I999`, given name becomes `Maximilian`. `families.husband_id` and `root_ancestors.person_id` update to `I999`. All links stay intact.
+  * Step 2: Call fails with an invalid XREF format error and makes zero database modifications.
 
-#### TC-ALG-003: Kürzester Verwandtschaftspfad (A*- & BFS-Graphsuche)
-- **Traceability:** [REQ-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-003-k%C3%BCrzester-verwandtschaftspfad-a---bfs-graphsuche) -> [SPEC-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-003---req-alg-003)
-- **Test-Typ:** Unit & Integration Test (Petgraph & Frontend Composable)
-- **Test-Ziel:** Auffinden der kürzesten Verbindung zwischen zwei entfernten Personen über Ahnen-, Nachkommen- und Partnerkanten.
-- **Preconditions:** Personen A und B sind Cousins 2. Grades (gemeinsamer Urgroßvater U).
-- **Testschritte:**
-  1. `find_relationship_path("A", "B")` via IPC aufrufen.
-  2. `findShortestPathWithSpouses` in `useShortestPath.ts` mit denselben IDs aufrufen.
-- **Erwartetes Ergebnis:**
-  * Beide Aufrufe liefern den exakten Verbindungspfad `[A, Vater_A, Großvater_A, U, Großvater_B, Vater_B, B]`.
-  * Das Frontend markiert alle IDs in `highlightedPathIds`.
+#### TC-DAT-003: Ancestor Recursion Guard on Parent Assignment
+- **Traceability:** [REQ-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-003-parent-child-linking-with-cycle--recursion-detection) -> [SPEC-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-003---req-dat-003)
+- **Test Type:** Unit Test (Backend Recursion Algorithm)
+- **Objective:** Verify that cyclic lineage assignments (making a person their own ancestor) are reliably detected and rejected.
+- **Preconditions:** Lineage chain: Grandfather `I1` -> Father `I2` -> Child `I3`.
+- **Test Steps:**
+  1. Attempt to assign `I3` as father of `I1` (`update_person_parents("I1", Some("I3"), None)`).
+  2. Attempt to assign `I1` as father of itself (`update_person_parents("I1", Some("I1"), None)`).
+- **Expected Result:**
+  * Both calls fail with a recursion/cycle error message.
+  * Database remains unchanged; no cycle is introduced.
 
----
+#### TC-DAT-004: Marriage, Partner & Child Lifecycle (Link & Unlink)
+- **Traceability:** [REQ-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-004-partnership--marriage-data-management) -> [SPEC-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004)
+- **Test Type:** Unit Test (*Implemented: `tests::test_update_family_marriage`, `tests::test_link_and_unlink_spouses`, `tests::test_add_and_remove_child_link`*)
+- **Objective:** Validate creating, modifying, and removing partner and parent-child relationships.
+- **Preconditions:** Unlinked individuals `I1` (M) and `I2` (F), plus child `I3`.
+- **Test Steps:**
+  1. Call `link_spouses_internal(&mut conn, "I1", "I2")`.
+  2. Execute `update_family_marriage_internal` (marriage: 1950, divorce: 1960, `is_divorced: true`).
+  3. Execute `add_child_link_internal` for `I3`.
+  4. Execute `unlink_family_internal` for the created family.
+- **Expected Result:**
+  * After step 1: New family `F...` exists with husband `I1` and wife `I2`.
+  * After step 2: Marriage data and divorce flag are stored accurately in `families`.
+  * After step 3: `parent_child` contains `(family, I3)`.
+  * After step 4: Family and `parent_child` link are removed while `I1`, `I2`, and `I3` remain intact.
 
-### 2.4 Domäne: Benutzeroberfläche & Views (UI)
+#### TC-DAT-005: Audit Fields (GEDCOM CHAN and UUID)
+- **Traceability:** [REQ-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-005-audit--revision-fields-gedcom-chan--uid) -> [SPEC-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005)
+- **Test Type:** Unit Test (*Implemented: `tests::test_system_fields_chan_and_uid`*)
+- **Objective:** Ensure every newly created person receives a UUID and every modification updates the `CHAN` timestamp.
+- **Preconditions:** Individual exists in the database.
+- **Test Steps:**
+  1. Modify person data via `update_persons_batch_internal`.
+  2. Read back the `json_data` field from SQLite.
+- **Expected Result:**
+  * `json_data` contains `"CHAN": {"DATE": "...", "TIME": "..."}` with the current date.
+  * `_UID` contains a valid 32-character hexadecimal UUID.
 
-#### TC-UI-001: Tabellen-Filterung, Sortierung und Spalten-Konfiguration
-- **Traceability:** [REQ-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-001-interaktive-datentabelle-mit-sortierung--multi-filtern) -> [SPEC-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001)
-- **Test-Typ:** Component Test (Vue / `PersonTableView.vue`)
-- **Test-Ziel:** Korrektes Filtern bei kombinierter Text- und Datumseingabe sowie korrekte Sortierung nach Henry-Code und Namen.
-- **Preconditions:** 500 Test-Personen in `persons.value` geladen.
-- **Testschritte:**
-  1. Spaltenfilter Nachname auf `"Froning"` setzen.
-  2. Geburtsortfilter auf `"Münster"` setzen.
-  3. Bei aktivem Probanden optional über den Stamm-Filter (inkl. Toggle *„inkl. Unterstämme“* / *„Nur Vorlauf“*) eingrenzen.
-  4. Sortierung auf Spalte "Geburtsdatum" bzw. Spalte "Stamm" aktivieren.
-- **Erwartetes Ergebnis:**
-  * Die Tabelle zeigt nur Personen, deren Nachname "Froning" und Geburtsort "Münster" enthält.
-  * Die Zeilen sind chronologisch nach Geburtsdatum aufsteigend sortiert.
+#### TC-DAT-006: Single & Batch Deletion with Cascade Cleanup & Backup
+- **Traceability:** [REQ-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-006-single--branch-deletion-with-automatic-backup) -> [SPEC-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-006---req-dat-006)
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_delete_person_and_cleanup_empty_families`*)
+- **Objective:** Ensure deleting individuals cleanly cascades across dependent references (families, `parent_child`, `events`, Henry codes, `research_tasks`, `lineage_branches`) and removes orphaned empty families.
+- **Preconditions:** Family `F1` with father `I1`, mother `I2`, child `I3`.
+- **Test Steps:**
+  1. Call `delete_person_internal(&mut conn, "I3")`.
+  2. Confirm `parent_child` entry for `I3` is removed while `F1` remains with `I1` and `I2`.
+  3. Call `delete_persons_batch_internal(&mut conn, &["I1".to_string(), "I2".to_string()])`.
+  4. Verify `I1` and `I2` are deleted from `individuals` and the orphaned family `F1` is completely removed.
+- **Expected Result:**
+  * `I1`, `I2`, `I3` no longer exist in `individuals`.
+  * Family `F1` is removed from `families`.
+  * Zero orphaned foreign-key references or stale records remain in SQLite.
 
-#### TC-UI-002: Infinite Canvas Panning, Zooming und Knoten-Exploration
-- **Traceability:** [REQ-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-002-infinite-canvas-stammbaum-visualisierung) -> [SPEC-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)
-- **Test-Typ:** UI / Component Test (`TreeCanvasView.vue`, `TreeNode.vue`)
-- **Test-Ziel:** Reibungsloser Zoom (20 %–250 %), Verschieben des Viewports und interaktives Ein-/Ausklappen von Partnern und Eltern.
-- **Preconditions:** Stammbaum im Modus "Canvas" geöffnet.
-- **Testschritte:**
-  1. Mausrad nach oben drehen (Zoom in).
-  2. Canvas mit gedrückter Maustaste verschieben (Pan).
-  3. Partner-Badge an einem Personen-Knoten anklicken.
-  4. Im Toolbar-Menü *„🌿 Zu Stamm springen…“* einen definierten Stamm auswählen.
-- **Erwartetes Ergebnis:**
-  * Zoom-Faktor steigt bis zum Limit von 2.5 (250 %).
-  * CSS-Transformation `translate(x, y) scale(zoom)` folgt flüssig der Mausbewegung.
-  * Ehepartner-Cluster klappt horizontal mit roter Verbindungslinie auf.
-  * Der Canvas springt auf `anchor_person_id`; Anker zeigen ihr farbiges Stamm-Badge (`short_code || name`) und Nachkommen einen linken Farbstreifen.
+#### TC-DAT-007: Selective Person Merge with Attribute & Partner Resolution
+- **Traceability:** [REQ-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-007-selective-person-merge-with-conflict-resolution) -> [SPEC-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-007---req-dat-007)
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_merge_persons_selective_fields`*)
+- **Objective:** Verify that merging selectively adopts master attributes, rebinds children and spouses to the target person, deduplicates events, and records an audit note.
+- **Preconditions:** Target person `I_TARGET` and source person `I_SOURCE`, each with their own child and spouse.
+- **Test Steps:**
+  1. Call `merge_persons_internal` with:
+     - `given_name`: `"Johann Heinrich"` (from source)
+     - `surname`: `"Froning"` (from target)
+     - `birth_date`: `"1800-01-01"`
+     - `parent_family_source`: `"target"`
+     - `audit_note`: `"Merged on 2026-11-09."`
+  2. Inspect `I_TARGET` and `I_SOURCE`.
+- **Expected Result:**
+  * `I_TARGET` has `given_name = "Johann Heinrich"`, `birth_date = "1800-01-01"`.
+  * Children and spouses of `I_SOURCE` are now linked to `I_TARGET`.
+  * `I_SOURCE` no longer exists in `individuals`.
+  * `I_TARGET`'s `json_data` contains the audit note in `NOTE`.
 
-#### TC-UI-003: Slide-Over Detail-Drawer Navigation & Verwandten-Sprung
-- **Traceability:** [REQ-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-003-slide-over-detail-drawer--verwandtschafts-inspector) -> [SPEC-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
-- **Test-Typ:** Component Test (`PersonDetailsDrawer.vue`)
-- **Test-Ziel:** Sofortige Aktualisierung aller Details und Verwandtschaftslisten bei Klick auf ein Familienmitglied.
-- **Preconditions:** Detail-Drawer für Person `I1` geöffnet. Person `I2` wird in der Kinderliste aufgeführt.
-- **Testschritte:**
-  1. Auf den Eintrag von Kind `I2` im Drawer klicken.
-- **Erwartetes Ergebnis:**
-  * Event `jump-to` wird emittiert mit ID `I2`.
-  * `selectedPerson` wechselt zu `I2`.
-  * Detail-Drawer lädt Details für `I2`; Elternliste zeigt nun `I1`.
-
-#### TC-UI-004: Freie Schnellabfrage (Free Query)
-- **Traceability:** [REQ-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-004-freie-schnellabfrage-free-query-modal) -> [SPEC-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-004---req-ui-004)
-- **Test-Typ:** Component Test (`FreeQueryModal.vue`)
-- **Test-Ziel:** Schnelle Suche über bis zu 4 Filterkriterien gleichzeitig mit maximal 30 Ergebnissen.
-- **Preconditions:** Modal geöffnet via Menü oder Tastenkürzel.
-- **Testschritte:**
-  1. Nachname `"Meyer"`, Geburtsjahr `"1900"` eingeben.
-  2. Erstes Ergebnis in der Trefferliste anklicken.
-- **Erwartetes Ergebnis:**
-  * Live-Filterung zeigt sofort alle passenden Personen.
-  * Klick selektiert die Person, schließt das Modal und zentriert die Ansicht.
-
-#### TC-UI-005: Umschaltung der Lokalisierung (DE / EN / FR / PT), Schlüssel-Parität & Handbuch-Prüfung
-- **Traceability:** [REQ-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-005-vollst%C3%A4ndige-internationalisierung-de--en--fr--pt) -> [SPEC-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005)
-- **Test-Typ:** Component & Build Test (`i18n.ts`, `registry.ts`, `UserGuideWindow.vue`, `scripts/check-locales.mjs`, `scripts/check-user-guide.mjs`)
-- **Test-Ziel:** Lückenlose Übersetzung aller Benutzeroberflächenelemente bei Sprachwechsel zur Laufzeit, vollständige Schlüssel-Parität über alle 4 Sprachdateien sowie Kapitel-/Link-Konsistenz der Handbuch-Sprachen.
-- **Preconditions:** Sprache ist auf `de` eingestellt.
-- **Testschritte:**
-  1. `npm run check:locales` und `npm run check:guide` ausführen.
-  2. Sprache über `LanguageSelector.vue` bzw. `SettingsModal.vue` nacheinander auf `en`, `fr` und `pt` umstellen.
-  3. Tabellenköpfe, Drawer-Titel, Statistik-Tabs und Menüeinträge prüfen.
-- **Erwartetes Ergebnis:**
-  * `check-locales.mjs` meldet 0 fehlende Schlüssel in `de.json`, `en.json`, `fr.json` und `pt.json`.
-  * `check-user-guide.mjs` meldet vollständige Kapitel- und Glossar-Anker-Parität zwischen `USER_GUIDE.de.md` und `USER_GUIDE.en.md` sowie 0 defekte interne Links.
-  * Alle sichtbaren Texte wechseln unmittelbar in die gewählte Sprache; `<html lang="...">` wird aktualisiert.
-
-#### TC-UI-006: Genealogische Statistik-Ansicht, Filter & Drilldown
-- **Traceability:** [REQ-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-006-genealogische-statistik---analyse-ansicht) -> [SPEC-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006)
-- **Test-Typ:** Component & Unit Test (`useStatistics.ts`, `gedcomDate.ts`, `StatisticsView.vue`)
-- **Test-Ziel:** Korrekte Berechnung von Demografie-, Familien-, Namens-/Orts- und Qualitäts-/Implex-Kennzahlen sowie funktionierender Drilldown zu Personen.
-- **Preconditions:** Stammbaum mit mehreren Generationen, Geburts-/Sterbedaten und mindestens einem Implex-Fall geladen.
-- **Testschritte:**
-  1. Zur Ansicht `📊 Statistik` (`StatisticsView.vue`) wechseln und alle 4 Tabs (`Demografie`, `Familien`, `Namen & Orte`, `Qualität & Struktur`) prüfen.
-  2. Filter `Geschlecht`, `Zeitraum` (`yearFrom`/`yearTo`), `Nur exakte Daten` und `Proband` variieren.
-  3. Auf einen Balken in einem D3-Diagramm klicken, um das Drilldown-Panel zu öffnen, und auf `In Tabelle öffnen` klicken.
-- **Erwartetes Ergebnis:**
-  * Alle D3-Diagramme (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) und die Implex-Tabelle aktualisieren sich reaktiv auf Filteränderungen.
-  * Das Drilldown-Panel listet exakt die zum Bucket gehörigen Personen und springt per Klick zur Detail-/Tabellenansicht.
+#### TC-DAT-008: Multilingual Date Normalization & Display Formatting
+- **Traceability:** [REQ-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-008-multilingual-date-normalization--configurable-formatting) -> [SPEC-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-008---req-dat-008)
+- **Test Type:** Unit & Component Test (`gedcom_date.rs`, `useDateFormat.ts`, `DateInput.vue`)
+- **Objective:** Verify normalization of multilingual user inputs to canonical GEDCOM format and runtime switching of display formats.
+- **Preconditions:** `DateInput.vue` open inside `PersonDetailsDrawer.vue`.
+- **Test Steps:**
+  1. Run unit tests in `gedcom_date.rs` via `cargo test --manifest-path src-tauri/Cargo.toml`.
+  2. Enter localized strings such as `"14. März 1890"`, `"ca. 1850"`, `"ABT 1850"`, or `"14/11/2026"` in `DateInput.vue` and blur the field.
+  3. Switch display format in `SettingsModal.vue` among `locale`, `dd.mm.yyyy`, `yyyy-mm-dd`, `mm/dd/yyyy`, and `gedcom`.
+- **Expected Result:**
+  * `normalizeDateInputToGedcom` produces canonical GEDCOM (e.g., `14 MAR 1890`, `ABT 1850`).
+  * `formatDisplayDate` immediately formats the stored GEDCOM string according to the active `DateFormatOption`.
 
 ---
 
-### 2.5 Domäne: Stammbaum Design Studio (DSG)
+### 2.3 Domain: Genealogical Calculations & Algorithms (ALG)
 
-#### TC-DSG-001: Hierarchische Pedigree-Layout-Generierung & Sub-Lane-Auflösung
-- **Traceability:** [REQ-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-001-automatisches-hierarchisches-pedigree-layout) -> [SPEC-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-001---req-dsg-001)
-- **Test-Typ:** Unit Test (`useDesignLayout.ts`)
-- **Test-Ziel:** Kollisionsfreie Anordnung dichter Nachkommenzweige unter Berücksichtigung von Mindestabständen und automatischer vertikaler Staffelung (Sub-Lanes).
-- **Preconditions:** Große Familie mit 8 Kindern, von denen 5 wiederum eigene Familien gegründet haben.
-- **Testschritte:**
-  1. Layout-Berechnung mit `autoSubLanes: true` und `horizontalLaneGap: 20` ausführen.
-  2. X- und Y-Koordinaten aller Personenkarten auf Überlappung prüfen.
-- **Erwartetes Ergebnis:**
-  * Keine zwei Personenkarten weisen überschneidende Bounding-Boxes auf.
-  * Dicht gedrängte Geschwistergruppen werden versetzt in Sub-Lanes platziert.
+#### TC-ALG-001: Multi-Proband Management, Central Branches & Independent Numbering Ranges
+- **Traceability:** [REQ-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-001-multi-proband-management-multi-root--central-branches) -> [SPEC-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001)
+- **Test Type:** Integration & Unit Test (*Implemented: Rust Backend `tests::test_lineage_branches_crud_and_unique_constraint`, `tests::test_lineage_branches_migration_from_latex_book_configs`, `tests::test_lineage_branches_cascades_on_rename_merge_delete`, `tests::test_remove_root_ancestor_preserves_or_deletes_branches_and_cleanup`, `tests::test_root_ancestor_metadata_and_migration`*)
+- **Objective:** Prove that multiple root ancestors (including `name`, `short_code`, `color`, `notes`) and hierarchical central branches (`lineage_branches`) are managed, migrated, cascaded on rename/merge/delete, and inherited accurately onto descendants via `resolveLineageBranchIndex`.
+- **Preconditions:** Database containing two separate family lines.
+- **Test Steps:**
+  1. Call `add_root_ancestor("I1", "1")`, `add_root_ancestor("I100", "A")`, and `upsert_lineage_branch` for main and sub-branches.
+  2. Run `calculate_henry_codes_from_roots` and inspect `resolveLineageBranchIndex` in the frontend.
+  3. Verify ID rename, person merge, and person/root deletion cascades via `cargo test`.
+- **Expected Result:**
+  * Descendants of `I1` receive codes starting with `1` (e.g., `11`, `12`); descendants of `I100` start with `A`.
+  * `lineage_branches` enforces `UNIQUE(root_person_id, anchor_person_id)` and cascades cleanly on rename/merge/delete; `cleanup_orphaned_lineage_branches` cleans orphaned branches after root removal.
+  * `resolveLineageBranchIndex` nests sub-branches under parent branches and inherits branch membership down to descendants.
 
-#### TC-DSG-002: Bottom-Up Track Assignment, Patrilineare Implex-Auflösung & SVG-Linienbrücken
-- **Traceability:** [REQ-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-002-orthogonale-linienf%C3%BChrung-bottom-up-track-assignment--linienbr%C3%BCcken-line-bridges) -> [SPEC-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-002---req-dsg-002)
-- **Test-Typ:** Unit & Component Test (`useDesignLayout.ts`, `designExport.ts`, `DesignConnectorLayer.vue`)
-- **Test-Ziel:** Verifikation der Greedy-Track-Zuweisung für Bottom-Up-Layouts (Bedingung A: keine horizontale Intervallüberlappung inkl. Padding; Bedingung B: vertikale Kreuzungsfreiheit zu darüberliegenden Tracks; weiter nach außen greifende Verbindungen liegen näher am Elternknoten), der patrilinearen Zuordnung bei Implex-Fällen sowie der SVG-Leitungsbrücken.
+#### TC-ALG-002: Patrilinear/Matrilinear Henry Code Calculation with Chronological Sibling Ordering
+- **Traceability:** [REQ-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-002-chronological--patrilinearmatrilinear-henry-code-calculation) -> [SPEC-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-002---req-alg-002)
+- **Test Type:** Unit Test (*Implemented: `tests::test_henry_code_matrilinear_when_father_not_in_tree_and_patrilinear_when_both_in_tree` & `tests::test_birth_date_sorting_of_descendants`*)
+- **Objective:** Verify patrilinear precedence, matrilinear fallback, and strict chronological birth-date ordering of siblings.
+- **Preconditions:** Proband `I1` has three children: Child A (b. 1885), Child B (b. 1880), Child C (b. 1890).
+- **Test Steps:**
+  1. Execute Henry code calculation.
+  2. Inspect assigned codes for Child B, Child A, and Child C.
+- **Expected Result:**
+  * Oldest Child B (b. 1880) receives suffix `1` (code `11`).
+  * Middle Child A (b. 1885) receives suffix `2` (code `12`).
+  * Youngest Child C (b. 1890) receives suffix `3` (code `13`).
+
+#### TC-ALG-003: Shortest Relationship Path (A* & BFS Graph Search)
+- **Traceability:** [REQ-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-003-shortest-relationship-path-a--bfs-graph-search) -> [SPEC-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-003---req-alg-003)
+- **Test Type:** Unit & Integration Test (Petgraph & Frontend Composable)
+- **Objective:** Locate the shortest connecting path between two distant individuals across parent, descendant, and spouse edges.
+- **Preconditions:** Persons A and B are second cousins sharing great-grandfather U.
+- **Test Steps:**
+  1. Invoke `find_relationship_path("A", "B")` via IPC.
+  2. Invoke `findShortestPathWithSpouses` in `useShortestPath.ts` with the same IDs.
+- **Expected Result:**
+  * Both calls return `[A, Father_A, Grandfather_A, U, Grandfather_B, Father_B, B]`.
+  * Frontend populates all path IDs in `highlightedPathIds`.
+
+---
+
+### 2.4 Domain: User Interface & Views (UI)
+
+#### TC-UI-001: Table Filtering, Sorting & Column Configuration
+- **Traceability:** [REQ-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-001-interactive-data-table-with-sorting--multi-filters) -> [SPEC-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001)
+- **Test Type:** Component Test (Vue / `PersonTableView.vue`)
+- **Objective:** Verify accurate filtering across combined text, date, and branch criteria, plus sorting by Henry code, branch, and name.
+- **Preconditions:** 500 test individuals loaded into `persons.value`.
+- **Test Steps:**
+  1. Set Surname column filter to `"Froning"`.
+  2. Set Birth Place filter to `"Münster"`.
+  3. With an active proband, narrow via the Branch filter (including the *"incl. sub-branches"* / *"Direct line only"* toggle).
+  4. Enable sorting by Birth Date and Branch columns.
+- **Expected Result:**
+  * Table displays only individuals whose surname matches `"Froning"` and birth place contains `"Münster"`.
+  * Rows sort chronologically in ascending birth-date order.
+
+#### TC-UI-002: Infinite-Canvas Panning, Zooming & Node Exploration
+- **Traceability:** [REQ-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-002-infinite-canvas-family-tree-visualization) -> [SPEC-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)
+- **Test Type:** UI / Component Test (`TreeCanvasView.vue`, `TreeNode.vue`)
+- **Objective:** Smooth zooming (20%–250%), viewport panning, branch jumping, and interactive spouse/ancestor expansion.
+- **Preconditions:** Tree open in Canvas view.
+- **Test Steps:**
+  1. Scroll mouse wheel up (zoom in).
+  2. Drag the canvas while holding mouse button (pan).
+  3. Click the spouse badge on a person node.
+  4. Select a defined branch from the toolbar *"🌿 Jump to branch..."* menu.
+- **Expected Result:**
+  * Zoom factor increases up to the 2.5 (250%) cap.
+  * CSS transform `translate(x, y) scale(zoom)` tracks cursor movement smoothly.
+  * Spouse cluster expands horizontally with a red connector line.
+  * Canvas centers on `anchor_person_id`; anchor nodes render colored branch badges (`short_code || name`) and descendants show a colored left border strip.
+
+#### TC-UI-003: Slide-Over Detail Drawer Navigation & Relative Jump
+- **Traceability:** [REQ-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-003-slide-over-detail-drawer--kinship-inspector) -> [SPEC-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
+- **Test Type:** Component Test (`PersonDetailsDrawer.vue`)
+- **Objective:** Instant refresh of details and relationship lists when clicking a relative inside the drawer.
+- **Preconditions:** Detail drawer open for person `I1`. Person `I2` appears in the children list.
+- **Test Steps:**
+  1. Click child entry `I2` in the drawer.
+- **Expected Result:**
+  * `jump-to` event is emitted with ID `I2`.
+  * `selectedPerson` switches to `I2`.
+  * Detail drawer renders `I2` with `I1` shown in its Parents list.
+
+#### TC-UI-004: Free Quick Query Modal
+- **Traceability:** [REQ-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-004-free-quick-query-modal) -> [SPEC-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-004---req-ui-004)
+- **Test Type:** Component Test (`FreeQueryModal.vue`)
+- **Objective:** Fast filtering across up to 4 concurrent criteria capped at 30 matching records.
+- **Preconditions:** Modal opened from menu or shortcut.
+- **Test Steps:**
+  1. Enter surname `"Meyer"` and birth year `"1900"`.
+  2. Click the first result row.
+- **Expected Result:**
+  * Live filter immediately renders matching records.
+  * Clicking selects the person, closes the modal, and centers the active view.
+
+#### TC-UI-005: Localization Switching (DE / EN / FR / PT), Key Parity & Guide Checks
+- **Traceability:** [REQ-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-005-full-internationalization-de--en--fr--pt) -> [SPEC-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005)
+- **Test Type:** Component & Build Test (`i18n.ts`, `registry.ts`, `UserGuideWindow.vue`, `scripts/check-locales.mjs`, `scripts/check-user-guide.mjs`)
+- **Objective:** Complete UI translation upon runtime locale changes, full key parity across all 4 locale files, and chapter/link parity across guide languages.
+- **Preconditions:** Active language set to `de`.
+- **Test Steps:**
+  1. Execute `npm run check:locales` and `npm run check:guide`.
+  2. Switch language sequentially via `LanguageSelector.vue` / `SettingsModal.vue` to `en`, `fr`, and `pt`.
+  3. Inspect table headers, drawer labels, statistics tabs, and menu items.
+- **Expected Result:**
+  * `check-locales.mjs` reports 0 missing keys across `de.json`, `en.json`, `fr.json`, and `pt.json`.
+  * `check-user-guide.mjs` reports complete chapter and glossary anchor parity between `USER_GUIDE.de.md` and `USER_GUIDE.en.md` and 0 broken internal links.
+  * All visible strings update immediately to the selected language; `<html lang="...">` updates accordingly.
+
+#### TC-UI-006: Genealogical Statistics View, Filters & Drilldown
+- **Traceability:** [REQ-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-006-genealogical-statistics--analytics-view) -> [SPEC-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006)
+- **Test Type:** Component & Unit Test (`useStatistics.ts`, `gedcomDate.ts`, `StatisticsView.vue`)
+- **Objective:** Accurate computation of demographic, family, name/place, branch comparison, and data-quality/implex KPIs with interactive drilldown.
+- **Preconditions:** Multi-generation tree with birth/death dates and at least one implex case loaded.
+- **Test Steps:**
+  1. Switch to `📊 Statistics` (`StatisticsView.vue`) and inspect all 4 tabs (`Demographics`, `Families`, `Names & Places`, `Quality & Structure`).
+  2. Vary `Sex`, `Period` (`yearFrom`/`yearTo`), `Exact dates only`, and `Proband` filters.
+  3. Click a bar in a D3 chart to open the drilldown panel, then click `Open in Table`.
+- **Expected Result:**
+  * All D3 charts (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) and the implex table update reactively on filter changes.
+  * The drilldown panel lists the exact individuals in that bucket and navigates directly to the Table/Details view.
+
+---
+
+### 2.5 Domain: Family Tree Design Studio (DSG)
+
+#### TC-DSG-001: Hierarchical Pedigree Layout Generation & Sub-Lane Resolution
+- **Traceability:** [REQ-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-001-automatic-hierarchical-pedigree-layout--growth-direction) -> [SPEC-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-001---req-dsg-001)
+- **Test Type:** Unit Test (`contourLayoutEngine.ts`, `sceneGraphBuilder.ts`)
+- **Objective:** Collision-free placement of dense descendant branches honoring minimum spacing and automatic vertical sub-lane staggering.
+- **Preconditions:** Large family with 8 children, 5 of whom have founded families of their own.
+- **Test Steps:**
+  1. Compute layout with horizontal spacing and automatic sub-lane resolution enabled.
+  2. Check X and Y bounding boxes of all placed person cards for overlaps.
+- **Expected Result:**
+  * No two person cards have overlapping bounding boxes.
+  * Crowded sibling groups stagger cleanly across sub-lanes.
+
+#### TC-DSG-002: Bottom-Up Track Assignment, Lineage Implex Resolution & SVG Line Bridges
+- **Traceability:** [REQ-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-002-orthogonal--organic-edge-routing-track-assignment--line-bridges) -> [SPEC-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-002---req-dsg-002)
+- **Test Type:** Unit & Component Test (`edgeRouter.ts`, `designSceneExport.ts`, `DesignConnectorLayer.vue`)
+- **Objective:** Verify greedy track assignment for bottom-up and top-down layouts (zero horizontal interval overlap with padding; outer-spanning buses sit closer to the parent node to prevent vertical crossings), lineage policy implex resolution, and SVG line bridges.
 - **Preconditions:**
-  1. Zwei oder mehr Verbindungen fächern sich von Elternknoten unten zu Kind-/Geschwistergruppen oben auf (z. B. innere Verbindung `[300, 500]` und äußere Verbindung `[100, 480]`).
-  2. Ein Kind besitzt sowohl Vater als auch Mutter als sichtbare Nachkommen im Baum (Implex-Fall).
-- **Testschritte:**
-  1. Track-Zuweisung (`assignNonOverlappingLanes`) und Kantengeometrie in `useDesignLayout.ts` sowie `generateDesignExportSvg` in `designExport.ts` berechnen.
-  2. Zugewiesene Tracks (`Track 0` oben unter den Kindern, höhere Track-Indizes weiter unten Richtung Eltern) und verbundene Elternkacheln prüfen.
-- **Erwartetes Ergebnis:**
-  * Die engere Verbindung `[300, 500]` liegt in `Track 0` (oben unter den Kindern), die weiter nach außen greifende Verbindung `[100, 480]` in `Track 1` (weiter unten näher am Elternknoten), sodass 0 vertikale/horizontale Linienkreuzungen entstehen.
-  * Nicht überlappende Verbindungen verwenden denselben Track wieder.
-  * Im Implex-Fall wird das Kind bzw. die Kindergruppierung ausschließlich mit dem Vater verbunden (patrilineare Darstellung).
-  * Unvermeidbare Schnittpunkte enthalten im SVG-Pfad den Bogenbefehl `A 8 8 0 0 1 ...`.
+  1. Two or more connectors fan out between parent nodes and child/sibling groups (e.g., inner bus `[300, 500]` and outer bus `[100, 480]`).
+  2. A child has both father and mother present as descendants in the visible tree (implex case).
+- **Test Steps:**
+  1. Run edge routing in `edgeRouter.ts` and SVG export via `designSceneExport.ts`.
+  2. Inspect assigned track indices and connected parent cards.
+- **Expected Result:**
+  * Narrower bus `[300, 500]` receives Track 0 (closer to children), while wider bus `[100, 480]` receives Track 1 (closer to parent), eliminating crossings.
+  * Non-overlapping intervals share tracks cleanly.
+  * Under patrilinear policy, the implex child group connects only to the father card.
+  * Unavoidable intersections include arc jump path commands (`A 8 8 0 0 1 ...`).
 
-#### TC-DSG-003: Dynamisches Karten-Styling (Farben, Abmessungen, Badges)
-- **Traceability:** [REQ-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-003-voll-konfigurierbare-personenkarten) -> [SPEC-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-003---req-dsg-003)
-- **Test-Typ:** Component Test (`DesignPersonCard.vue`)
-- **Test-Ziel:** Korrekte Anwendung benutzerspezifischer Farbschemata für Geschlechter und konfigurierter Datenfelder.
-- **Preconditions:** Karte einer weiblichen Person wird gerendert. Konfiguration: `femaleBgColor: '#fce4ec'`, `showHenryCode: true`.
-- **Testschritte:**
-  1. Berechnete CSS-Stile und DOM-Elemente der Karte prüfen.
-- **Erwartetes Ergebnis:**
-  * Hintergrundfarbe der Karte entspricht `#fce4ec`.
-  * Henry-Code-Badge wird sichtbar gerendert.
+#### TC-DSG-003: Dynamic Card Styling (Colors, Dimensions, Density Profiles & Badges)
+- **Traceability:** [REQ-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-003-fully-configurable-person-cards--density-profiles) -> [SPEC-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-003---req-dsg-003)
+- **Test Type:** Component Test (`DesignPersonCard.vue`, `cardMetrics.ts`)
+- **Objective:** Proper rendering of gender-specific color schemes, density profiles (`detail`, `standard`, `compact_years`, `narrow`), and configured metadata badges.
+- **Preconditions:** Female person card rendered with `femaleBgColor: '#fce4ec'`, `showHenryCode: true`.
+- **Test Steps:**
+  1. Inspect computed CSS styles and DOM nodes of the card.
+- **Expected Result:**
+  * Card background matches `#fce4ec`.
+  * Henry code badge is visibly rendered.
 
-#### TC-DSG-004: Hintergrundbild-Upload & SQLite-Blob-Persistierung
-- **Traceability:** [REQ-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-004-hintergrundgestaltung--bild-persistierung) -> [SPEC-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-004---req-dsg-004)
-- **Test-Typ:** Integration Test (Frontend Storage & Backend IO)
-- **Test-Ziel:** Erfolgreiches Einbinden, Skalieren und dauerhaftes Speichern eines Wappen- oder Hintergrundbildes.
-- **Preconditions:** Design Studio geöffnet. Lokale Bilddatei `wappen.png` liegt vor.
-- **Testschritte:**
-  1. Bild über `DesignSidebar.vue` auswählen.
-  2. Deckkraft auf `35%` einstellen.
-  3. Seite neu laden und Hintergrund prüfen.
-- **Erwartetes Ergebnis:**
-  * Das Bild wird via `save_binary_file` oder IndexedDB persistent hinterlegt.
-  * Nach dem Neuladen erscheint das Bild mit Deckkraft 0.35 hinter dem Stammbaum.
+#### TC-DSG-004: Background Image Upload & SQLite BLOB Persistence
+- **Traceability:** [REQ-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-004-background-styling--media-asset-persistence) -> [SPEC-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-004---req-dsg-004)
+- **Test Type:** Integration Test (`design_repo.rs`, `useDesignStudioStore.ts`, `DesignSidebar.vue`)
+- **Objective:** Upload, configure opacity/scale, deduplicate via SHA-256, and persistently store/reload a coat of arms or background image in `media_assets`.
+- **Preconditions:** Design Studio open; local image file `wappen.png` available.
+- **Test Steps:**
+  1. Select image via `DesignSidebar.vue`.
+  2. Set opacity to `35%`.
+  3. Reload the document and inspect background rendering.
+- **Expected Result:**
+  * Image binary is stored deduplicated in SQLite `media_assets` with SHA-256 hash.
+  * After reload, the image renders behind the tree at 0.35 opacity.
 
-#### TC-DSG-005: Undo/Redo-Verlauf, Design-Erstellung mit Stammahn-Auswahl und isolierte Layout-Persistenz
-- **Traceability:** [REQ-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-005-layout-persistenz-dateiverwaltung--undoredo-verlauf) -> [SPEC-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-005---req-dsg-005)
-- **Test-Typ:** Integration & Composable Test (`useDesignHistory.ts`, `DesignSidebar.vue`, `DesignCanvas.vue`, Backend `design_layouts`)
-- **Test-Ziel:** Wiederherstellbarkeit von Bearbeitungsschritten, Anlegen neuer Entwürfe für beliebige Stammahnen ohne Auto-Load-Konflikte sowie isoliertes Laden von Speicherständen pro Proband.
-- **Preconditions:** Proband `I1` besitzt gespeichertes Layout `"Druckversion 1"`. Proband `I10` besitzt noch kein gespeichertes Layout.
-- **Testschritte:**
-  1. Ast einklappen und Undo ausführen (`undo()`).
-  2. Im Stammahnen-Dropdown von `I1` zu `I10` wechseln.
-  3. Prüfen, dass der initiale Baum für `I10` generiert wird und NICHT das Layout von `I1` geladen wird.
-  4. "Neues Design" anfordern (`openNewDesignModal`), Stammahn `I1` auswählen und neues Design bestätigen.
-  5. Prüfen, dass für `I1` ein frisches Ausgangslayout erzeugt wird, statt das bestehende `"Druckversion 1"` zu laden (`skipAutoLoadOnce`).
-  6. Layout als `.json`-Datei exportieren (`save_design_file`) und über Dateidialog öffnen (`read_design_file` via `loadStateFromFile`).
-- **Erwartetes Ergebnis:**
-  * Nach Undo ist der Ast wieder ausgeklappt.
-  * Beim Wechsel zu `I10` verbleibt die Sicht auf `I10` ohne fremdes Layout.
-  * Neues Design für `I1` erzeugt einen frischen Ausgangszustand und schlägt einen neuen Namen vor.
-  * Dateiexport und -import übertragen den vollständigen Layoutzustand fehlerfrei.
+#### TC-DSG-005: Undo/Redo History, Proband Design Creation & Isolated Layout Persistence
+- **Traceability:** [REQ-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-005-document-persistence-v2-file-io--undoredo-history) -> [SPEC-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-005---req-dsg-005)
+- **Test Type:** Integration & Composable Test (`useDesignStudioStore.ts`, `DesignSidebar.vue`, `DesignCanvas.vue`, `design_repo.rs`)
+- **Objective:** Revert/reapply editing actions, create new design documents per proband without auto-load collisions, and export/import portable JSON files cleanly.
+- **Preconditions:** Proband `I1` has saved design `"Print v1"`; proband `I10` has no saved design yet.
+- **Test Steps:**
+  1. Hide/collapse a branch and execute `undo()`.
+  2. Switch root proband from `I1` to `I10`.
+  3. Confirm a fresh layout for `I10` builds rather than loading `I1`'s document.
+  4. Trigger "New Design" for `I1` and confirm a fresh default document is created without overwriting `"Print v1"`.
+  5. Export design as JSON via `save_design_file` and re-import via `read_design_file`.
+- **Expected Result:**
+  * After `undo()`, the branch visibility restores accurately.
+  * Switching to `I10` preserves clean proband isolation.
+  * JSON export/import round-trips the full design configuration losslessly.
 
-#### TC-DSG-006: Hierarchische Stamm- und Zweig-Layouts (Subtree Composition & Isolation)
-- **Traceability:** [REQ-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-006-hierarchische-stamm--und-zweig-layouts-subtree-composition) -> [SPEC-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006)
-- **Test-Typ:** Unit & Integration Test (*Implemented: Rust Backend `test_save_and_get_design_layouts_with_subtrees` & Frontend `useDesignLayout.ts` / `useDesignHistory.ts`*)
-- **Test-Ziel:** Nachweis der isolierten Erstellung, Speicherung und Filterung von Zweig-Layouts (`subtree`), der automatischen Isolierung des Zweigankers aus Geschwistergruppen, der dynamischen, schreibgeschützten Einbettung in Master-Layouts mit Outward Push (Verdrängung nach links/rechts zur Kollisionsvermeidung) und lokalem Wappen/Hintergrund.
-- **Preconditions:** Stammbaum mit Stammahn `I1`, Nachkomme `I10` in einer Geschwistergruppe mit `I11` und `I12`, wobei `I10` eigene Nachkommen (`I101`, `I102`) besitzt.
-- **Testschritte:**
-  1. Im Backend via `save_design_layout` ein Master-Layout für `I1` sowie ein Subtree-Layout für `I10` (`layout_type: "subtree"`, `anchor_person_id: "I10"`) speichern.
-  2. `get_design_layouts` mit Filtern nach `anchor_person_id` und `layout_type` aufrufen.
-  3. Im Frontend das Master-Layout laden und die Person `I10` mit dem Subtree-Layout verknüpfen (`linkSubtreeToAnchor`).
-  4. Berechnete Gruppen in `visibleGroupAndMemberMap` prüfen: Ist `I10` aus der Geschwistergruppe mit `I11` und `I12` herausgelöst? Werden `I11` und `I12` sowie Nachbarzweige nach außen geschoben, sodass keine Überlappung mit dem Subtree entsteht?
-  5. Drag-, Einklapp- oder Trenn-Aktion auf einer eingebetteten Zweig-Gruppe anstoßen.
-  6. Via `switchToSubtreeDesign` in die Zweig-Bearbeitung wechseln und über `returnToMasterDesign` zurückkehren.
-- **Erwartetes Ergebnis:**
-  * Backend filtert Layouts exakt nach `layout_type` und `anchor_person_id`.
-  * `I10` wird automatisch in eine eigenständige Gruppe isoliert; links liegende Geschwister/Zweige werden nach links und rechts liegende nach rechts geschoben.
-  * Im Master-Layout werden die Nachkommen von `I10` durch die transformierten Zweig-Gruppen ersetzt; deren Koordinaten verschieben sich mit `deltaX` und `levelOffset` konsistent relativ zu `I10` bei 0 Überlappungen.
-  * Alle eingebetteten Zweig-Karten und Gruppen besitzen `isReadOnly: true`; Interaktionen sind gesperrt und mit Schloss-Symbolen gekennzeichnet.
-  * Ein eventuelles Hintergrundbild des Zweigs wird maßstabsgetreu und transparent am Zweiganker gerendert.
-  * Wechsel in den Zweig-Modus und Rückkehr zum Master behalten den Zustand verlustfrei bei.
+#### TC-DSG-006: Hierarchical Master & Subtree Layouts (Subtree Composition & Central Branches)
+- **Traceability:** [REQ-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition) -> [SPEC-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006)
+- **Test Type:** Unit & Integration Test (`design_repo.rs`, `sceneGraphBuilder.ts`, `useDesignStudioStore.ts`, `useLineageBranches.ts`)
+- **Objective:** Verify isolated creation and storage of `subtree` design documents, bidirectional branch sync with `lineage_branches`, automatic anchor isolation from sibling groups, outward push collision avoidance in master layouts, and read-only lock behavior for inline mounts vs. capsule badges.
+- **Preconditions:** Family tree with root ancestor `I1`, descendant `I10` in a sibling group with `I11` and `I12`, where `I10` has descendants (`I101`, `I102`).
+- **Test Steps:**
+  1. Save a `master` document for `I1` and a `subtree` document anchored at `I10`.
+  2. Mount the subtree document on `I10` inside the master document (`design_subtree_mounts`).
+  3. Inspect the resulting scene graph: verify `I10` isolates cleanly and adjacent siblings/branches push outward with zero overlap.
+  4. Verify inline mount renders descendants read-only while capsule mode hides subtree details behind a compact badge; verify central branch creation/deletion stays synced when enabled.
+  5. Switch into subtree editing mode and return to the master document.
+- **Expected Result:**
+  * Backend stores and resolves `design_subtree_mounts` cleanly; central `lineage_branches` reflect/mount properly.
+  * Outward push maintains zero overlap across sibling groups.
+  * Embedded subtree nodes respect `isReadOnly` locks in master view and preserve full editing state when switching back to the subtree document.
 
-#### TC-DSG-007: Verschlüsselter Projekt-Export & -Import (.lgproj)
-- **Traceability:** [REQ-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-007-verschl%C3%BCsselter-projekt-export---import-lgproj) -> [SPEC-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-007---req-dsg-007)
-- **Test-Typ:** Unit & Integration Test (`design_repo.rs`, `useDesignStudioStore.ts`)
-- **Test-Ziel:** Verifikation der AES-256-GCM-Verschlüsselung mit PBKDF2-HMAC-SHA256, Fehlerbehandlung bei falschem Passwort und vollständiger Wiederherstellung inklusive Medien-Assets.
-- **Preconditions:** Design-Dokument mit mindestens einem verknüpften Subtree-Dokument und einem hochgeladenen Hintergrundbild (`media_assets`).
-- **Testschritte:**
-  1. `export_encrypted_project` mit Passwort `"geheim123"` ausführen und Header `LGPROJ01` der erzeugten `.lgproj`-Datei prüfen.
-  2. `import_encrypted_project` zuerst mit falschem Passwort (`"falsch"`) aufrufen.
-  3. `import_encrypted_project` mit korrektem Passwort (`"geheim123"`) in eine saubere Zieldatenbank ausführen.
-- **Erwartetes Ergebnis:**
-  * Import mit falschem Passwort schlägt sauber mit Entschlüsselungsfehler fehl, ohne die Zieldatenbank zu verändern.
-  * Import mit korrektem Passwort stellt Master-Dokument, Subtree-Dokumente, alle Regel-Tabellen und `media_assets` vollständig wieder her.
+#### TC-DSG-007: Encrypted Project Export & Import (`.lgproj`)
+- **Traceability:** [REQ-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-007-encrypted-project-export--import-lgproj) -> [SPEC-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-007---req-dsg-007)
+- **Test Type:** Unit & Integration Test (`design_repo.rs`, `useDesignStudioStore.ts`)
+- **Objective:** Verify AES-256-GCM encryption with PBKDF2-HMAC-SHA256, failure handling on wrong password, and full project restoration including `media_assets`.
+- **Preconditions:** Design document with at least one mounted subtree document and one uploaded background asset (`media_assets`).
+- **Test Steps:**
+  1. Execute `export_encrypted_project` with passphrase `"secret123"` and verify the `LGPROJ01` magic header on disk.
+  2. Call `import_encrypted_project` with an incorrect passphrase (`"wrong"`).
+  3. Call `import_encrypted_project` with the correct passphrase (`"secret123"`) into a clean target database.
+- **Expected Result:**
+  * Wrong passphrase fails cleanly with a decryption error without mutating the target database.
+  * Correct passphrase restores master document, mounted subtrees, all rule tables, and `media_assets` in full.
 
 ---
 
-### 2.6 Domäne: Import & Differentieller Datenabgleich (IMP)
+### 2.6 Domain: Import & Differential Data Reconciliation (IMP)
 
-#### TC-IMP-001: Atomarer GEDCOM-Vollimport (5.5 / 5.5.1)
-- **Traceability:** [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomarer-gedcom-vollimport-55--551) -> [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
-- **Test-Typ:** Unit & Integration Test (`parser::import_gedcom`)
-- **Test-Ziel:** Vollständige, fehlerfreie Übernahme von Personen, Familien, Heiratsdaten und Eltern-Kind-Verknüpfungen aus GEDCOM 5.5/5.5.1.
-- **Preconditions:** Valide GEDCOM-Testdatei mit 20 Personen und 6 Familien.
-- **Testschritte:**
-  1. `import_gedcom(&mut conn, &file_path)` ausführen.
-  2. Tabellen `individuals`, `families` und `parent_child` zählen.
-- **Erwartetes Ergebnis:**
-  * Genau 20 Personen und 6 Familien werden angelegt.
-  * Alle `CHIL`- und `FAMC`-Verknüpfungen sind konsistent in `parent_child` eingetragen.
-  * Transaktion wird im Fehlerfall vollständig zurückgerollt.
+#### TC-IMP-001: Atomic Full GEDCOM Import (5.5 / 5.5.1)
+- **Traceability:** [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom-import-55--551) -> [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
+- **Test Type:** Unit & Integration Test (`parser::import_gedcom`)
+- **Objective:** Complete, error-free import of individuals, families, marriage dates, and parent-child links from GEDCOM 5.5/5.5.1.
+- **Preconditions:** Valid GEDCOM test file containing 20 individuals and 6 families.
+- **Test Steps:**
+  1. Run `import_gedcom(&mut conn, &file_path)`.
+  2. Count rows in `individuals`, `families`, and `parent_child`.
+- **Expected Result:**
+  * Exactly 20 individuals and 6 families are inserted.
+  * All `CHIL` and `FAMC` relationships match `parent_child` rows accurately.
+  * Transaction rolls back completely on parser/DB error.
 
-#### TC-IMP-002: GEDCOM-Staging & Heuristisches Konfidenz-Matching
-- **Traceability:** [REQ-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-002-intelligentes-gedcom-staging--matching) -> [SPEC-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-002---req-imp-002)
-- **Test-Typ:** Unit Test (`stage_gedcom_for_merge`)
-- **Test-Ziel:** Zuverlässige Erkennung von Personenidentitäten anhand von XREF, Namen und Lebensdaten ohne Datenbankmodifikation.
-- **Preconditions:** Datenbank enthält `Johann Froning (* 1850)`. Importdatei enthält denselben `Johann Froning` sowie eine neue Person `Maria Schulte`.
-- **Testschritte:**
-  1. `stage_gedcom_for_merge(&conn, &file_path)` ausführen.
-  2. Erzeugten `GedcomMergePlan` prüfen.
-- **Erwartetes Ergebnis:**
-  * `Johann Froning` wird als `mapped_persons` mit hoher Konfidenz (>= 80) eingestuft.
-  * `Maria Schulte` wird in `new_persons` eingestuft.
-  * Die Datenbank bleibt im Read-Only-Zustand.
+#### TC-IMP-002: GEDCOM Staging & Heuristic Confidence Matching
+- **Traceability:** [REQ-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-002-smart-gedcom-staging--matching) -> [SPEC-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-002---req-imp-002)
+- **Test Type:** Unit Test (`stage_gedcom_for_merge`)
+- **Objective:** Reliable person matching by XREF, name, and vital dates without modifying the database.
+- **Preconditions:** Database holds `Johann Froning (b. 1850)`. Import file holds the same `Johann Froning` plus a new person `Maria Schulte`.
+- **Test Steps:**
+  1. Execute `stage_gedcom_for_merge(&conn, &file_path)`.
+  2. Inspect the resulting `GedcomMergePlan`.
+- **Expected Result:**
+  * `Johann Froning` is classified under `mapped_persons` with high confidence (`>= 80`).
+  * `Maria Schulte` is classified under `new_persons`.
+  * The database remains untouched (read-only during staging).
 
-#### TC-IMP-003: Differentieller 3-Wege-Merge mit Konfliktlösung
-- **Traceability:** [REQ-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-003-differentieller-3-wege-merge-mit-konfliktl%C3%B6sung) -> [SPEC-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_gedcom_merge_matching_diff_and_execution`*)
-- **Test-Ziel:** Ausführung eines detaillierten Merge-Plans mit feldweiser Entscheidung zwischen Datenbank- und Importstand.
-- **Preconditions:** Datenbankwert für Sterbedatum ist leer. Importdatei enthält Sterbedatum `1920`. Geburtsort steht im Konflikt (`"Münster"` vs. `"Muenster (Westf)"`).
-- **Testschritte:**
-  1. Resolution übergeben: Sterbedatum auf `"import"` setzen, Geburtsort auf `"db"` belassen.
-  2. `apply_gedcom_merge(&mut conn, resolution)` ausführen.
-- **Erwartetes Ergebnis:**
-  * Sterbedatum wird auf `1920` aktualisiert (Ergänzung).
-  * Geburtsort verbleibt unverändert auf `"Münster"`.
-  * `MergeResultStats` meldet 1 aktualisierte Person und 0 Fehler.
-
----
-
-### 2.7 Domäne: Multi-Format-Export & Chronik-Erstellung (EXP)
-
-#### TC-EXP-001: GEDCOM-Teilmengen-Export nach Scopes
-- **Traceability:** [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-gedcom-teilmengen-export) -> [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
-- **Test-Typ:** Unit Test (*Implemented: `tests::test_gedcom_export_scopes`*)
-- **Test-Ziel:** Validieren, dass der GEDCOM-Exportfilter die Scopes `All`, `Descendants`, `Ancestors` und `SpecificList` exakt einhält.
-- **Preconditions:** Stammbaum mit 3 Generationen (Großeltern, Eltern, Kinder) und Partnern.
-- **Testschritte:**
-  1. Export mit Scope `Descendants { person_id: "Vater", include_spouses: false }` ausführen.
-  2. Exportierte GEDCOM-Struktur analysieren.
-- **Erwartetes Ergebnis:**
-  * Datei enthält nur den Vater und dessen Kinder.
-  * Die Großeltern und nicht einbezogene Partner tauchen weder als `INDI` noch in `FAM` auf.
-
-#### TC-EXP-002: Strukturierter CSV-Export mit Trennzeichen & UTF-8-BOM
-- **Traceability:** [REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-strukturierter-csv-export) -> [SPEC-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002)
-- **Test-Typ:** Unit Test (*Implemented: `tests::test_csv_export_scopes_and_formatting`*)
-- **Test-Ziel:** Prüfung der CSV-Formatierung, Maskierung von Kommas/Anführungszeichen und korrekter Klarnamensauflösung für Eltern.
-- **Preconditions:** Personen mit Sonderzeichen im Namen (`"Froning, Dr. Heinrich"`) und Elternverknüpfungen.
-- **Testschritte:**
-  1. `generate_csv(&conn, &GedcomExportScope::All, ';', true)` ausführen.
-- **Erwartetes Ergebnis:**
-  * Erstes Zeichen ist das UTF-8 Byte-Order-Mark `\u{FEFF}`.
-  * Semikolon dient als Trenner; Felder mit Sonderzeichen sind sauber in `""` eingefasst.
-  * Spalten `Vater_Name` und `Mutter_Name` enthalten vollständige Namen statt reiner IDs.
-
-#### TC-EXP-003: Autarke Single-File-HTML-Chronik (Desktop, Android, iOS & Sandboxes)
-- **Traceability:** [REQ-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-003-autarke-interaktive-html-chronik) -> [SPEC-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003)
-- **Test-Typ:** Integration & Mobile Compatibility Test (`src/utils/htmlExport.ts`)
-- **Test-Ziel:** Sicherstellen, dass die generierte HTML-Datei installationsfrei, ohne Internetverbindung und ohne externe CDN-Aufrufe lokal auf Desktop, Android- und iOS-Geräten (inklusive iOS Dateien-App/Quick Look und WhatsApp-Viewer) sowie auf Webservern voll funktionsfähig läuft.
-- **Preconditions:** Aktiver Personenbaum mit Stammvater, Nachkommen, Implex-Verweisen und Ehen.
-- **Testschritte:**
-  1. `buildInteractiveExportTree` und `generateInteractiveTreeHtml` aufrufen.
-  2. Generierten HTML-Code auf externe Skript- oder CSS-Links (`http://`, `https://`) analysieren.
-  3. Vorhandensein der minifizierten D3-Engine (`D3.js v7.9.2`) und des `<script id="tree-data-json" type="application/json">`-Blocks prüfen.
-  4. Viewport-Meta-Tag auf `viewport-fit=cover` und CSS auf `height: 100dvh` sowie `env(safe-area-inset-*)` prüfen.
-  5. Touch-Hitboxen (`circle.touch-hitbox` mit `r=22`) und Mindest-Touch-Größen (44x44px) verifizieren.
-  6. Ausführen in simulierter Offline-/Null-Origin-Sandbox testen (Absicherung gegen `SecurityError` beim Web Storage über `safeStorage`).
-  7. In-App-Vorschau in Produktions-Builds (WebView2) prüfen: Validieren, dass die CSP-Direktiven in `tauri.conf.json` (`script-src 'self' 'unsafe-inline' ...`, `frame-src 'self' blob: data:`) die Skriptausführung des Vorschau-Iframes nicht unterbinden.
-  8. Ersteller-Metadaten (Name, Kontakt) und aktiviertes Rückmeldeformular (`Info & Feedback`) prüfen: Tabs für Personendaten, Ehepartner, Kind ergänzen und allgemeine Hinweise testen sowie `mailto:`-Link und Zwischenablage-Kopie verifizieren.
-- **Erwartetes Ergebnis:**
-  * 0 externe Netzwerkabfragen (`<script src="...">` und `<link href="...">` sind nicht vorhanden).
-  * Voll funktionsfähige clientseitige Volltextsuche, D3-Zoom/Pan mit `touch-action: none` ohne Gesten-Konflikte.
-  * Korrektes Öffnen und Navigieren auf iOS Quick Look und mobilen Touchscreens.
-  * Vollständige Anzeige der interaktiven Vorschau im Desktop- und Mobile-Modus sowohl in der Entwicklungsumgebung als auch in installierten Produktions-Releases.
-
-#### TC-EXP-004: Hochauflösender Bild- & Vektorexport (SVG / PNG)
-- **Traceability:** [REQ-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-004-hochaufl%C3%B6sender-bild---vektorexport-des-stammbaums) -> [SPEC-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004)
-- **Test-Typ:** Component / Export Test (`src/utils/designSceneExport.ts`)
-- **Test-Ziel:** Validieren, dass der Stammbaum als maßstabsgetreues Vektor-SVG und als hochauflösendes Raster-PNG ohne abgeschnittene Ränder exportiert wird.
-- **Preconditions:** Vollständig gelayouteter Design-Stammbaum auf der Leinwand.
-- **Testschritte:**
-  1. SVG-Export anstoßen.
-  2. PNG-Export mit Skalierungsfaktor 2.0 anstoßen.
-- **Erwartetes Ergebnis:**
-  * SVG ist wohlgeformtes XML mit korrekter `viewBox` passend zur Gesamtbreite/-höhe.
-  * PNG besitzt die doppelte Pixelauflösung und scharfe Schriften.
-
-#### TC-EXP-005: 2+1-LaTeX-Familienbuch, AST-Masken & geschützter Buchverzeichnis-Sync
-- **Traceability:** [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-familienbuch-ast-masken--gesch%C3%BCtzter-buchverzeichnis-sync) -> [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
-- **Test-Typ:** Unit & Integration Test (*Implemented: `tests::test_validate_latex_relative_subpath`, `tests::test_latex_book_sync_prune_starter_and_intro`, `tests::test_latex_book_config_sqlite_roundtrip`, `tests::test_latex_book_config_migration_adds_template_config_json`*, Frontend `latexAst.ts` & `latexExport.ts`, reale `pdflatex`-/ `lualatex`-Kompilierung)
-- **Test-Ziel:** Prüfung der 2+1-Buchstruktur (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), der AST-Auswertung (`{eltern_hinweis}`, `{stamm_kuerzel}`, `{stamm_name}`, `@if`), der `% lg-anchor:`-Wiedererkennung für `texte/intros/intro_*.tex`, des Path-Traversal-Schutzes, der `latex_book_configs`-Persistenz und der fehlerfreien PDF-Übersetzung mit `pdflatex` und `lualatex`.
-- **Preconditions:** Personendaten mit hierarchischen benannten Stämmen, `short_code`, Vorfahren-Block und Ziel-Buchordner mit bestehender `main.tex` sowie `texte/intros/intro_<stamm-name>.tex` (inkl. `% lg-anchor:`).
-- **Testschritte:**
-  1. `cargo test --manifest-path src-tauri/Cargo.toml` ausführen (`test_validate_latex_relative_subpath`, `test_latex_book_sync_prune_starter_and_intro`, `test_latex_book_config_sqlite_roundtrip`).
-  2. `compileStandardOptionsToMasks` und `generateLatexExport` mit `showParentHint: true`, `showBranchShortCode: true`, `introBreakStyle: 'page_break'`, `{eltern_hinweis}` und `{stamm_kuerzel}` sowie `resolveIntroPathForPerson` bei umbenanntem Stamm testen.
-  3. `generateStarterMainTex` für `pdflatex` und `lualatex` generieren und mit `pdflatex` (2 Läufe) sowie `lualatex` (`-interaction=nonstopmode -halt-on-error`) real kompilieren.
-- **Erwartetes Ergebnis:**
-  * Path-Traversal (`..`) und Schreibzugriffe außerhalb `export/` bzw. `texte/intros/` werden strikt abgewiesen; `sync_latex_export_directory` lässt `main.tex` und `texte/intros/*.tex` unangetastet und bereinigt optional verwaiste `stamm_*.tex`.
-  * Bestehende Intro-Dateien werden auch nach Stamm-Umbenennung über `% lg-anchor:` automatisch weiterhin eingebunden.
-  * `pdflatex` (2 Läufe) und `lualatex` kompilieren das generierte Buchprojekt mit Exit-Code 0 und ohne LaTeX-Fehler (`^!`).
-
-### 2.8 Domäne: Forschungsassistent & Genealogischer Lücken-Finder (RES)
-
-#### TC-RES-001: Regelbasierte Lückenerkennung (Eltern, Tod, Orte, Geschwisterlücke)
-- **Traceability:** [REQ-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-001-regelbasierte-l%C3%BCckenerkennung---heuristiken) -> [SPEC-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001)
-- **Test-Typ:** Unit Test (Rust `research::tests::test_analyze_gaps_in_memory`)
-- **Test-Ziel:** Verifikation, dass alle vier genealogischen Lückentypen deterministisch und unter Berücksichtigung konfigurierbarer Schwellenwerte identifiziert werden.
-- **Preconditions:** Datensatz mit Testpersonen: I1 (keine Eltern, Geburt 1820 ohne Tod), I2 (Kind von I1, Geburt 1850 ohne Geburtsort, Tod 1920), I3 (Kind von I1, Geburt 1856, Abstand zu I2 = 6,5 Jahre).
-- **Testschritte:**
-  1. `analyze_gaps` mit Scope `all` und Schwellenwerten (110 Jahre, 3.5 Jahre) aufrufen.
-  2. Identifizierte Aufgaben nach Lückentypen filtern und prüfen.
-- **Erwartetes Ergebnis:**
-  * I1 erzeugt `MISSING_PARENTS` und `MISSING_DEATH`.
-  * I2 erzeugt `MISSING_PLACE` (fehlender Geburtsort).
-  * Familie von I1 erzeugt `CHILD_GAP` zwischen I2 und I3 mit errechnetem Abstand 6,5 Jahre.
-
-#### TC-RES-002: Kontextuelle Recherche-Links & Parameter-Kodierung
-- **Traceability:** [REQ-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-002-kontextuelle-recherche-handlungsempfehlungen---archiv-links) -> [SPEC-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-002---req-res-002)
-- **Test-Typ:** Unit Test (Rust `research::tests::test_external_links_generation`)
-- **Test-Ziel:** Verifikation der standardkonformen URL-Generierung für FamilySearch, Matricula, Archion und Meyers Gazetteer inklusive Umlaut- und Sonderzeichenkodierung.
-- **Preconditions:** Personendaten: "Johann Müller", Geburtsjahr 1850, Ort "Münster".
-- **Testschritte:**
-  1. `generate_archive_links(Some("Johann"), Some("Müller"), Some(1850), Some("Münster"))` ausführen.
-- **Erwartetes Ergebnis:**
-  * FamilySearch-URL enthält kodierte Parameter für Vorname, Nachname und Datumsfenster (1848 bis 1852).
-  * Matricula-, Archion- und Meyers-URLs sind wohlgeformt mit Ortsfilter auf "Münster".
-
-#### TC-RES-003: Relevanz-Scoring, Status-Persistenz & Kaskadierung
-- **Traceability:** [REQ-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-003-priorisierungs-scoring---persistente-aufgabenverwaltung) -> [SPEC-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-003---req-res-003)
-- **Test-Typ:** Unit & Integration Test (Rust & SQLite)
-- **Test-Ziel:** Prüfung der Prioritäts-Scoring-Logik (`urgent`, `high`, `medium`, `low`) und der persistenten Aufgabenverwaltung in der SQLite-Tabelle `research_tasks`.
-- **Preconditions:** SQLite-Datenbank mit `research_tasks`-Schema.
-- **Testschritte:**
-  1. `calculate_priority_score` für direkte Ahnenlinie vs. Nebenlinie aufrufen.
-  2. Aufgabe via `upsert_task_status` mit Status `in_progress` und Notizen anlegen.
-  3. Gleiche Aufgabe mit geändertem Status `completed` aktualisieren (`ON CONFLICT`).
-  4. Zugehörige Person löschen und kaskadierende Bereinigung der Aufgabe verifizieren.
-- **Erwartetes Ergebnis:**
-  * Ahnenlinien erhalten höheren Score (`urgent` / `high`) als Nebenlinien.
-  * Status und Notizen werden idempotent persistiert.
-  * `ON DELETE CASCADE` entfernt Aufgaben beim Löschen der Person rückstandslos.
-
-#### TC-RES-004: Konfigurierbare Recherche-Portale & Personenzentriertes Dossier
-- **Traceability:** [REQ-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-004-konfigurierbare-recherche-portale---personenzentriertes-forschungsdossier) -> [SPEC-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-004---req-res-004)
-- **Test-Typ:** Frontend Component & Composable Test (TypeScript / Vue 3)
-- **Test-Ziel:** Verifikation der Portal-Konfiguration (Aktivierung/Deaktivierung, Spezialisierungs- und Kostenstufen-Kennzeichnung), korrekte dynamische URL-Generierung und personenzentrierte Dossier-Interaktion (1-Klick-Statuswechsel, Akkordeon, Batch-Abschluss).
-- **Preconditions:** LineageGraph Frontend mit `useResearchPortals` und `ResearchAssistantView.vue`.
-- **Testschritte:**
-  1. Portal-Konfiguration in den Einstellungen öffnen; kostenpflichtiges Portal (z. B. Archion) aktivieren und Standard-Portal (z. B. FamilySearch) prüfen.
-  2. Im Forschungsassistenten Person mit mehreren Lücken auswählen; prüfen, dass Recherche-Portale einmalig im Dossier-Header erscheinen.
-  3. Recherche-Link betätigen und prüfen, dass dynamisch generierte URL Namens-, Datums- und Ortsparameter korrekt encodiert.
-  4. Lücken-Status per Dropdown/Pill einzeln umschalten (`Offen` -> `Erledigt`).
-  5. Batch-Button `Alle als erledigt` betätigen und prüfen, dass alle offenen Lücken der Person auf `completed` gesetzt werden.
-- **Erwartetes Ergebnis:**
-  * Dynamische Portal-Steuerung ohne doppelte Links; flüssige 1-Klick-Statusverwaltung im kompakten Personendossier.
-
-#### TC-RES-005: Erkennung isolierter Zweige, Generationsfilter & Anknüpfungs-Heuristik
-- **Traceability:** [REQ-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-005-erkennung-und-analyse-isolierter-zweige-insel-finder) -> [SPEC-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-005---req-res-005)
-- **Test-Typ:** Unit Test (Rust `research::tests::test_find_isolated_branches`) & Component Test (Vue 3)
-- **Test-Ziel:** Verifikation der Zerlegung in Zusammenhangskomponenten, korrekte Bestimmung von Hauptstamm und isolierten Zweigen, Berechnung der Generationentiefe sowie Ermittlung von Anknüpfungsvorschlägen mit Konfidenz-Scoring.
-- **Preconditions:** Testdatensatz mit Hauptstamm (I1 -> I2 -> I3), isoliertem Zweig (B1 -> B2, 2 Generationen, Nachname Becker) und Einzelperson (S1, Nachname Froning, Ort Münster).
-- **Testschritte:**
-  1. `find_isolated_branches(&persons, Some("I1"))` aufrufen.
-  2. Prüfung von Komponentenanzahl, Hauptstamm-Größe und Anzahl isolierter Zweige / Einzelpersonen.
-  3. Verifikation, dass Zweig Becker generation_depth = 2 und Spitzenahn B1 aufweist.
-  4. Verifikation, dass S1 einen Anknüpfungsvorschlag an den Hauptstamm (Froning, Münster) mit Konfidenz >= 65 % generiert.
-  5. UI-Test: Umschalten auf Sub-Tab `Isolierte Zweige & Inseln`, Filtern nach "≥ 2 Gen." und Prüfen der 1-Klick-Navigation.
-- **Erwartetes Ergebnis:**
-  * Exakte Erkennung isolierter Teilgraphen, robuste Generationszählung und relevante Anknüpfungshinweise.
+#### TC-IMP-003: Differential 3-Way Merge with Conflict Resolution
+- **Traceability:** [REQ-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) -> [SPEC-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003)
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_gedcom_merge_matching_diff_and_execution`*)
+- **Objective:** Execute a detailed merge plan applying field-by-field decisions between existing database and imported values.
+- **Preconditions:** DB death date is empty; import provides `1920`. Birth place conflicts (`"Münster"` vs. `"Muenster (Westf)"`).
+- **Test Steps:**
+  1. Pass resolution setting death date to `"import"` and keeping birth place on `"db"`.
+  2. Execute `apply_gedcom_merge(&mut conn, resolution)`.
+- **Expected Result:**
+  * Death date updates to `1920`.
+  * Birth place stays `"Münster"`.
+  * `MergeResultStats` reports 1 updated person and 0 errors.
 
 ---
 
-## Teil 3: End-to-End Traceability-Matrix (Anforderung -> Spezifikation -> Test)
+### 2.7 Domain: Multi-Format Export & Chronicle Generation (EXP)
 
-| Domäne | REQ-ID | SPEC-ID | TC-ID | Test-Typ | Abdeckungsgrad |
+#### TC-EXP-001: Scoped GEDCOM Export
+- **Traceability:** [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-export) -> [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
+- **Test Type:** Unit Test (*Implemented: `tests::test_gedcom_export_scopes`*)
+- **Objective:** Validate that GEDCOM export strictly honors `All`, `Descendants`, `Ancestors`, and `SpecificList` scopes.
+- **Preconditions:** 3-generation family tree (grandparents, parents, children) with spouses.
+- **Test Steps:**
+  1. Export with scope `Descendants { person_id: "Father", include_spouses: false }`.
+  2. Inspect the generated GEDCOM structure.
+- **Expected Result:**
+  * File contains only Father and his children.
+  * Grandparents and excluded spouses do not appear in either `INDI` or `FAM` records.
+
+#### TC-EXP-002: Structured CSV Export with Delimiter & UTF-8 BOM
+- **Traceability:** [REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-structured-csv-export) -> [SPEC-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002)
+- **Test Type:** Unit Test (*Implemented: `tests::test_csv_export_scopes_and_formatting`*)
+- **Objective:** Validate CSV escaping of commas/quotes, BOM prefixing, and clear-text resolution of parent names.
+- **Preconditions:** Individuals with commas/titles in names (`"Froning, Dr. Heinrich"`) and parent links.
+- **Test Steps:**
+  1. Run `generate_csv(&conn, &GedcomExportScope::All, ';', true)`.
+- **Expected Result:**
+  * First character is the UTF-8 Byte Order Mark `\u{FEFF}`.
+  * Semicolon acts as delimiter; fields with special characters are properly quoted in `""`.
+  * Parent name columns contain full names instead of raw IDs.
+
+#### TC-EXP-003: Self-Contained Single-File HTML Chronicle (Desktop, Android, iOS & Sandboxes)
+- **Traceability:** [REQ-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-003-self-contained-interactive-html-chronicle) -> [SPEC-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003)
+- **Test Type:** Integration & Mobile Compatibility Test (`src/utils/htmlExport.ts`)
+- **Objective:** Ensure the exported HTML file runs offline with zero external CDN requests on Desktop, Android, and iOS (including iOS Files/Quick Look and WhatsApp viewers) as well as static web hosts.
+- **Preconditions:** Active tree with root ancestor, descendants, implex links, branches, and marriages.
+- **Test Steps:**
+  1. Invoke `buildInteractiveExportTree` and `generateInteractiveTreeHtml`.
+  2. Scan generated HTML for external script/stylesheet links (`http://`, `https://`).
+  3. Confirm embedded minified D3 engine (`D3.js v7.9.2`) and `<script id="tree-data-json" type="application/json">` payload.
+  4. Verify `viewport-fit=cover`, `height: 100dvh`, `env(safe-area-inset-*)`, and 44x44px touch targets (`circle.touch-hitbox` with `r=22`).
+  5. Test inside a restricted null-origin sandbox (`safeStorage` fallback preventing `SecurityError`).
+  6. Test in-app iframe preview under WebView2 production CSP in `tauri.conf.json`.
+  7. Verify author metadata (name, contact), branch quick-jump/focus chips, and the `Info & Feedback` modal (`mailto:` link and clipboard copy).
+- **Expected Result:**
+  * Zero external network requests (`<script src="...">` and `<link href="...">` absent).
+  * Full client-side search, D3 zoom/pan with `touch-action: none`, and branch-focus jump pills work smoothly.
+  * Clean rendering and touch navigation on iOS Quick Look and mobile browsers, plus full desktop/mobile preview rendering inside release builds.
+
+#### TC-EXP-004: High-Resolution Image & Vector Export (SVG / PNG)
+- **Traceability:** [REQ-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-004-high-resolution-image--vector-tree-export) -> [SPEC-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004)
+- **Test Type:** Component / Export Test (`src/utils/designSceneExport.ts`)
+- **Objective:** Validate export of a crisp, unclipped vector SVG and high-DPI raster PNG of the Design Studio scene.
+- **Preconditions:** Fully laid-out Design Studio tree on the canvas.
+- **Test Steps:**
+  1. Trigger SVG export.
+  2. Trigger PNG export at 2.0x scale factor.
+- **Expected Result:**
+  * SVG is well-formed XML with an accurate `viewBox` enclosing full scene width/height.
+  * PNG exhibits 2x pixel density with sharp text and lines.
+
+#### TC-EXP-005: 2+1 LaTeX Family Book, AST Masks & Protected Book-Directory Sync
+- **Traceability:** [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync) -> [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_validate_latex_relative_subpath`, `tests::test_latex_book_sync_prune_starter_and_intro`, `tests::test_latex_book_config_sqlite_roundtrip`, `tests::test_latex_book_config_migration_adds_template_config_json`*, Frontend `latexAst.ts` & `latexExport.ts`, real `pdflatex` / `lualatex` compilation)
+- **Objective:** Verify the 2+1 book directory structure (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), AST mask evaluation (`{eltern_hinweis}`, `{stamm_kuerzel}`, `{stamm_name}`, `@if`), `% lg-anchor:` intro recognition across `texte/intros/intro_*.tex`, path-traversal protection, `latex_book_configs` persistence, and error-free compilation under `pdflatex` and `lualatex`.
+- **Preconditions:** Person dataset with hierarchical named branches, `short_code`, ancestors block, and target book folder containing existing `main.tex` plus `texte/intros/intro_<branch-name>.tex` (with `% lg-anchor:`).
+- **Test Steps:**
+  1. Run `cargo test --manifest-path src-tauri/Cargo.toml` (`test_validate_latex_relative_subpath`, `test_latex_book_sync_prune_starter_and_intro`, `test_latex_book_config_sqlite_roundtrip`, `test_latex_book_config_migration_adds_template_config_json`).
+  2. Test `compileStandardOptionsToMasks` and `generateLatexExport` with `showParentHint: true`, `showBranchShortCode: true`, `introBreakStyle: 'page_break'`, `{eltern_hinweis}`, `{stamm_kuerzel}`, and `resolveIntroPathForPerson` after renaming a branch.
+  3. Generate `generateStarterMainTex` for both `pdflatex` and `lualatex` and compile with `pdflatex` (2 passes) and `lualatex` (`-interaction=nonstopmode -halt-on-error`).
+- **Expected Result:**
+  * Path traversal (`..`) and writes outside `export/` or `texte/intros/` are strictly rejected; `sync_latex_export_directory` leaves `main.tex` and `texte/intros/*.tex` untouched and optionally prunes orphaned `stamm_*.tex`.
+  * Existing intro files remain auto-included via `% lg-anchor:` even after branch renaming.
+  * Both `pdflatex` (2 passes) and `lualatex` compile the generated book project with exit code 0 and zero LaTeX errors (`^!`).
+
+---
+
+### 2.8 Domain: Research Assistant & Genealogical Gap Finder (RES)
+
+#### TC-RES-001: Rule-Based Gap Detection (Parents, Death, Places, Child Gap)
+- **Traceability:** [REQ-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-001-rule-based-gap-detection--heuristics) -> [SPEC-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001)
+- **Test Type:** Unit Test (Rust `research::tests::test_analyze_gaps_in_memory`)
+- **Objective:** Verify that all four genealogical gap rules execute deterministically under configurable thresholds.
+- **Preconditions:** Test dataset: `I1` (no parents, b. 1820 without death), `I2` (child of `I1`, b. 1850 without birth place, d. 1920), `I3` (child of `I1`, b. 1856, spacing from `I2` = 6.5 years).
+- **Test Steps:**
+  1. Run `analyze_gaps` with `all` scope and thresholds (110 years, 3.5 years).
+  2. Filter and inspect generated gap tasks by type.
+- **Expected Result:**
+  * `I1` produces `MISSING_PARENTS` and `MISSING_DEATH`.
+  * `I2` produces `MISSING_PLACE` (missing birth place).
+  * `I1`'s family produces `CHILD_GAP` between `I2` and `I3` with a 6.5-year gap.
+
+#### TC-RES-002: Contextual Research Links & Parameter Encoding
+- **Traceability:** [REQ-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-002-contextual-research-recommendations--archive-links) -> [SPEC-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-002---req-res-002)
+- **Test Type:** Unit Test (Rust `research::tests::test_external_links_generation`)
+- **Objective:** Verify standards-compliant URL generation for FamilySearch, Matricula, Archion, and Meyers Gazetteer including proper encoding of umlauts and special characters.
+- **Preconditions:** Person attributes: `"Johann Müller"`, birth year `1850`, place `"Münster"`.
+- **Test Steps:**
+  1. Execute `generate_archive_links(Some("Johann"), Some("Müller"), Some(1850), Some("Münster"))`.
+- **Expected Result:**
+  * FamilySearch URL contains URL-encoded given name, surname, and date window (`1848` to `1852`).
+  * Matricula, Archion, and Meyers URLs are properly formed with `"Münster"` location filter.
+
+#### TC-RES-003: Priority Scoring, Status Persistence & Cascading
+- **Traceability:** [REQ-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-003-priority-scoring--persistent-task-management) -> [SPEC-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-003---req-res-003)
+- **Test Type:** Unit & Integration Test (Rust & SQLite)
+- **Objective:** Validate priority scoring tiers (`urgent`, `high`, `medium`, `low`) and persistent task storage in SQLite `research_tasks`.
+- **Preconditions:** SQLite database initialized with `research_tasks` schema.
+- **Test Steps:**
+  1. Call `calculate_priority_score` for a direct-line ancestor vs. a collateral relative.
+  2. Insert task via `upsert_task_status` with status `in_progress` and notes.
+  3. Update the same task to `completed` (`ON CONFLICT`).
+  4. Delete the associated person and verify cascade deletion.
+- **Expected Result:**
+  * Direct-line ancestors receive higher scores (`urgent` / `high`) than collateral relatives.
+  * Status and notes persist idempotently.
+  * `ON DELETE CASCADE` removes tasks completely when the person is deleted.
+
+#### TC-RES-004: Configurable Research Portals & Person-Centered Dossier
+- **Traceability:** [REQ-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-004-configurable-research-portals--person-centered-research-dossier) -> [SPEC-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-004---req-res-004)
+- **Test Type:** Frontend Component & Composable Test (TypeScript / Vue 3)
+- **Objective:** Validate portal configuration (enable/disable, specialization and cost tags), dynamic URL construction, branch filter/dossier badges, and single-click dossier actions.
+- **Preconditions:** Frontend initialized with `useResearchPortals` and `ResearchAssistantView.vue`.
+- **Test Steps:**
+  1. Open portal configuration in Settings; toggle a paid portal (e.g., Archion) and inspect free portal (e.g., FamilySearch).
+  2. Select a person with multiple gaps in Research Assistant; confirm portals render once in the dossier header alongside any branch badge.
+  3. Click an external portal link and verify properly encoded name/date/place query parameters.
+  4. Toggle an individual gap status pill (`Open` -> `Completed`).
+  5. Click `Complete all` batch button and verify all open gaps for that person switch to `completed`.
+- **Expected Result:**
+  * Dynamic portal toggles prevent duplicate links; streamlined 1-click status workflow works inside the compact dossier.
+
+#### TC-RES-005: Isolated Branch Detection, Generation Filter & Link Heuristics
+- **Traceability:** [REQ-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder) -> [SPEC-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-005---req-res-005)
+- **Test Type:** Unit Test (Rust `research::tests::test_find_isolated_branches`) & Component Test (Vue 3)
+- **Objective:** Verify connected-component decomposition, identification of the main tree vs. isolated branches, generation depth calculation, and heuristic connection suggestions with confidence scoring.
+- **Preconditions:** Dataset with main tree (`I1 -> I2 -> I3`), isolated branch (`B1 -> B2`, 2 generations, surname Becker), and singleton (`S1`, surname Froning, place Münster).
+- **Test Steps:**
+  1. Invoke `find_isolated_branches(&persons, Some("I1"))`.
+  2. Check component count, main tree size, and counts of isolated branches / singletons.
+  3. Confirm Becker branch has `generation_depth = 2` and apex ancestor `B1`.
+  4. Confirm `S1` generates a link suggestion to the main tree (Froning, Münster) with confidence `>= 65%`.
+  5. UI test: Switch to `Isolated Branches & Islands` sub-tab, filter by `>= 2 Gen.`, and verify 1-click navigation.
+- **Expected Result:**
+  * Accurate subgraph decomposition, generation counting, and relevant connection hints.
+
+---
+
+## Part 3: End-to-End Traceability Matrix (Requirement -> Specification -> Test)
+
+| Domain | REQ-ID | SPEC-ID | TC-ID | Test Type | Coverage |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **TRM** | [REQ-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-001-multi-stammbaum-verwaltung--umschaltung) | [SPEC-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001) | **TC-TRM-001** | Integration Test (IPC / State) | 100 % |
-| **TRM** | [REQ-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-002-zweistufige-sicherheitsl%C3%B6schung-mit-prozess-schutz) | [SPEC-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-002---req-trm-002) | **TC-TRM-002** | Unit & Integration Test (Rust) | 100 % |
-| **TRM** | [REQ-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-003-automatischer-fallback--leerzustands-behandlung) | [SPEC-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-003---req-trm-003) | **TC-TRM-003** | Integration Test (UI / State) | 100 % |
-| **TRM** | [REQ-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-004-app-aktualisierung--versionspr%C3%BCfung) | [SPEC-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-004---req-trm-004) | **TC-TRM-004** | Unit & Integration Test (Rust / UI) | 100 % |
-| **TRM** | [REQ-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-005-konfigurierbarer-speicherort--peer-synchronisation) | [SPEC-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-005---req-trm-005) | **TC-TRM-005** | Integration Test (IPC / Storage / Sync) | 100 % |
-| **TRM** | [REQ-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-006-lokale-baum-backups--komplettsicherung) | [SPEC-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-006---req-trm-006) | **TC-TRM-006** | Integration Test (IPC / SQLite Backup) | 100 % |
-| **DAT** | [REQ-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-001-personen-erfassung--inkrementelle-xref-generierung) | [SPEC-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001) | **TC-DAT-001** | Unit Test (Rust) | 100 % |
-| **DAT** | [REQ-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-002-tabellarische-batch-editierung--validierungs-engine) | [SPEC-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-002---req-dat-002) | **TC-DAT-002** | Unit & Integration Test (Rust / UI) | 100 % |
-| **DAT** | [REQ-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-003-eltern-kind-verkn%C3%BCpfung-mit-zyklus---rekursionserkennung) | [SPEC-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-003---req-dat-003) | **TC-DAT-003** | Unit Test (Rust BFS) | 100 % |
-| **DAT** | [REQ-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-004-partnerschafts--und-ehedaten-management) | [SPEC-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004) | **TC-DAT-004** | Unit Test (Rust) | 100 % |
-| **DAT** | [REQ-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-005-audit---revisionsfelder-gedcom-chan--uid) | [SPEC-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005) | **TC-DAT-005** | Unit Test (Rust) | 100 % |
-| **DAT** | [REQ-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-006-einzel---zweig-l%C3%B6schung-mit-backup-sicherung) | [SPEC-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-006---req-dat-006) | **TC-DAT-006** | Unit & Integration Test (Rust / UI) | 100 % |
-| **DAT** | [REQ-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-007-selektiver-personen-merge-mit-konfliktl%C3%B6sung) | [SPEC-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-007---req-dat-007) | **TC-DAT-007** | Unit & Integration Test (Rust / UI) | 100 % |
-| **DAT** | [REQ-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-008-mehrsprachige-datums-normalisierung--konfigurierbare-formatierung) | [SPEC-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-008---req-dat-008) | **TC-DAT-008** | Unit & Component Test (Rust / Vue) | 100 % |
-| **ALG** | [REQ-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-001-multi-probanden-verwaltung-multi-root) | [SPEC-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001) | **TC-ALG-001** | Integration Test (Backend / DB) | 100 % |
-| **ALG** | [REQ-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-002-chronologische--patrilinearematrilineare-henry-code-berechnung) | [SPEC-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-002---req-alg-002) | **TC-ALG-002** | Unit Test (Rust Engine) | 100 % |
-| **ALG** | [REQ-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-003-k%C3%BCrzester-verwandtschaftspfad-a---bfs-graphsuche) | [SPEC-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-003---req-alg-003) | **TC-ALG-003** | Unit & Integration Test (Petgraph & TS) | 100 % |
-| **UI** | [REQ-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-001-interaktive-datentabelle-mit-sortierung--multi-filtern) | [SPEC-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001) | **TC-UI-001** | Component Test (Vue TableView) | 100 % |
-| **UI** | [REQ-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-002-infinite-canvas-stammbaum-visualisierung) | [SPEC-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002) | **TC-UI-002** | UI / Component Test (TreeCanvas) | 100 % |
-| **UI** | [REQ-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-003-slide-over-detail-drawer--verwandtschafts-inspector) | [SPEC-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003) | **TC-UI-003** | Component Test (DetailsDrawer) | 100 % |
-| **UI** | [REQ-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-004-freie-schnellabfrage-free-query-modal) | [SPEC-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-004---req-ui-004) | **TC-UI-004** | Component Test (FreeQueryModal) | 100 % |
-| **UI** | [REQ-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-005-vollst%C3%A4ndige-internationalisierung-de--en--fr--pt) | [SPEC-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005) | **TC-UI-005** | Component & Build Test (Vue I18n) | 100 % |
-| **UI** | [REQ-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-006-genealogische-statistik---analyse-ansicht) | [SPEC-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006) | **TC-UI-006** | Component & Unit Test (D3 / Vue) | 100 % |
-| **DSG** | [REQ-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-001-automatisches-hierarchisches-pedigree-layout) | [SPEC-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-001---req-dsg-001) | **TC-DSG-001** | Unit Test (Layout Engine) | 100 % |
-| **DSG** | [REQ-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-002-orthogonale-linienf%C3%BChrung-bottom-up-track-assignment--linienbr%C3%BCcken-line-bridges) | [SPEC-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-002---req-dsg-002) | **TC-DSG-002** | Unit & Component Test (Track Assignment & SVG) | 100 % |
-| **DSG** | [REQ-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-003-voll-konfigurierbare-personenkarten) | [SPEC-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-003---req-dsg-003) | **TC-DSG-003** | Component Test (PersonCard) | 100 % |
-| **DSG** | [REQ-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-004-hintergrundgestaltung--bild-persistierung) | [SPEC-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-004---req-dsg-004) | **TC-DSG-004** | Integration Test (Storage / IO) | 100 % |
-| **DSG** | [REQ-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-005-layout-persistenz--undoredo-verlauf) | [SPEC-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-005---req-dsg-005) | **TC-DSG-005** | Integration Test (History / DB) | 100 % |
-| **DSG** | [REQ-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-006-hierarchische-stamm--und-zweig-layouts-subtree-composition) | [SPEC-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006) | **TC-DSG-006** | Unit & Integration Test (Rust / Vue) | 100 % |
-| **DSG** | [REQ-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-007-verschl%C3%BCsselter-projekt-export---import-lgproj) | [SPEC-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-007---req-dsg-007) | **TC-DSG-007** | Unit & Integration Test (Crypto / DB) | 100 % |
-| **IMP** | [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomarer-gedcom-vollimport-55--551) | [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001) | **TC-IMP-001** | Unit & Integration Test (Parser) | 100 % |
-| **IMP** | [REQ-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-002-intelligentes-gedcom-staging--matching) | [SPEC-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-002---req-imp-002) | **TC-IMP-002** | Unit Test (Staging Engine) | 100 % |
-| **IMP** | [REQ-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-003-differentieller-3-wege-merge-mit-konfliktl%C3%B6sung) | [SPEC-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge) | 100 % |
-| **EXP** | [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-gedcom-teilmengen-export) | [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001) | **TC-EXP-001** | Unit Test (Rust Exporter) | 100 % |
-| **EXP** | [REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-strukturierter-csv-export) | [SPEC-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002) | **TC-EXP-002** | Unit Test (Rust Exporter) | 100 % |
-| **EXP** | [REQ-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-003-autarke-interaktive-html-chronik) | [SPEC-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Integration Test (HTML Generator) | 100 % |
-| **EXP** | [REQ-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-004-hochaufl%C3%B6sender-bild---vektorexport-des-stammbaums) | [SPEC-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004) | **TC-EXP-004** | Component Test (Canvas Export) | 100 % |
-| **EXP** | [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-familienbuch-ast-masken--gesch%C3%BCtzter-buchverzeichnis-sync) | [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005) | **TC-EXP-005** | Unit & Integration Test (2+1 LaTeX / SQLite / `pdflatex` & `lualatex`) | 100 % |
-| **RES** | [REQ-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-001-regelbasierte-l%C3%BCckenerkennung---heuristiken) | [SPEC-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001) | **TC-RES-001** | Unit Test (Rust Research Engine) | 100 % |
-| **RES** | [REQ-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-002-kontextuelle-recherche-handlungsempfehlungen---archiv-links) | [SPEC-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-002---req-res-002) | **TC-RES-002** | Unit Test (Rust URL Encoding) | 100 % |
-| **RES** | [REQ-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-003-priorisierungs-scoring---persistente-aufgabenverwaltung) | [SPEC-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-003---req-res-003) | **TC-RES-003** | Unit & Integration Test (Rust/SQLite) | 100 % |
-| **RES** | [REQ-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-004-konfigurierbare-recherche-portale---personenzentriertes-forschungsdossier) | [SPEC-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-004---req-res-004) | **TC-RES-004** | Component & Composable Test (Vue/TS) | 100 % |
-| **RES** | [REQ-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-005-erkennung-und-analyse-isolierter-zweige-insel-finder) | [SPEC-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-005---req-res-005) | **TC-RES-005** | Unit Test (Rust Graph CC/BFS) & Vue 3 | 100 % |
-
+| **TRM** | [REQ-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-001-multi-tree-management--switching) | [SPEC-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-001---req-trm-001) | **TC-TRM-001** | Integration Test (IPC / State) | 100% |
+| **TRM** | [REQ-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-002-two-step-safe-deletion-with-file-lock-protection) | [SPEC-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-002---req-trm-002) | **TC-TRM-002** | Unit & Integration Test (Rust) | 100% |
+| **TRM** | [REQ-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-003-automatic-fallback--empty-state-handling) | [SPEC-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-003---req-trm-003) | **TC-TRM-003** | Integration Test (UI / State) | 100% |
+| **TRM** | [REQ-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-004-application-updates-version-checks--multilingual-user-guide) | [SPEC-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-004---req-trm-004) | **TC-TRM-004** | Unit & Integration Test (Rust / UI / Guide) | 100% |
+| **TRM** | [REQ-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-005-configurable-storage-location--peer-synchronization) | [SPEC-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-005---req-trm-005) | **TC-TRM-005** | Integration Test (IPC / Storage / Sync) | 100% |
+| **TRM** | [REQ-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-006-local-tree-backups--full-database-archive) | [SPEC-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-trm-006---req-trm-006) | **TC-TRM-006** | Integration Test (IPC / SQLite Backup) | 100% |
+| **DAT** | [REQ-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-001-person-entry--incremental-xref-generation) | [SPEC-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001) | **TC-DAT-001** | Unit Test (Rust) | 100% |
+| **DAT** | [REQ-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-002-tabular-batch-editing--validation-engine) | [SPEC-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-002---req-dat-002) | **TC-DAT-002** | Unit & Integration Test (Rust / UI) | 100% |
+| **DAT** | [REQ-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-003-parent-child-linking-with-cycle--recursion-detection) | [SPEC-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-003---req-dat-003) | **TC-DAT-003** | Unit Test (Rust BFS) | 100% |
+| **DAT** | [REQ-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-004-partnership--marriage-data-management) | [SPEC-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004) | **TC-DAT-004** | Unit Test (Rust) | 100% |
+| **DAT** | [REQ-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-005-audit--revision-fields-gedcom-chan--uid) | [SPEC-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005) | **TC-DAT-005** | Unit Test (Rust) | 100% |
+| **DAT** | [REQ-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-006-single--branch-deletion-with-automatic-backup) | [SPEC-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-006---req-dat-006) | **TC-DAT-006** | Unit & Integration Test (Rust / UI) | 100% |
+| **DAT** | [REQ-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-007-selective-person-merge-with-conflict-resolution) | [SPEC-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-007---req-dat-007) | **TC-DAT-007** | Unit & Integration Test (Rust / UI) | 100% |
+| **DAT** | [REQ-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-008-multilingual-date-normalization--configurable-formatting) | [SPEC-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-008---req-dat-008) | **TC-DAT-008** | Unit & Component Test (Rust / Vue) | 100% |
+| **ALG** | [REQ-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-001-multi-proband-management-multi-root--central-branches) | [SPEC-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-001---req-alg-001) | **TC-ALG-001** | Integration & Unit Test (Backend / DB) | 100% |
+| **ALG** | [REQ-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-002-chronological--patrilinearmatrilinear-henry-code-calculation) | [SPEC-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-002---req-alg-002) | **TC-ALG-002** | Unit Test (Rust Engine) | 100% |
+| **ALG** | [REQ-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-003-shortest-relationship-path-a--bfs-graph-search) | [SPEC-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-alg-003---req-alg-003) | **TC-ALG-003** | Unit & Integration Test (Petgraph & TS) | 100% |
+| **UI** | [REQ-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-001-interactive-data-table-with-sorting--multi-filters) | [SPEC-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001) | **TC-UI-001** | Component Test (Vue TableView) | 100% |
+| **UI** | [REQ-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-002-infinite-canvas-family-tree-visualization) | [SPEC-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002) | **TC-UI-002** | UI / Component Test (TreeCanvas) | 100% |
+| **UI** | [REQ-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-003-slide-over-detail-drawer--kinship-inspector) | [SPEC-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003) | **TC-UI-003** | Component Test (DetailsDrawer) | 100% |
+| **UI** | [REQ-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-004-free-quick-query-modal) | [SPEC-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-004---req-ui-004) | **TC-UI-004** | Component Test (FreeQueryModal) | 100% |
+| **UI** | [REQ-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-005-full-internationalization-de--en--fr--pt) | [SPEC-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005) | **TC-UI-005** | Component & Build Test (Vue I18n / Guide) | 100% |
+| **UI** | [REQ-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-006-genealogical-statistics--analytics-view) | [SPEC-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006) | **TC-UI-006** | Component & Unit Test (D3 / Vue) | 100% |
+| **DSG** | [REQ-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-001-automatic-hierarchical-pedigree-layout--growth-direction) | [SPEC-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-001---req-dsg-001) | **TC-DSG-001** | Unit Test (Contour Layout Engine) | 100% |
+| **DSG** | [REQ-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-002-orthogonal--organic-edge-routing-track-assignment--line-bridges) | [SPEC-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-002---req-dsg-002) | **TC-DSG-002** | Unit & Component Test (Edge Router & SVG) | 100% |
+| **DSG** | [REQ-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-003-fully-configurable-person-cards--density-profiles) | [SPEC-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-003---req-dsg-003) | **TC-DSG-003** | Component Test (PersonCard) | 100% |
+| **DSG** | [REQ-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-004-background-styling--media-asset-persistence) | [SPEC-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-004---req-dsg-004) | **TC-DSG-004** | Integration Test (Media Assets / IO) | 100% |
+| **DSG** | [REQ-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-005-document-persistence-v2-file-io--undoredo-history) | [SPEC-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-005---req-dsg-005) | **TC-DSG-005** | Integration Test (History / DB) | 100% |
+| **DSG** | [REQ-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition) | [SPEC-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006) | **TC-DSG-006** | Unit & Integration Test (Rust / Vue) | 100% |
+| **DSG** | [REQ-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-007-encrypted-project-export--import-lgproj) | [SPEC-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-007---req-dsg-007) | **TC-DSG-007** | Unit & Integration Test (Crypto / DB) | 100% |
+| **IMP** | [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom-import-55--551) | [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001) | **TC-IMP-001** | Unit & Integration Test (Parser) | 100% |
+| **IMP** | [REQ-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-002-smart-gedcom-staging--matching) | [SPEC-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-002---req-imp-002) | **TC-IMP-002** | Unit Test (Staging Engine) | 100% |
+| **IMP** | [REQ-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) | [SPEC-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge) | 100% |
+| **EXP** | [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-export) | [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001) | **TC-EXP-001** | Unit Test (Rust Exporter) | 100% |
+| **EXP** | [REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-structured-csv-export) | [SPEC-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002) | **TC-EXP-002** | Unit Test (Rust Exporter) | 100% |
+| **EXP** | [REQ-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-003-self-contained-interactive-html-chronicle) | [SPEC-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Integration Test (HTML Generator) | 100% |
+| **EXP** | [REQ-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-004-high-resolution-image--vector-tree-export) | [SPEC-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004) | **TC-EXP-004** | Component Test (Canvas Export) | 100% |
+| **EXP** | [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync) | [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005) | **TC-EXP-005** | Unit & Integration Test (2+1 LaTeX / SQLite / `pdflatex` & `lualatex`) | 100% |
+| **RES** | [REQ-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-001-rule-based-gap-detection--heuristics) | [SPEC-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-001---req-res-001) | **TC-RES-001** | Unit Test (Rust Research Engine) | 100% |
+| **RES** | [REQ-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-002-contextual-research-recommendations--archive-links) | [SPEC-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-002---req-res-002) | **TC-RES-002** | Unit Test (Rust URL Encoding) | 100% |
+| **RES** | [REQ-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-003-priority-scoring--persistent-task-management) | [SPEC-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-003---req-res-003) | **TC-RES-003** | Unit & Integration Test (Rust/SQLite) | 100% |
+| **RES** | [REQ-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-004-configurable-research-portals--person-centered-research-dossier) | [SPEC-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-004---req-res-004) | **TC-RES-004** | Component & Composable Test (Vue/TS) | 100% |
+| **RES** | [REQ-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder) | [SPEC-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-res-005---req-res-005) | **TC-RES-005** | Unit Test (Rust Graph CC/BFS) & Vue 3 | 100% |
