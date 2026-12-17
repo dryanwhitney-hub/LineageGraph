@@ -76,6 +76,7 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const activeIdField = ref<string | null>(null);
 const activeDateFilterCol = ref<string | null>(null);
+const showGenFilterPopover = ref<boolean>(false);
 const showBranchFilterMenu = ref<boolean>(false);
 
 const availableBranches = computed<ResolvedLineageBranch[]>(() => {
@@ -118,7 +119,114 @@ function getBranchTooltip(br: ResolvedLineageBranch): string {
 }
 
 function toggleDateFilterPopover(colKey: string) {
+  showGenFilterPopover.value = false;
+  showBranchFilterMenu.value = false;
   activeDateFilterCol.value = activeDateFilterCol.value === colKey ? null : colKey;
+}
+
+interface GenerationFilterOption {
+  token: string;
+  gen: number | null;
+  count: number;
+}
+
+const availableGenerationOptions = computed<GenerationFilterOption[]>(() => {
+  const counts = new Map<string, { gen: number | null; count: number }>();
+  const sourcePersons = props.activeProbandTab
+    ? personPool.value.filter(p => Boolean(p.proband_data[props.activeProbandTab!]))
+    : personPool.value;
+
+  for (const p of sourcePersons) {
+    const g = props.getGen(p);
+    const token = g === null || g === undefined ? '__NONE__' : String(g);
+    const existing = counts.get(token);
+    if (existing) {
+      existing.count++;
+    } else {
+      counts.set(token, { gen: g ?? null, count: 1 });
+    }
+  }
+
+  const options: GenerationFilterOption[] = Array.from(counts.entries()).map(([token, info]) => ({
+    token,
+    gen: info.gen,
+    count: info.count,
+  }));
+
+  options.sort((a, b) => {
+    if (a.gen === null && b.gen === null) return 0;
+    if (a.gen === null) return 1;
+    if (b.gen === null) return -1;
+    return a.gen - b.gen;
+  });
+
+  if (!props.activeProbandTab && options.length === 1 && options[0].gen === null) {
+    return [];
+  }
+  return options;
+});
+
+function toggleGenFilterPopover() {
+  activeDateFilterCol.value = null;
+  showBranchFilterMenu.value = false;
+  showGenFilterPopover.value = !showGenFilterPopover.value;
+}
+
+function isGenFilterActive(): boolean {
+  const f = props.columnFilters.generation;
+  return Boolean(f && f.selectedValues && f.selectedValues.length > 0);
+}
+
+function isGenOptionSelected(token: string): boolean {
+  const f = props.columnFilters.generation;
+  return Boolean(f && f.selectedValues && f.selectedValues.includes(token));
+}
+
+function toggleGenOption(token: string) {
+  const f = props.columnFilters.generation;
+  if (!f) return;
+  if (!Array.isArray(f.selectedValues)) f.selectedValues = [];
+  const idx = f.selectedValues.indexOf(token);
+  if (idx >= 0) {
+    f.selectedValues.splice(idx, 1);
+  } else {
+    f.selectedValues.push(token);
+  }
+}
+
+function selectAllGenOptions() {
+  const f = props.columnFilters.generation;
+  if (!f) return;
+  f.selectedValues = availableGenerationOptions.value.map(o => o.token);
+}
+
+function clearGenFilter() {
+  const f = props.columnFilters.generation;
+  if (f) {
+    f.selectedValues = [];
+  }
+}
+
+function formatGenOptionLabel(opt: GenerationFilterOption): string {
+  if (opt.gen === null) return t('table_gen_filter_none');
+  return t('table_gen_filter_option', { gen: opt.gen });
+}
+
+function getGenFilterSummary(): string {
+  const f = props.columnFilters.generation;
+  const selected = f?.selectedValues ?? [];
+  if (selected.length === 0) return t('table_gen_filter_btn');
+
+  const sorted = [...selected].sort((a, b) => {
+    if (a === '__NONE__') return 1;
+    if (b === '__NONE__') return -1;
+    return Number(a) - Number(b);
+  });
+
+  if (sorted.length <= 3) {
+    return sorted.map(tok => (tok === '__NONE__' ? '–' : tok)).join(', ');
+  }
+  return t('table_gen_filter_selected_count', { count: sorted.length });
 }
 
 function isDateFilterActive(colKey: string): boolean {
@@ -367,7 +475,7 @@ watch(
 </script>
 
 <template>
-  <div class="table-view-wrapper" @click="activeDateFilterCol = null; showBranchFilterMenu = false">
+  <div class="table-view-wrapper" @click="activeDateFilterCol = null; showGenFilterPopover = false; showBranchFilterMenu = false">
     <div v-if="saveErrorAlert" class="save-error-banner" @click.stop>
       <span>⚠️ {{ saveErrorAlert }}</span>
       <button class="btn-close-sm" @click="emit('clear-save-error')">✕</button>
@@ -404,7 +512,7 @@ watch(
               type="button"
               class="btn-branch-filter"
               :class="{ active: Boolean(branchFilter), open: showBranchFilterMenu }"
-              @click.stop="showBranchFilterMenu = !showBranchFilterMenu"
+              @click.stop="activeDateFilterCol = null; showGenFilterPopover = false; showBranchFilterMenu = !showBranchFilterMenu"
             >
               <span
                 v-if="selectedBranchObj?.color"
@@ -560,6 +668,83 @@ watch(
                             {{ t('apply') }}
                           </button>
                         </div>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+                <template v-else-if="col.key === 'generation'">
+                  <div class="date-filter-wrapper">
+                    <button
+                      type="button"
+                      class="btn-date-filter-trigger"
+                      :class="{ active: isGenFilterActive() }"
+                      @click.stop="toggleGenFilterPopover"
+                    >
+                      {{ getGenFilterSummary() }}
+                    </button>
+                    <div
+                      v-if="showGenFilterPopover"
+                      class="date-filter-popover gen-filter-popover"
+                      @click.stop
+                    >
+                      <div class="popover-header">
+                        <span>{{ getColLabel(col) }}</span>
+                        <button type="button" class="btn-popover-close" @click="showGenFilterPopover = false">✕</button>
+                      </div>
+                      <div v-if="availableGenerationOptions.length === 0" class="gen-popover-empty">
+                        {{ t('table_gen_filter_no_proband') }}
+                      </div>
+                      <template v-else>
+                        <div class="gen-popover-bulk">
+                          <button
+                            type="button"
+                            class="btn-gen-bulk"
+                            @click="selectAllGenOptions"
+                          >
+                            {{ t('settings_matrix_select_all') }}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-gen-bulk"
+                            :disabled="!isGenFilterActive()"
+                            @click="clearGenFilter"
+                          >
+                            {{ t('settings_matrix_select_none') }}
+                          </button>
+                        </div>
+                        <div class="gen-popover-list">
+                          <label
+                            v-for="opt in availableGenerationOptions"
+                            :key="'gen-opt-' + opt.token"
+                            class="gen-popover-option"
+                            :class="{ selected: isGenOptionSelected(opt.token) }"
+                          >
+                            <input
+                              type="checkbox"
+                              :checked="isGenOptionSelected(opt.token)"
+                              @change="toggleGenOption(opt.token)"
+                            />
+                            <span class="gen-opt-label">{{ formatGenOptionLabel(opt) }}</span>
+                            <span class="gen-opt-count">{{ opt.count }}</span>
+                          </label>
+                        </div>
+                      </template>
+                      <div class="date-popover-actions">
+                        <button
+                          v-if="isGenFilterActive()"
+                          type="button"
+                          class="btn-date-clear"
+                          @click="clearGenFilter"
+                        >
+                          {{ t('table_date_clear') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-popover-confirm"
+                          @click="showGenFilterPopover = false"
+                        >
+                          {{ t('apply') }}
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1560,6 +1745,103 @@ th {
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+.gen-filter-popover {
+  min-width: 210px;
+}
+
+.gen-popover-bulk {
+  display: flex;
+  gap: 0.35rem;
+  margin-bottom: 0.45rem;
+}
+
+.btn-gen-bulk {
+  flex: 1;
+  background: #f8fafc;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-gen-bulk:hover:not(:disabled) {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.btn-gen-bulk:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gen-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin-bottom: 0.45rem;
+  padding-right: 2px;
+}
+
+.gen-popover-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.28rem 0.4rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  color: #1e293b;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+}
+
+.gen-popover-option:hover {
+  background: #f1f5f9;
+}
+
+.gen-popover-option.selected {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.gen-popover-option input[type="checkbox"] {
+  accent-color: #2563eb;
+  margin: 0;
+  cursor: pointer;
+}
+
+.gen-opt-label {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.gen-opt-count {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+}
+
+.gen-popover-option.selected .gen-opt-count {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.gen-popover-empty {
+  font-size: 0.76rem;
+  color: #64748b;
+  padding: 0.4rem 0.2rem 0.6rem;
+  line-height: 1.35;
 }
 
 .w-100 {

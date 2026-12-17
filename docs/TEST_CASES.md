@@ -313,11 +313,13 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 - **Test Steps:**
   1. Set Surname column filter to `"Froning"`.
   2. Set Birth Place filter to `"Münster"`.
-  3. With an active proband, narrow via the Branch filter (including the *"incl. sub-branches"* / *"Direct line only"* toggle).
+  3. With an active proband, narrow via the Branch filter (including the *"incl. sub-branches"* / *"Direct line only"* toggle) and select multiple generations (e.g., Generation 2 and Generation 4) in the Generation multi-select popover.
   4. Enable sorting by Birth Date and Branch columns.
+  5. Open `SettingsModal.vue` -> **Table View** and drag an attribute row by its grip handle to a new position, then press `Escape` during a second drag to verify cancellation.
 - **Expected Result:**
-  * Table displays only individuals whose surname matches `"Froning"` and birth place contains `"Münster"`.
+  * Table displays only individuals matching the combined Surname, Birth Place, Branch, and selected Generations criteria, and `activeFilterCount` reflects the active Generation multi-select.
   * Rows sort chronologically in ascending birth-date order.
+  * The dragged attribute moves to the drop indicator position, persists across reload, and immediately updates the table and detail drawer order; cancelling with `Escape` leaves the order unchanged without closing the modal.
 
 #### TC-UI-002: Infinite-Canvas Panning, Zooming & Node Exploration
 - **Traceability:** [REQ-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-002-infinite-canvas-family-tree-visualization) -> [SPEC-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)

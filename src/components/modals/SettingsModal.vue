@@ -85,6 +85,7 @@ const props = defineProps<{
   designConfig: DesignConfigState;
   getColLabel: (col: ColumnConfig) => string;
   moveColumn: (index: number, direction: 'up' | 'down') => void;
+  reorderColumn: (fromIndex: number, toIndex: number) => void;
 }>();
 
 const emit = defineEmits<{
@@ -767,6 +768,194 @@ function onMatrixMoveColumn(index: number, direction: 'up' | 'down') {
   triggerSavedFeedback();
 }
 
+// --- Table Matrix Drag & Drop reordering (Pointer Events) ---
+const matrixTbodyRef = ref<HTMLTableSectionElement | null>(null);
+const dragState = ref<{
+  active: boolean;
+  fromIndex: number;
+  overIndex: number;
+  dropPosition: 'before' | 'after';
+  label: string;
+  pointerX: number;
+  pointerY: number;
+} | null>(null);
+
+let pendingMatrixDrag: {
+  fromIndex: number;
+  label: string;
+  startX: number;
+  startY: number;
+} | null = null;
+let matrixDragAutoScrollRaf: number | null = null;
+let matrixDragLastClientY = 0;
+
+function updateMatrixDropTarget(clientY: number) {
+  const state = dragState.value;
+  const tbody = matrixTbodyRef.value;
+  if (!state || !tbody) return;
+
+  const rows = Array.from(tbody.querySelectorAll('tr'));
+  if (rows.length === 0) return;
+
+  const firstRect = rows[0].getBoundingClientRect();
+  if (clientY <= firstRect.top) {
+    state.overIndex = 0;
+    state.dropPosition = 'before';
+    return;
+  }
+
+  const lastRect = rows[rows.length - 1].getBoundingClientRect();
+  if (clientY >= lastRect.bottom) {
+    state.overIndex = rows.length - 1;
+    state.dropPosition = 'after';
+    return;
+  }
+
+  for (let i = 0; i < rows.length; i++) {
+    const rect = rows[i].getBoundingClientRect();
+    if (clientY >= rect.top && clientY <= rect.bottom) {
+      state.overIndex = i;
+      state.dropPosition = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      return;
+    }
+  }
+}
+
+function startMatrixAutoScroll() {
+  if (matrixDragAutoScrollRaf !== null) return;
+  const step = () => {
+    if (!dragState.value?.active) {
+      matrixDragAutoScrollRaf = null;
+      return;
+    }
+    const scrollPane = matrixTbodyRef.value?.closest('.settings-main-pane') as HTMLElement | null;
+    if (scrollPane) {
+      const rect = scrollPane.getBoundingClientRect();
+      const edgeZone = 48;
+      let delta = 0;
+      if (matrixDragLastClientY < rect.top + edgeZone) {
+        const ratio = Math.min(1, (rect.top + edgeZone - matrixDragLastClientY) / edgeZone);
+        delta = -Math.ceil(ratio * 10);
+      } else if (matrixDragLastClientY > rect.bottom - edgeZone) {
+        const ratio = Math.min(1, (matrixDragLastClientY - (rect.bottom - edgeZone)) / edgeZone);
+        delta = Math.ceil(ratio * 10);
+      }
+      if (delta !== 0) {
+        const prev = scrollPane.scrollTop;
+        scrollPane.scrollTop += delta;
+        if (scrollPane.scrollTop !== prev) {
+          updateMatrixDropTarget(matrixDragLastClientY);
+        }
+      }
+    }
+    matrixDragAutoScrollRaf = window.requestAnimationFrame(step);
+  };
+  matrixDragAutoScrollRaf = window.requestAnimationFrame(step);
+}
+
+function cancelMatrixDrag() {
+  pendingMatrixDrag = null;
+  dragState.value = null;
+  if (matrixDragAutoScrollRaf !== null) {
+    window.cancelAnimationFrame(matrixDragAutoScrollRaf);
+    matrixDragAutoScrollRaf = null;
+  }
+  window.removeEventListener('pointermove', onMatrixPointerMove);
+  window.removeEventListener('pointerup', onMatrixPointerUp);
+  window.removeEventListener('pointercancel', cancelMatrixDrag);
+  document.body.style.userSelect = '';
+  document.body.style.cursor = '';
+}
+
+function onMatrixHandlePointerDown(
+  index: number,
+  col: ColumnConfig,
+  event: PointerEvent
+) {
+  if (event.button !== 0 || props.columns.length < 2) return;
+  event.preventDefault();
+
+  pendingMatrixDrag = {
+    fromIndex: index,
+    label: props.getColLabel(col),
+    startX: event.clientX,
+    startY: event.clientY,
+  };
+  matrixDragLastClientY = event.clientY;
+  window.addEventListener('pointermove', onMatrixPointerMove);
+  window.addEventListener('pointerup', onMatrixPointerUp);
+  window.addEventListener('pointercancel', cancelMatrixDrag);
+}
+
+function onMatrixPointerMove(event: PointerEvent) {
+  if (!pendingMatrixDrag && !dragState.value) return;
+
+  if (pendingMatrixDrag && !dragState.value) {
+    const dist = Math.hypot(
+      event.clientX - pendingMatrixDrag.startX,
+      event.clientY - pendingMatrixDrag.startY
+    );
+    if (dist < 3) return;
+
+    dragState.value = {
+      active: true,
+      fromIndex: pendingMatrixDrag.fromIndex,
+      overIndex: pendingMatrixDrag.fromIndex,
+      dropPosition: 'before',
+      label: pendingMatrixDrag.label,
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+    };
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'grabbing';
+    startMatrixAutoScroll();
+  }
+
+  if (dragState.value?.active) {
+    dragState.value.pointerX = event.clientX;
+    dragState.value.pointerY = event.clientY;
+    matrixDragLastClientY = event.clientY;
+    updateMatrixDropTarget(event.clientY);
+  }
+}
+
+function onMatrixPointerUp() {
+  const state = dragState.value;
+  if (state?.active) {
+    const { fromIndex, overIndex, dropPosition } = state;
+    let insertIndex = dropPosition === 'before' ? overIndex : overIndex + 1;
+    if (fromIndex < insertIndex) {
+      insertIndex -= 1;
+    }
+    if (insertIndex !== fromIndex) {
+      props.reorderColumn(fromIndex, insertIndex);
+      triggerSavedFeedback();
+    }
+  }
+  cancelMatrixDrag();
+}
+
+function isRowDropBefore(index: number): boolean {
+  const s = dragState.value;
+  if (!s?.active || s.dropPosition !== 'before') return false;
+  if (s.overIndex !== index) return false;
+  return index !== s.fromIndex && index !== s.fromIndex + 1;
+}
+
+function isRowDropAfter(index: number): boolean {
+  const s = dragState.value;
+  if (!s?.active || s.dropPosition !== 'after') return false;
+  if (s.overIndex !== index) return false;
+  return index !== s.fromIndex && index !== s.fromIndex - 1;
+}
+
+watch(
+  () => props.activeTab,
+  () => {
+    cancelMatrixDrag();
+  }
+);
+
 // --- Storage ---
 const storageInfo = ref<StorageInfoDto | null>(null);
 const targetStoragePath = ref<string>('');
@@ -831,6 +1020,8 @@ watch(
       confirmDeleteBackupFilename.value = null;
       loadStorageInfo();
       loadTreeBackups();
+    } else {
+      cancelMatrixDrag();
     }
   }
 );
@@ -1102,6 +1293,10 @@ function onTreeSelectChange(event: Event) {
 function handleKeydown(event: KeyboardEvent) {
   if (!props.visible) return;
   if (event.key === 'Escape') {
+    if (dragState.value?.active || pendingMatrixDrag) {
+      cancelMatrixDrag();
+      return;
+    }
     if (confirmRemoveProbandId.value) {
       confirmRemoveProbandId.value = null;
       return;
@@ -1129,6 +1324,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelMatrixDrag();
   window.removeEventListener('keydown', handleKeydown);
   if (savedFeedbackTimer) clearTimeout(savedFeedbackTimer);
   if (inspectDebounceTimer) clearTimeout(inspectDebounceTimer);
@@ -2184,11 +2380,39 @@ onBeforeUnmount(() => {
                       <th class="center-col matrix-order-col">{{ t('settings_matrix_col_order') }}</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    <tr v-for="(col, index) in columns" :key="'mat-' + col.key">
+                  <tbody ref="matrixTbodyRef">
+                    <tr
+                      v-for="(col, index) in columns"
+                      :key="'mat-' + col.key"
+                      class="matrix-draggable-row"
+                      :class="{
+                        'is-dragging': dragState?.active && dragState.fromIndex === index,
+                        'drop-before': isRowDropBefore(index),
+                        'drop-after': isRowDropAfter(index),
+                      }"
+                    >
                       <td class="attr-name-cell">
-                        <strong>{{ getColLabel(col) }}</strong>
-                        <small v-if="!col.editable" class="readonly-hint">({{ t('readonly') || 'schreibgeschützt' }})</small>
+                        <div class="attr-name-inner">
+                          <span
+                            class="matrix-drag-handle"
+                            :title="t('settings_matrix_drag_hint')"
+                            :aria-label="getColLabel(col) + ': ' + t('settings_matrix_drag_hint')"
+                            @pointerdown.stop="onMatrixHandlePointerDown(index, col, $event)"
+                          >
+                            <svg viewBox="0 0 12 16" width="12" height="16" aria-hidden="true">
+                              <circle cx="3.5" cy="3.5" r="1.25" />
+                              <circle cx="8.5" cy="3.5" r="1.25" />
+                              <circle cx="3.5" cy="8" r="1.25" />
+                              <circle cx="8.5" cy="8" r="1.25" />
+                              <circle cx="3.5" cy="12.5" r="1.25" />
+                              <circle cx="8.5" cy="12.5" r="1.25" />
+                            </svg>
+                          </span>
+                          <span class="attr-name-text">
+                            <strong>{{ getColLabel(col) }}</strong>
+                            <small v-if="!col.editable" class="readonly-hint">({{ t('readonly') || 'schreibgeschützt' }})</small>
+                          </span>
+                        </div>
                       </td>
                       <td class="center-col">
                         <input
@@ -2235,6 +2459,22 @@ onBeforeUnmount(() => {
                     </tr>
                   </tbody>
                 </table>
+              </div>
+
+              <div
+                v-if="dragState?.active"
+                class="matrix-drag-ghost"
+                :style="{ left: dragState.pointerX + 14 + 'px', top: dragState.pointerY - 18 + 'px' }"
+              >
+                <svg viewBox="0 0 12 16" width="11" height="14" aria-hidden="true">
+                  <circle cx="3.5" cy="3.5" r="1.25" />
+                  <circle cx="8.5" cy="3.5" r="1.25" />
+                  <circle cx="3.5" cy="8" r="1.25" />
+                  <circle cx="8.5" cy="8" r="1.25" />
+                  <circle cx="3.5" cy="12.5" r="1.25" />
+                  <circle cx="8.5" cy="12.5" r="1.25" />
+                </svg>
+                <span>{{ dragState.label }}</span>
               </div>
             </div>
           </div>
@@ -3094,6 +3334,87 @@ button:disabled {
 
 .settings-matrix-table tr:hover td {
   background: #f8fafc;
+}
+
+.matrix-draggable-row {
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.matrix-draggable-row.is-dragging td {
+  opacity: 0.4;
+  background: #eff6ff;
+}
+
+.matrix-draggable-row.drop-before td {
+  box-shadow: inset 0 2.5px 0 0 #2563eb;
+}
+
+.matrix-draggable-row.drop-after td {
+  box-shadow: inset 0 -2.5px 0 0 #2563eb;
+}
+
+.attr-name-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.matrix-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 22px;
+  border-radius: 4px;
+  color: #94a3b8;
+  cursor: grab;
+  flex-shrink: 0;
+  touch-action: none;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.matrix-drag-handle svg {
+  fill: currentColor;
+}
+
+.matrix-draggable-row:hover .matrix-drag-handle {
+  color: #475569;
+  background: #e2e8f0;
+}
+
+.matrix-drag-handle:active {
+  cursor: grabbing;
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
+.attr-name-text {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.matrix-drag-ghost {
+  position: fixed;
+  z-index: 10050;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #2563eb;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.matrix-drag-ghost svg {
+  fill: #2563eb;
+  flex-shrink: 0;
 }
 
 .center-col {

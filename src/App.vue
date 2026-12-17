@@ -177,6 +177,7 @@ const {
   removeChildLink,
   calculateNextIdFromPersons,
   moveColumn,
+  reorderColumn,
   handleTreeSwitch,
   createNewTree,
   startDeleteTree,
@@ -934,6 +935,7 @@ onUnmounted(() => {
       :design-config="designConfig"
       :get-col-label="getColLabel"
       :move-column="moveColumn"
+      :reorder-column="reorderColumn"
       @close="showSettings = false"
       @switch-tree="handleTreeSwitch"
       @start-delete-tree="startDeleteTree"

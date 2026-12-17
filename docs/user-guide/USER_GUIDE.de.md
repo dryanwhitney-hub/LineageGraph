@@ -402,10 +402,10 @@ Im Stammbaum-Canvas wird der gesamte Verbindungspfad zwischen beiden Personen fa
 Bietet eine tabellarische Gesamtsicht aller Personen mit Sofortsuche, Mehrfachfiltern und individueller Spaltenanordnung.
 
 #### Wie bediene ich sie?
-1. **Suchen, Schnellsuche & Spaltenfilter:** Nutzen Sie die globale Schnellsuche oder die Filterfelder in den Spaltenköpfen. Tippen Sie z. B. bei Nachname `"Schulte"` und bei Geburtsdatum `"18"` ein, um alle Schultes aus dem 19. Jahrhundert zu sehen.
+1. **Suchen, Schnellsuche & Spaltenfilter:** Nutzen Sie die globale Schnellsuche oder die Filterfelder in den Spaltenköpfen. Tippen Sie z. B. bei Nachname `"Schulte"` und bei Geburtsdatum `"18"` ein, um alle Schultes aus dem 19. Jahrhundert zu sehen. In der Spalte **„Generation“** steht ein **Multi-Select-Filter** zur Verfügung, über den Sie gezielt eine oder mehrere Generationen (inkl. Personenzahl je Generation) auswählen können.
 2. **Nach Stamm filtern:** Wenn ein Stammahn-Reiter aktiv ist und Stämme definiert sind, erscheint ein **Stamm-Filter** (inkl. Option **„inkl. Unterstämme“** sowie **„Nur Vorlauf (ohne Stamm)“**). Die einblendbare Spalte **„Stamm“** zeigt die zugeordnete Linie samt Farbpunkt und ist ebenfalls sortierbar.
 3. **Sortieren:** Klicken Sie auf einen Spaltenkopf, um die Liste aufsteigend oder absteigend zu sortieren.
-4. **Spalten anpassen:** Klicken Sie in der **„⚙️ Einstellungen“** auf den Reiter **„Tabellarische Ansicht“**. Hier können Sie per Mausklick festlegen, welche Spalten (z. B. Stamm, Beruf, Religion, Taufdaten) ein- oder ausgeblendet werden sollen.
+4. **Spalten anpassen & sortieren:** Klicken Sie in den **„⚙️ Einstellungen“** auf den Reiter **„Tabellarische Ansicht“**. Hier können Sie per Mausklick festlegen, welche Spalten (z. B. Stamm, Beruf, Religion, Taufdaten) in der Tabelle und in der Detail-Seitenleiste ein- oder ausgeblendet werden sollen. Die gewünschte Reihenfolge der Attribute legen Sie flexibel per **Drag & Drop** (über das Griff-Symbol links an der jeweiligen Zeile ziehen) oder über die **▲ / ▼**-Schaltflächen fest.
 
 #### Was ist das Ergebnis?
 Die Tabelle reagiert verzögerungsfrei auf Ihre Eingaben und filtert selbst Bestände mit zehntausenden Personen flüssig.

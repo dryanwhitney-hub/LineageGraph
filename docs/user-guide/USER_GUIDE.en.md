@@ -401,10 +401,10 @@ On the Family Tree Canvas, the entire connecting path between both persons is hi
 Provides a complete tabular overview of all individuals with instant search, multi-column filters, and customizable columns.
 
 #### How do I use it?
-1. **Search, quick filter & column filters:** Use the global search or per-column header filters—for example, enter `"Miller"` in Surname and `"18"` in Birth Date to list all Millers born in the 19th century.
+1. **Search, quick filter & column filters:** Use the global search or per-column header filters—for example, enter `"Miller"` in Surname and `"18"` in Birth Date to list all Millers born in the 19th century. The **Generation** column provides a **multi-select filter** popover so you can pick one or more generations at once (showing the person count per generation).
 2. **Filter by branch:** When a root ancestor tab is active and branches are defined, a **Branch Filter** appears (including *Include sub-branches* and *Pre-branch / trunk only*). The optional **Branch** column displays the assigned lineage with its color dot and can also be sorted.
 3. **Sort:** Click any column header to sort ascending or descending.
-4. **Customize columns:** Open **⚙️ Settings** → **Table View** to toggle visibility of columns such as Branch, Occupation, Religion, or Baptism details.
+4. **Customize & reorder columns:** Open **⚙️ Settings** → **Table View** to toggle visibility of columns (such as Branch, Occupation, Religion, or Baptism details) in both the table and the details drawer. You can arrange the attribute order freely via **Drag & Drop** (drag a row by the grip handle on the left) or by using the **▲ / ▼** buttons.
 
 #### What is the result?
 The table responds instantaneously and filters even large datasets of tens of thousands of individuals smoothly.

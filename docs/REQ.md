@@ -271,8 +271,8 @@ graph TD
 - **Business Value:** Fast discovery, comparison, and selection across large datasets (> 10,000 records) with maximum horizontal and vertical space efficiency.
 - **Acceptance Criteria & Business Rules:**
   1. Columns for ID, surname, given name, sex, birth date/place, death date/place, branch (`branch`), Henry code, and generation inside a `100vh` desktop shell with sticky header and pinned pagination bar.
-  2. Global quick search (`tableQuickSearch`), optional branch filter (including *Include sub-branches* and *Pre-branch only*) when a proband is active, and a reset-all-filters button; date filters (exact, before, after) are encapsulated in compact header popovers.
-  3. Settings controls visibility and order via a 2-column matrix (`In Table` | `In Details` | `Order`).
+  2. Global quick search (`tableQuickSearch`), optional branch filter (including *Include sub-branches* and *Pre-branch only*) when a proband is active, a multi-select popover filter for `generation` (with per-generation person counts, Select All / None, and automatic reset on proband switch), and a reset-all-filters button; date filters (exact, before, after, between) are encapsulated in compact header popovers.
+  3. Settings controls visibility and order via a 2-column matrix (`In Table` | `In Details` | `Order`) supporting both direct Drag & Drop row reordering and step-wise `▲`/`▼` buttons, persisted immediately to local configuration.
   4. Clicking a column header cycles through ascending, descending, and default sort order (including the Branch column with color dot and short code).
 - **Technical Specification:** See [SPEC-UI-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-001---req-ui-001)
 

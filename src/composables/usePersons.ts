@@ -248,6 +248,7 @@ export interface ColumnFilter {
   dateOp: 'before' | 'after' | 'between';
   date1: string;
   date2: string;
+  selectedValues: string[];
 }
 
 export const KNOWN_GEDCOM_TAGS = new Set([
@@ -809,6 +810,9 @@ export function usePersons(
   watch(activeProbandTab, () => {
     tableBranchFilter.value = '';
     tableBranchIncludeSubBranches.value = true;
+    if (columnFilters.value.generation) {
+      columnFilters.value.generation.selectedValues = [];
+    }
   });
 
   watch(resolvedTableBranchIndex, idx => {
@@ -824,7 +828,15 @@ export function usePersons(
   function ensureColumnFilters() {
     columns.value.forEach(c => {
       if (!columnFilters.value[c.key]) {
-        columnFilters.value[c.key] = { text: '', dateOp: 'before', date1: '', date2: '' };
+        columnFilters.value[c.key] = {
+          text: '',
+          dateOp: 'before',
+          date1: '',
+          date2: '',
+          selectedValues: [],
+        };
+      } else if (!Array.isArray(columnFilters.value[c.key].selectedValues)) {
+        columnFilters.value[c.key].selectedValues = [];
       }
     });
   }
@@ -838,6 +850,8 @@ export function usePersons(
       if (!f) continue;
       if (col.isDate || col.key.includes('date')) {
         if (f.date1.trim() || (f.dateOp === 'between' && f.date2.trim())) count++;
+      } else if (col.key === 'generation') {
+        if (f.selectedValues.length > 0) count++;
       } else if (f.text.trim()) {
         count++;
       }
@@ -850,7 +864,13 @@ export function usePersons(
     tableBranchFilter.value = '';
     tableBranchIncludeSubBranches.value = true;
     columns.value.forEach(c => {
-      columnFilters.value[c.key] = { text: '', dateOp: 'before', date1: '', date2: '' };
+      columnFilters.value[c.key] = {
+        text: '',
+        dateOp: 'before',
+        date1: '',
+        date2: '',
+        selectedValues: [],
+      };
     });
   }
 
@@ -1244,6 +1264,12 @@ export function usePersons(
               const f2 = extractYear(filter.date2);
               if (valYear < f1 || valYear > f2) return false;
             }
+          }
+        } else if (col.key === 'generation') {
+          if (filter.selectedValues && filter.selectedValues.length > 0) {
+            const genToken =
+              val === null || val === undefined || val === '' ? '__NONE__' : String(val);
+            if (!filter.selectedValues.includes(genToken)) return false;
           }
         } else {
           if (
@@ -2037,6 +2063,20 @@ export function usePersons(
     }
   }
 
+  function reorderColumn(fromIndex: number, toIndex: number) {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      fromIndex >= columns.value.length ||
+      toIndex < 0 ||
+      toIndex >= columns.value.length
+    ) {
+      return;
+    }
+    const [moved] = columns.value.splice(fromIndex, 1);
+    columns.value.splice(toIndex, 0, moved);
+  }
+
   function resetPersonViewState() {
     selectedPerson.value = null;
     personDetails.value = null;
@@ -2050,7 +2090,13 @@ export function usePersons(
     activeProbandTab.value = null;
     tableQuickSearch.value = '';
     columns.value.forEach(c => {
-      columnFilters.value[c.key] = { text: '', dateOp: 'before', date1: '', date2: '' };
+      columnFilters.value[c.key] = {
+        text: '',
+        dateOp: 'before',
+        date1: '',
+        date2: '',
+        selectedValues: [],
+      };
     });
     options?.onResetTreeViewState?.();
   }
@@ -2374,6 +2420,7 @@ export function usePersons(
     removeChildLink,
     calculateNextIdFromPersons,
     moveColumn,
+    reorderColumn,
     handleTreeSwitch,
     createNewTree,
     startDeleteTree,
