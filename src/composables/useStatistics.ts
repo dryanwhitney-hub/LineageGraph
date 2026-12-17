@@ -147,10 +147,11 @@ export interface StatisticsFilterState {
   datePrecisionField: 'birth' | 'death';
 }
 
-function normalizeSex(sex: string | null | undefined): 'M' | 'F' | 'U' {
+function normalizeSex(sex: string | null | undefined): 'M' | 'F' | 'X' | 'U' {
   const s = (sex ?? '').trim().toUpperCase();
   if (s === 'M' || s === 'MALE' || s === 'MÄNNLICH') return 'M';
   if (s === 'F' || s === 'W' || s === 'FEMALE' || s === 'WEIBLICH') return 'F';
+  if (s === 'X' || s === 'DIVERS' || s === 'OTHER') return 'X';
   return 'U';
 }
 
@@ -347,7 +348,7 @@ export function useStatistics(
   const demographics = computed(() => {
     const onlyExact = filters.value.onlyExactDates;
     const binSize = filters.value.birthDeathBinSize;
-    const ages: { personId: string; age: number; sex: 'M' | 'F' | 'U'; birthCentury: number | null }[] = [];
+    const ages: { personId: string; age: number; sex: 'M' | 'F' | 'X' | 'U'; birthCentury: number | null }[] = [];
 
     const ageBucketsDef = [
       { key: '0-1', label: '0–1', min: 0, max: 1.9999 },
@@ -366,7 +367,7 @@ export function useStatistics(
       personIds: [],
     }));
 
-    const sexCounts: Record<'M' | 'F' | 'U', string[]> = { M: [], F: [], U: [] };
+    const sexCounts: Record<'M' | 'F' | 'X' | 'U', string[]> = { M: [], F: [], X: [], U: [] };
     const birthMonths: string[][] = Array.from({ length: 12 }, () => []);
     const deathMonths: string[][] = Array.from({ length: 12 }, () => []);
     const birthYearsMap = new Map<number, string[]>();
@@ -628,6 +629,9 @@ export function useStatistics(
       sexBuckets: [
         { key: 'M', label: 'M', value: sexCounts.M.length, personIds: sexCounts.M },
         { key: 'F', label: 'F', value: sexCounts.F.length, personIds: sexCounts.F },
+        ...(sexCounts.X.length > 0
+          ? [{ key: 'X', label: 'X', value: sexCounts.X.length, personIds: sexCounts.X }]
+          : []),
         { key: 'U', label: 'U', value: sexCounts.U.length, personIds: sexCounts.U },
       ] as StatBucket[],
       birthMonths: birthMonths.map((ids, idx) => ({
@@ -781,6 +785,7 @@ export function useStatistics(
 
     for (const p of filteredPersons.value) {
       for (const sp of p.spouses ?? []) {
+        if (sp.is_unmarried) continue;
         const pairKey = [p.id, sp.id].sort().join('__');
         const marriageDate = parseGedcomDate(sp.date);
 
@@ -1163,6 +1168,7 @@ export function useStatistics(
       }
 
       for (const sp of p.spouses ?? []) {
+        if (sp.is_unmarried) continue;
         const pairKey = [p.id, sp.id].sort().join('__');
         if (!seenMarriagePlaces.has(pairKey)) {
           seenMarriagePlaces.add(pairKey);

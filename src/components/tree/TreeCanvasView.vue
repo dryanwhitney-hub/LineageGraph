@@ -322,6 +322,9 @@ const hierarchicalTree = computed<TreeNodeData[]>(() => {
               place: spConn.place,
               is_divorced: spConn.is_divorced,
               divorce_date: spConn.divorce_date,
+              is_unmarried: Boolean(spConn.is_unmarried),
+              is_separated: Boolean(spConn.is_separated),
+              separation_date: spConn.separation_date ?? null,
               partner_id: person.id,
             };
             spouseNodes.push(buildNode(sp, true, 'spouse', rInfo, currentVisited));

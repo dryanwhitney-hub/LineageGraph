@@ -85,6 +85,7 @@ const LATEX_ESCAPE_MAP: Record<string, string> = {
   '"': '\\lgDblQuote{}',
   '\u26AD': '\\genEheSym{}',
   '\u26AE': '\\genScheidSym{}',
+  '\u26AF': '\\genPartnerSym{}',
   '\u2192': '\\textrightarrow{}',
   '\u2248': '\\ensuremath{\\approx}',
   '\u2020': '\\textdagger{}',
@@ -93,11 +94,12 @@ const LATEX_ESCAPE_MAP: Record<string, string> = {
   '\u2013': '--',
 };
 
-const LATEX_ESCAPE_RE = /[\\{}$&#^_~%"\u26AD\u26AE\u2192\u2248\u2020\u25AD\u2014\u2013]/g;
+const LATEX_ESCAPE_RE = /[\\{}$&#^_~%"\u26AD\u26AE\u26AF\u2192\u2248\u2020\u25AD\u2014\u2013]/g;
 
 const MASK_UNICODE_MAP: Record<string, string> = {
   '\u26AD': '\\genEheSym{}',
   '\u26AE': '\\genScheidSym{}',
+  '\u26AF': '\\genPartnerSym{}',
   '\u2192': '\\textrightarrow{}',
   '\u2248': '\\ensuremath{\\approx}',
   '\u2020': '\\textdagger{}',
@@ -106,7 +108,7 @@ const MASK_UNICODE_MAP: Record<string, string> = {
   '\u2013': '--',
 };
 
-const MASK_UNICODE_RE = /[\u26AD\u26AE\u2192\u2248\u2020\u25AD\u2014\u2013]/g;
+const MASK_UNICODE_RE = /[\u26AD\u26AE\u26AF\u2192\u2248\u2020\u25AD\u2014\u2013]/g;
 
 export function escapeLatexText(input: string): string {
   if (!input) return '';

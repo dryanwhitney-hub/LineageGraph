@@ -39,6 +39,65 @@ impl GedcomVersion {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedName {
+    pub is_primary: bool,
+    pub full_value: String,
+    pub name_type: Option<String>,
+    pub type_phrase: Option<String>,
+    pub given_name: Option<String>,
+    pub surname: Option<String>,
+    pub prefix: Option<String>,
+    pub nickname: Option<String>,
+    pub surname_prefix: Option<String>,
+    pub suffix: Option<String>,
+    pub lang: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedAssociation {
+    pub target_xref: Option<String>,
+    pub target_phrase: Option<String>,
+    pub role: Option<String>,
+    pub role_phrase: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedEvent {
+    pub tag: String,
+    pub event_kind: String, // "event" | "attribute" | "non_event"
+    pub event_type: Option<String>,
+    pub value_text: Option<String>,
+    pub date_str: Option<String>,
+    pub sort_date: Option<String>,
+    pub date_time: Option<String>,
+    pub place: Option<String>,
+    pub place_lat: Option<f64>,
+    pub place_lng: Option<f64>,
+    pub cause: Option<String>,
+    pub age: Option<String>,
+    pub agency: Option<String>,
+    pub restriction: Option<String>,
+    pub notes: Option<String>,
+    pub associations: Vec<ParsedAssociation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedFamcLink {
+    pub family_xref: String,
+    pub pedigree: String, // BIRTH | ADOPTED | FOSTER | SEALING | OTHER
+    pub pedigree_phrase: Option<String>,
+    pub status: Option<String>, // PROVEN | CHALLENGED | DISPROVEN
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedExternalId {
+    pub kind: String, // EXID | REFN | UID
+    pub value: String,
+    pub type_uri: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedIndividual {
     pub xref: String,
@@ -50,9 +109,15 @@ pub struct ParsedIndividual {
     pub death_date: Option<String>,
     pub death_place: Option<String>,
     pub uid: Option<String>,
+    pub restriction: Option<String>,
     pub json_data: serde_json::Value,
     pub famc: Vec<String>,
+    pub famc_links: Vec<ParsedFamcLink>,
     pub fams: Vec<String>,
+    pub names: Vec<ParsedName>,
+    pub events: Vec<ParsedEvent>,
+    pub associations: Vec<ParsedAssociation>,
+    pub external_ids: Vec<ParsedExternalId>,
 }
 
 #[derive(Debug, Clone)]
@@ -61,10 +126,17 @@ pub struct ParsedFamily {
     pub husband_xref: Option<String>,
     pub wife_xref: Option<String>,
     pub marriage_date: Option<String>,
+    pub marriage_place: Option<String>,
+    pub marriage_type: Option<String>,
     pub divorce_date: Option<String>,
     pub is_divorced: bool,
+    pub is_unmarried: bool,
+    pub is_separated: bool,
+    pub separation_date: Option<String>,
+    pub restriction: Option<String>,
     pub json_data: serde_json::Value,
     pub children_xrefs: Vec<String>,
+    pub events: Vec<ParsedEvent>,
 }
 
 #[derive(Debug, Clone)]
@@ -639,6 +711,285 @@ fn merge_date_and_phrase(date_val: &str, deep_lines: &[RawLine], version: Gedcom
     }
 }
 
+const INDI_EVENT_TAGS: &[&str] = &[
+    "ADOP", "BAPM", "BARM", "BASM", "BIRT", "BLES", "BURI", "CENS", "CHR", "CHRA", "CONF", "CREM",
+    "DEAT", "EMIG", "EVEN", "FCOM", "GRAD", "IMMI", "NATU", "ORDN", "PROB", "RETI", "WILL",
+];
+
+const INDI_ATTR_TAGS: &[&str] = &[
+    "CAST", "DSCR", "EDUC", "FACT", "IDNO", "NATI", "NCHI", "NMR", "OCCU", "PROP", "RELI", "RESI",
+    "SSN", "TITL",
+];
+
+const FAM_EVENT_TAGS: &[&str] = &[
+    "ANUL", "CENS", "DIV", "DIVF", "ENGA", "EVEN", "MARB", "MARC", "MARL", "MARR", "MARS", "RESI",
+];
+
+const FAM_ATTR_TAGS: &[&str] = &["FACT", "NCHI"];
+
+fn parse_gedcom_coord(raw: &str) -> Option<f64> {
+    let t = raw.trim().to_ascii_uppercase();
+    if t.is_empty() {
+        return None;
+    }
+    let (sign, num_str) = if let Some(rest) = t.strip_prefix('N').or_else(|| t.strip_prefix('E')) {
+        (1.0, rest.trim())
+    } else if let Some(rest) = t.strip_prefix('S').or_else(|| t.strip_prefix('W')) {
+        (-1.0, rest.trim())
+    } else {
+        (1.0, t.as_str())
+    };
+    num_str.parse::<f64>().ok().map(|v| v * sign)
+}
+
+fn normalize_resn(raw: &str) -> Option<String> {
+    let mut tokens: Vec<&'static str> = Vec::new();
+    for part in raw.split(|c: char| c == ',' || c.is_whitespace()) {
+        match part.trim().to_ascii_uppercase().as_str() {
+            "CONFIDENTIAL" => {
+                if !tokens.contains(&"CONFIDENTIAL") {
+                    tokens.push("CONFIDENTIAL");
+                }
+            }
+            "LOCKED" => {
+                if !tokens.contains(&"LOCKED") {
+                    tokens.push("LOCKED");
+                }
+            }
+            "PRIVACY" => {
+                if !tokens.contains(&"PRIVACY") {
+                    tokens.push("PRIVACY");
+                }
+            }
+            _ => {}
+        }
+    }
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.join(", "))
+    }
+}
+
+fn parse_event_from_node(
+    node: &L1Node,
+    l2_entries: &[(String, String, Vec<RawLine>)],
+    event_kind: &str,
+    tag_override: Option<String>,
+    locations: &HashMap<String, String>,
+    shared_notes: &HashMap<String, (String, Option<String>, Option<String>)>,
+    version: GedcomVersion,
+) -> ParsedEvent {
+    let mut event_type: Option<String> = None;
+    let mut date_str: Option<String> = None;
+    let mut sort_date: Option<String> = None;
+    let mut date_time: Option<String> = None;
+    let mut place: Option<String> = None;
+    let mut place_lat: Option<f64> = None;
+    let mut place_lng: Option<f64> = None;
+    let mut cause: Option<String> = None;
+    let mut age: Option<String> = None;
+    let mut agency: Option<String> = None;
+    let mut restriction: Option<String> = None;
+    let mut notes_list: Vec<String> = Vec::new();
+    let mut associations: Vec<ParsedAssociation> = Vec::new();
+
+    for (l2_tag, l2_val, deep_lines) in l2_entries {
+        match l2_tag.as_str() {
+            "TYPE" => {
+                let v = l2_val.trim();
+                if !v.is_empty() {
+                    event_type = Some(v.to_string());
+                }
+            }
+            "DATE" => {
+                date_str = merge_date_and_phrase(l2_val, deep_lines, version);
+                if let Some(t) = deep_lines
+                    .iter()
+                    .find(|l| l.level == 3 && l.tag == "TIME")
+                    .and_then(|l| l.value.as_deref())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                {
+                    date_time = Some(t);
+                }
+            }
+            "SDATE" => {
+                let v = l2_val.trim();
+                if !v.is_empty() {
+                    sort_date = Some(v.to_string());
+                }
+            }
+            "PLAC" => {
+                let mut resolved = l2_val.trim().to_string();
+                if resolved.is_empty() {
+                    if let Some(loc_ref) = deep_lines
+                        .iter()
+                        .find(|l| l.level == 3 && l.tag == "_LOC")
+                        .and_then(|l| l.value.as_deref())
+                        .and_then(extract_xref)
+                    {
+                        if let Some(loc_name) = locations.get(&loc_ref) {
+                            resolved = loc_name.clone();
+                        }
+                    }
+                }
+                if !resolved.is_empty() {
+                    place = Some(resolved);
+                }
+                for dl in deep_lines {
+                    if dl.tag == "LATI" {
+                        if let Some(v) = dl.value.as_deref().and_then(parse_gedcom_coord) {
+                            place_lat = Some(v);
+                        }
+                    } else if dl.tag == "LONG" {
+                        if let Some(v) = dl.value.as_deref().and_then(parse_gedcom_coord) {
+                            place_lng = Some(v);
+                        }
+                    }
+                }
+            }
+            "_LOC" => {
+                if place.is_none() {
+                    if let Some(loc_ref) = extract_xref(l2_val) {
+                        if let Some(loc_name) = locations.get(&loc_ref) {
+                            place = Some(loc_name.clone());
+                        }
+                    }
+                }
+            }
+            "CAUS" => {
+                let v = l2_val.trim();
+                if !v.is_empty() {
+                    cause = Some(v.to_string());
+                }
+            }
+            "AGE" => {
+                let v = l2_val.trim();
+                if !v.is_empty() {
+                    age = Some(v.to_string());
+                }
+            }
+            "AGNC" => {
+                let v = l2_val.trim();
+                if !v.is_empty() {
+                    agency = Some(v.to_string());
+                }
+            }
+            "RESN" => {
+                restriction = normalize_resn(l2_val);
+            }
+            "NOTE" | "SNOTE" => {
+                let resolved = if let Some(ptr) = is_pointer_ref(l2_val) {
+                    shared_notes.get(&ptr).map(|(t, _, _)| t.clone())
+                } else if !l2_val.trim().is_empty() {
+                    Some(l2_val.clone())
+                } else {
+                    None
+                };
+                if let Some(nt) = resolved {
+                    notes_list.push(nt);
+                }
+            }
+            "ASSO" => {
+                let target_xref = extract_xref(l2_val);
+                let mut target_phrase: Option<String> = None;
+                let mut role: Option<String> = None;
+                let mut role_phrase: Option<String> = None;
+                let mut asso_notes: Vec<String> = Vec::new();
+                let mut last_l3_tag = String::new();
+
+                for dl in deep_lines {
+                    if dl.level == 3 {
+                        last_l3_tag = dl.tag.clone();
+                        match dl.tag.as_str() {
+                            "PHRASE" => {
+                                target_phrase = dl
+                                    .value
+                                    .as_deref()
+                                    .map(|v| unescape_gedcom_text(v, version).trim().to_string())
+                                    .filter(|s| !s.is_empty());
+                            }
+                            "ROLE" | "RELA" => {
+                                role = dl
+                                    .value
+                                    .as_deref()
+                                    .map(|v| unescape_gedcom_text(v, version).trim().to_ascii_uppercase())
+                                    .filter(|s| !s.is_empty());
+                            }
+                            "NOTE" | "SNOTE" => {
+                                if let Some(v) = dl.value.as_deref() {
+                                    let resolved = if let Some(ptr) = is_pointer_ref(v) {
+                                        shared_notes.get(&ptr).map(|(t, _, _)| t.clone())
+                                    } else {
+                                        Some(unescape_gedcom_text(v, version))
+                                    };
+                                    if let Some(nt) = resolved.filter(|s| !s.trim().is_empty()) {
+                                        asso_notes.push(nt);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else if dl.level == 4 && dl.tag == "PHRASE" && (last_l3_tag == "ROLE" || last_l3_tag == "RELA") {
+                        role_phrase = dl
+                            .value
+                            .as_deref()
+                            .map(|v| unescape_gedcom_text(v, version).trim().to_string())
+                            .filter(|s| !s.is_empty());
+                    }
+                }
+                if target_xref.is_some() || target_phrase.is_some() {
+                    associations.push(ParsedAssociation {
+                        target_xref,
+                        target_phrase,
+                        role,
+                        role_phrase,
+                        notes: if asso_notes.is_empty() {
+                            None
+                        } else {
+                            Some(asso_notes.join("\n"))
+                        },
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let raw_val = node.value.trim();
+    let value_text = if event_kind == "non_event" {
+        None
+    } else if !raw_val.is_empty() && !(event_kind == "event" && raw_val.eq_ignore_ascii_case("Y")) {
+        Some(raw_val.to_string())
+    } else {
+        None
+    };
+
+    ParsedEvent {
+        tag: tag_override.unwrap_or_else(|| node.tag.clone()),
+        event_kind: event_kind.to_string(),
+        event_type,
+        value_text,
+        date_str,
+        sort_date,
+        date_time,
+        place,
+        place_lat,
+        place_lng,
+        cause,
+        age,
+        agency,
+        restriction,
+        notes: if notes_list.is_empty() {
+            None
+        } else {
+            Some(notes_list.join("\n\n"))
+        },
+        associations,
+    }
+}
+
 /// Parst eine beliebige GEDCOM-Datei (`.ged`, `.gedcom`, `.gdz`) aller unterstützten Versionen (5.5 – 7.0.x).
 pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
     let (raw_bytes, is_gedzip) = read_gedcom_raw_bytes(path)?;
@@ -708,8 +1059,8 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
     let (version, raw_vers) = detect_version_and_warnings(&records, &mut warnings);
     let version_label = version.display_label(raw_vers.as_deref());
 
-    // 1. Lookup-Tabellen für geteilte Notizen (5.5.x NOTE & 7.0 SNOTE) und 5.5EL _LOC aufbauen
-    let mut shared_notes: HashMap<String, String> = HashMap::new();
+    // 1. Lookup-Tabellen für geteilte Notizen (5.5.x NOTE & 7.0 SNOTE inkl. MIME/LANG) und 5.5EL _LOC aufbauen
+    let mut shared_notes: HashMap<String, (String, Option<String>, Option<String>)> = HashMap::new();
     let mut locations: HashMap<String, String> = HashMap::new();
 
     for rec in &records {
@@ -719,6 +1070,8 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                 .as_deref()
                 .map(|v| unescape_gedcom_text(v, version))
                 .unwrap_or_default();
+            let mut note_mime: Option<String> = None;
+            let mut note_lang: Option<String> = None;
             for line in &rec.lines {
                 if line.level == 1 && (line.tag == "CONT" || line.tag == "CONC") {
                     let chunk = line
@@ -730,10 +1083,14 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                         note_text.push('\n');
                     }
                     note_text.push_str(&chunk);
+                } else if line.level == 1 && line.tag == "MIME" {
+                    note_mime = line.value.as_ref().map(|v| v.trim().to_string()).filter(|s| !s.is_empty());
+                } else if line.level == 1 && line.tag == "LANG" {
+                    note_lang = line.value.as_ref().map(|v| v.trim().to_string()).filter(|s| !s.is_empty());
                 }
             }
             if !note_text.trim().is_empty() {
-                shared_notes.insert(rec.xref.clone(), note_text);
+                shared_notes.insert(rec.xref.clone(), (note_text, note_mime, note_lang));
             }
         } else if rec.tag == "_LOC" && !rec.xref.is_empty() {
             let nodes = collect_l1_nodes(&rec.lines, version);
@@ -762,9 +1119,17 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
             let mut birth_place: Option<String> = None;
             let mut death_date: Option<String> = None;
             let mut death_place: Option<String> = None;
+            let mut restriction: Option<String> = None;
             let mut famc: Vec<String> = Vec::new();
+            let mut famc_links: Vec<ParsedFamcLink> = Vec::new();
             let mut fams: Vec<String> = Vec::new();
+            let mut names: Vec<ParsedName> = Vec::new();
+            let mut events: Vec<ParsedEvent> = Vec::new();
+            let mut associations: Vec<ParsedAssociation> = Vec::new();
+            let mut external_ids: Vec<ParsedExternalId> = Vec::new();
             let mut collected_notes: Vec<String> = Vec::new();
+            let mut note_mime: Option<String> = None;
+            let mut note_lang: Option<String> = None;
 
             let mut root_obj = serde_json::Map::new();
 
@@ -793,9 +1158,9 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                     if l2_tag == "DATE" {
                         if let Some(combined) = merge_date_and_phrase(l2_val, deep_lines, version) {
                             l1_map.insert("DATE".to_string(), serde_json::Value::String(combined.clone()));
-                            if node.tag == "BIRT" {
+                            if node.tag == "BIRT" && birth_date.is_none() {
                                 birth_date = Some(combined);
-                            } else if node.tag == "DEAT" {
+                            } else if node.tag == "DEAT" && death_date.is_none() {
                                 death_date = Some(combined);
                             }
                         }
@@ -818,9 +1183,9 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                                 "PLAC".to_string(),
                                 serde_json::Value::String(resolved_place.clone()),
                             );
-                            if node.tag == "BIRT" {
+                            if node.tag == "BIRT" && birth_place.is_none() {
                                 birth_place = Some(resolved_place);
-                            } else if node.tag == "DEAT" {
+                            } else if node.tag == "DEAT" && death_place.is_none() {
                                 death_place = Some(resolved_place);
                             }
                         }
@@ -845,6 +1210,42 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                     }
                 }
 
+                // Verlustfreie Extraktion wiederholbarer Ereignisse / Attribute / Negationen
+                if INDI_EVENT_TAGS.contains(&node.tag.as_str()) {
+                    events.push(parse_event_from_node(
+                        node,
+                        &l2_entries,
+                        "event",
+                        None,
+                        &locations,
+                        &shared_notes,
+                        version,
+                    ));
+                } else if INDI_ATTR_TAGS.contains(&node.tag.as_str()) {
+                    events.push(parse_event_from_node(
+                        node,
+                        &l2_entries,
+                        "attribute",
+                        None,
+                        &locations,
+                        &shared_notes,
+                        version,
+                    ));
+                } else if node.tag == "NO" {
+                    let negated_tag = node.value.trim().to_ascii_uppercase();
+                    if !negated_tag.is_empty() {
+                        events.push(parse_event_from_node(
+                            node,
+                            &l2_entries,
+                            "non_event",
+                            Some(negated_tag),
+                            &locations,
+                            &shared_notes,
+                            version,
+                        ));
+                    }
+                }
+
                 match node.tag.as_str() {
                     "SEX" => {
                         let s = node.value.trim().to_ascii_uppercase();
@@ -852,11 +1253,38 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                             sex = s;
                         }
                     }
+                    "RESN" => {
+                        if let Some(r) = normalize_resn(&node.value) {
+                            restriction = Some(r);
+                        }
+                    }
                     "FAMC" => {
                         if let Some(fid) = extract_xref(&node.value) {
                             if !famc.contains(&fid) {
-                                famc.push(fid);
+                                famc.push(fid.clone());
                             }
+                            let mut pedigree = "BIRTH".to_string();
+                            let mut pedigree_phrase: Option<String> = None;
+                            let mut status: Option<String> = None;
+                            for (l2_tag, l2_val, deep_lines) in &l2_entries {
+                                if l2_tag == "PEDI" && !l2_val.trim().is_empty() {
+                                    pedigree = l2_val.trim().to_ascii_uppercase();
+                                    pedigree_phrase = deep_lines
+                                        .iter()
+                                        .find(|l| l.level == 3 && l.tag == "PHRASE")
+                                        .and_then(|l| l.value.as_deref())
+                                        .map(|v| unescape_gedcom_text(v, version).trim().to_string())
+                                        .filter(|s| !s.is_empty());
+                                } else if l2_tag == "STAT" && !l2_val.trim().is_empty() {
+                                    status = Some(l2_val.trim().to_ascii_uppercase());
+                                }
+                            }
+                            famc_links.push(ParsedFamcLink {
+                                family_xref: fid,
+                                pedigree,
+                                pedigree_phrase,
+                                status,
+                            });
                         }
                     }
                     "FAMS" => {
@@ -867,56 +1295,211 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                         }
                     }
                     "NAME" => {
+                        let is_primary = names.is_empty();
                         let n_parts: Vec<&str> = node.value.split('/').collect();
-                        if !n_parts.is_empty() && !n_parts[0].trim().is_empty() {
-                            given_name = Some(n_parts[0].trim().to_string());
-                        }
-                        if n_parts.len() > 1 && !n_parts[1].trim().is_empty() {
-                            surname = Some(n_parts[1].trim().to_string());
-                        }
-                        for (l2_tag, l2_val, _) in &l2_entries {
-                            if l2_tag == "GIVN" && given_name.is_none() && !l2_val.trim().is_empty()
-                            {
-                                given_name = Some(l2_val.trim().to_string());
+                        let mut p_given = if !n_parts.is_empty() && !n_parts[0].trim().is_empty() {
+                            Some(n_parts[0].trim().to_string())
+                        } else {
+                            None
+                        };
+                        let mut p_surname = if n_parts.len() > 1 && !n_parts[1].trim().is_empty() {
+                            Some(n_parts[1].trim().to_string())
+                        } else {
+                            None
+                        };
+                        let mut name_type: Option<String> = None;
+                        let mut type_phrase: Option<String> = None;
+                        let mut prefix: Option<String> = None;
+                        let mut nickname: Option<String> = None;
+                        let mut surname_prefix: Option<String> = None;
+                        let mut suffix: Option<String> = None;
+                        let mut lang: Option<String> = None;
+
+                        for (l2_tag, l2_val, deep_lines) in &l2_entries {
+                            let v = l2_val.trim();
+                            if v.is_empty() {
+                                continue;
                             }
-                            if l2_tag == "SURN" && surname.is_none() && !l2_val.trim().is_empty() {
-                                surname = Some(l2_val.trim().to_string());
+                            match l2_tag.as_str() {
+                                "GIVN" if p_given.is_none() => p_given = Some(v.to_string()),
+                                "SURN" if p_surname.is_none() => p_surname = Some(v.to_string()),
+                                "TYPE" => {
+                                    name_type = Some(v.to_ascii_uppercase());
+                                    type_phrase = deep_lines
+                                        .iter()
+                                        .find(|l| l.level == 3 && l.tag == "PHRASE")
+                                        .and_then(|l| l.value.as_deref())
+                                        .map(|s| unescape_gedcom_text(s, version).trim().to_string())
+                                        .filter(|s| !s.is_empty());
+                                }
+                                "NPFX" => prefix = Some(v.to_string()),
+                                "NICK" => nickname = Some(v.to_string()),
+                                "SPFX" => surname_prefix = Some(v.to_string()),
+                                "NSFX" => suffix = Some(v.to_string()),
+                                "LANG" => lang = Some(v.to_string()),
+                                _ => {}
                             }
+                        }
+
+                        if is_primary {
+                            if given_name.is_none() {
+                                given_name = p_given.clone();
+                            }
+                            if surname.is_none() {
+                                surname = p_surname.clone();
+                            }
+                        }
+
+                        names.push(ParsedName {
+                            is_primary,
+                            full_value: node.value.trim().to_string(),
+                            name_type,
+                            type_phrase,
+                            given_name: p_given,
+                            surname: p_surname,
+                            prefix,
+                            nickname,
+                            surname_prefix,
+                            suffix,
+                            lang,
+                        });
+                    }
+                    "ASSO" => {
+                        let target_xref = extract_xref(&node.value);
+                        let mut target_phrase: Option<String> = None;
+                        let mut role: Option<String> = None;
+                        let mut role_phrase: Option<String> = None;
+                        let mut asso_notes: Vec<String> = Vec::new();
+
+                        for (l2_tag, l2_val, deep_lines) in &l2_entries {
+                            match l2_tag.as_str() {
+                                "PHRASE" if !l2_val.trim().is_empty() => {
+                                    target_phrase = Some(l2_val.trim().to_string());
+                                }
+                                "ROLE" | "RELA" if !l2_val.trim().is_empty() => {
+                                    role = Some(l2_val.trim().to_ascii_uppercase());
+                                    role_phrase = deep_lines
+                                        .iter()
+                                        .find(|l| l.level == 3 && l.tag == "PHRASE")
+                                        .and_then(|l| l.value.as_deref())
+                                        .map(|s| unescape_gedcom_text(s, version).trim().to_string())
+                                        .filter(|s| !s.is_empty());
+                                }
+                                "NOTE" | "SNOTE" => {
+                                    let resolved = if let Some(ptr) = is_pointer_ref(l2_val) {
+                                        shared_notes.get(&ptr).map(|(t, _, _)| t.clone())
+                                    } else if !l2_val.trim().is_empty() {
+                                        Some(l2_val.clone())
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(nt) = resolved {
+                                        asso_notes.push(nt);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        if target_xref.is_some() || target_phrase.is_some() {
+                            associations.push(ParsedAssociation {
+                                target_xref,
+                                target_phrase,
+                                role,
+                                role_phrase,
+                                notes: if asso_notes.is_empty() {
+                                    None
+                                } else {
+                                    Some(asso_notes.join("\n"))
+                                },
+                            });
+                        }
+                    }
+                    "EXID" | "REFN" | "UID" | "_UID" => {
+                        let val = node.value.trim();
+                        if !val.is_empty() {
+                            let type_uri = l2_entries
+                                .iter()
+                                .find(|(t, _, _)| t == "TYPE")
+                                .map(|(_, v, _)| v.trim().to_string())
+                                .filter(|s| !s.is_empty());
+                            let kind = if node.tag == "_UID" {
+                                "UID".to_string()
+                            } else {
+                                node.tag.clone()
+                            };
+                            external_ids.push(ParsedExternalId {
+                                kind,
+                                value: val.to_string(),
+                                type_uri,
+                            });
                         }
                     }
                     "NOTE" | "SNOTE" => {
                         let resolved_note = if let Some(ptr) = is_pointer_ref(&node.value) {
                             shared_notes.get(&ptr).cloned()
                         } else if !node.value.trim().is_empty() {
-                            Some(node.value.clone())
+                            let m = l2_entries
+                                .iter()
+                                .find(|(t, _, _)| t == "MIME")
+                                .map(|(_, v, _)| v.trim().to_string())
+                                .filter(|s| !s.is_empty());
+                            let l = l2_entries
+                                .iter()
+                                .find(|(t, _, _)| t == "LANG")
+                                .map(|(_, v, _)| v.trim().to_string())
+                                .filter(|s| !s.is_empty());
+                            Some((node.value.clone(), m, l))
                         } else {
                             None
                         };
-                        if let Some(nt) = resolved_note {
+                        if let Some((nt, m, l)) = resolved_note {
                             collected_notes.push(nt);
+                            if note_mime.is_none() && m.is_some() {
+                                note_mime = m;
+                            }
+                            if note_lang.is_none() && l.is_some() {
+                                note_lang = l;
+                            }
                         }
                         continue;
                     }
                     _ => {}
                 }
 
-                root_obj.insert(node.tag.clone(), serde_json::Value::Object(l1_map));
+                // Primäre json_data-Kompatibilität: bestehende erste Einträge nicht durch leere Zweiteinträge überschreiben
+                if !root_obj.contains_key(&node.tag) || matches!(node.tag.as_str(), "CHAN" | "UID" | "_UID") {
+                    root_obj.insert(node.tag.clone(), serde_json::Value::Object(l1_map));
+                }
             }
 
             if !collected_notes.is_empty() {
-                root_obj.insert(
-                    "NOTE".to_string(),
-                    serde_json::json!({ "_val": collected_notes.join("\n\n") }),
+                let mut note_obj = serde_json::Map::new();
+                note_obj.insert(
+                    "_val".to_string(),
+                    serde_json::Value::String(collected_notes.join("\n\n")),
                 );
+                if let Some(ref m) = note_mime {
+                    note_obj.insert("MIME".to_string(), serde_json::Value::String(m.clone()));
+                }
+                if let Some(ref l) = note_lang {
+                    note_obj.insert("LANG".to_string(), serde_json::Value::String(l.clone()));
+                }
+                root_obj.insert("NOTE".to_string(), serde_json::Value::Object(note_obj));
             }
 
-            let uid = root_obj
-                .get("UID")
-                .or_else(|| root_obj.get("_UID"))
-                .and_then(|v| v.get("_val"))
-                .and_then(|s| s.as_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty());
+            let uid = external_ids
+                .iter()
+                .find(|e| e.kind == "UID")
+                .map(|e| e.value.clone())
+                .or_else(|| {
+                    root_obj
+                        .get("UID")
+                        .or_else(|| root_obj.get("_UID"))
+                        .and_then(|v| v.get("_val"))
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                });
 
             individuals.push(ParsedIndividual {
                 xref,
@@ -928,9 +1511,15 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                 death_date,
                 death_place,
                 uid,
+                restriction,
                 json_data: serde_json::Value::Object(root_obj),
                 famc,
+                famc_links,
                 fams,
+                names,
+                events,
+                associations,
+                external_ids,
             });
         } else if rec.tag == "FAM" && !rec.xref.is_empty() {
             let xref = rec.xref.clone();
@@ -939,9 +1528,16 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
             let mut husband_xref: Option<String> = None;
             let mut wife_xref: Option<String> = None;
             let mut marriage_date: Option<String> = None;
+            let mut marriage_place: Option<String> = None;
+            let mut marriage_type: Option<String> = None;
             let mut divorce_date: Option<String> = None;
             let mut is_divorced = false;
+            let mut is_unmarried = false;
+            let mut is_separated = false;
+            let mut separation_date: Option<String> = None;
+            let mut restriction: Option<String> = None;
             let mut children_xrefs: Vec<String> = Vec::new();
+            let mut events: Vec<ParsedEvent> = Vec::new();
             let mut collected_notes: Vec<String> = Vec::new();
             let mut seen_children: HashSet<String> = HashSet::new();
 
@@ -972,17 +1568,105 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                     if l2_tag == "DATE" {
                         if let Some(combined) = merge_date_and_phrase(l2_val, deep_lines, version) {
                             l1_map.insert("DATE".to_string(), serde_json::Value::String(combined.clone()));
-                            if node.tag == "MARR" {
+                            if node.tag == "MARR" && marriage_date.is_none() {
                                 marriage_date = Some(combined);
-                            } else if node.tag == "DIV" {
+                            } else if node.tag == "DIV" && divorce_date.is_none() {
                                 divorce_date = Some(combined);
                                 is_divorced = true;
+                            }
+                        }
+                    } else if l2_tag == "PLAC" && node.tag == "MARR" && marriage_place.is_none() {
+                        let p = l2_val.trim();
+                        if !p.is_empty() {
+                            marriage_place = Some(p.to_string());
+                        }
+                    } else if l2_tag == "TYPE" && node.tag == "MARR" && marriage_type.is_none() {
+                        let t = l2_val.trim();
+                        if !t.is_empty() {
+                            let lower = t.to_ascii_lowercase();
+                            if matches!(
+                                lower.as_str(),
+                                "unmarried" | "nichtehelich" | "nicht-ehelich" | "not married"
+                            ) {
+                                is_unmarried = true;
+                            } else {
+                                marriage_type = Some(t.to_string());
                             }
                         }
                     }
                 }
 
+                // 1 EVEN mit 2 TYPE Separation / Trennung -> Trennung einer Partnerschaft
+                if node.tag == "EVEN" {
+                    let is_sep_type = l2_entries.iter().any(|(t, v, _)| {
+                        t == "TYPE"
+                            && matches!(
+                                v.trim().to_ascii_lowercase().as_str(),
+                                "separation" | "trennung"
+                            )
+                    });
+                    if is_sep_type {
+                        is_separated = true;
+                        if separation_date.is_none() {
+                            for (l2_tag, l2_val, deep_lines) in &l2_entries {
+                                if l2_tag == "DATE" {
+                                    if let Some(combined) =
+                                        merge_date_and_phrase(l2_val, deep_lines, version)
+                                    {
+                                        separation_date = Some(combined);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if FAM_EVENT_TAGS.contains(&node.tag.as_str()) {
+                    events.push(parse_event_from_node(
+                        node,
+                        &l2_entries,
+                        "event",
+                        None,
+                        &locations,
+                        &shared_notes,
+                        version,
+                    ));
+                } else if FAM_ATTR_TAGS.contains(&node.tag.as_str()) {
+                    events.push(parse_event_from_node(
+                        node,
+                        &l2_entries,
+                        "attribute",
+                        None,
+                        &locations,
+                        &shared_notes,
+                        version,
+                    ));
+                } else if node.tag == "NO" {
+                    let negated_tag = node.value.trim().to_ascii_uppercase();
+                    if negated_tag == "MARR" {
+                        is_unmarried = true;
+                    }
+                    if !negated_tag.is_empty() {
+                        events.push(parse_event_from_node(
+                            node,
+                            &l2_entries,
+                            "non_event",
+                            Some(negated_tag),
+                            &locations,
+                            &shared_notes,
+                            version,
+                        ));
+                    }
+                }
+
                 match node.tag.as_str() {
+                    "_STAT" => {
+                        let st = node.value.trim().to_ascii_uppercase();
+                        if st == "NOT MARRIED" || st == "UNMARRIED" {
+                            is_unmarried = true;
+                        }
+                    }
                     "HUSB" => {
                         husband_xref = extract_xref(&node.value);
                     }
@@ -999,9 +1683,14 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                     "DIV" => {
                         is_divorced = true;
                     }
+                    "RESN" => {
+                        if let Some(r) = normalize_resn(&node.value) {
+                            restriction = Some(r);
+                        }
+                    }
                     "NOTE" | "SNOTE" => {
                         let resolved_note = if let Some(ptr) = is_pointer_ref(&node.value) {
-                            shared_notes.get(&ptr).cloned()
+                            shared_notes.get(&ptr).map(|(t, _, _)| t.clone())
                         } else if !node.value.trim().is_empty() {
                             Some(node.value.clone())
                         } else {
@@ -1015,7 +1704,9 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                     _ => {}
                 }
 
-                root_obj.insert(node.tag.clone(), serde_json::Value::Object(l1_map));
+                if !root_obj.contains_key(&node.tag) {
+                    root_obj.insert(node.tag.clone(), serde_json::Value::Object(l1_map));
+                }
             }
 
             if !collected_notes.is_empty() {
@@ -1030,10 +1721,17 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                 husband_xref,
                 wife_xref,
                 marriage_date,
+                marriage_place,
+                marriage_type,
                 divorce_date,
                 is_divorced,
+                is_unmarried,
+                is_separated,
+                separation_date,
+                restriction,
                 json_data: serde_json::Value::Object(root_obj),
                 children_xrefs,
+                events,
             });
         }
     }

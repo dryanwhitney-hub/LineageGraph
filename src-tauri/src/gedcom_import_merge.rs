@@ -27,6 +27,12 @@ pub struct StagedFamily {
     pub marriage_date: Option<String>,
     pub divorce_date: Option<String>,
     pub is_divorced: bool,
+    #[serde(default)]
+    pub is_unmarried: bool,
+    #[serde(default)]
+    pub is_separated: bool,
+    #[serde(default)]
+    pub separation_date: Option<String>,
     pub json_data: serde_json::Value,
     pub children_xrefs: Vec<String>,
 }
@@ -64,6 +70,8 @@ pub struct PersonDiffItem {
     pub staged_label: String,
     pub has_conflicts: bool,
     pub has_additions: bool,
+    #[serde(default)]
+    pub is_locked: bool,
     pub fields: HashMap<String, FieldDiff>,
     pub default_extra_action: String, // "overwrite", "append", "db"
 }
@@ -155,6 +163,9 @@ pub fn parse_gedcom_in_memory(path: &Path) -> Result<StagedGedcomData, String> {
             marriage_date: fam.marriage_date,
             divorce_date: fam.divorce_date,
             is_divorced: fam.is_divorced,
+            is_unmarried: fam.is_unmarried,
+            is_separated: fam.is_separated,
+            separation_date: fam.separation_date,
             json_data: fam.json_data,
             children_xrefs: fam.children_xrefs,
         })
@@ -182,12 +193,13 @@ struct DbPersonSnapshot {
     death_date: Option<String>,
     death_place: Option<String>,
     uid: Option<String>,
+    restriction: Option<String>,
 }
 
 fn load_db_persons(conn: &Connection) -> Result<Vec<DbPersonSnapshot>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, xref_id, given_name, surname, sex, birth_date, birth_place, death_date, death_place, json_data 
+            "SELECT id, xref_id, given_name, surname, sex, birth_date, birth_place, death_date, death_place, json_data, restriction 
              FROM individuals",
         )
         .map_err(|e| e.to_string())?;
@@ -215,6 +227,7 @@ fn load_db_persons(conn: &Connection) -> Result<Vec<DbPersonSnapshot>, String> {
                 death_date: r.get(7)?,
                 death_place: r.get(8)?,
                 uid,
+                restriction: r.get(10).ok().flatten(),
             })
         })
         .map_err(|e| e.to_string())?;
@@ -391,6 +404,11 @@ pub fn analyze_gedcom_merge(
                 ("death_place", db_p.death_place.as_deref(), staged_p.death_place.as_deref()),
             ];
 
+            let is_locked = db_p
+                .restriction
+                .as_deref()
+                .is_some_and(|r| r.to_ascii_uppercase().contains("LOCKED"));
+
             for (fname, db_val_opt, st_val_opt) in field_defs {
                 let db_trimmed = db_val_opt.map(|s| s.trim()).filter(|s| !s.is_empty());
                 let st_trimmed = st_val_opt.map(|s| s.trim()).filter(|s| !s.is_empty());
@@ -400,7 +418,8 @@ pub fn analyze_gedcom_merge(
                     (Some(a), Some(b)) if a == b => ("identical", "db"),
                     (None, Some(_)) => {
                         has_additions = true;
-                        ("addition", "import") // Ergänzung: standardmäßig Import
+                        // Bei RESN = LOCKED bleiben alle Felder standardmäßig geschützt auf "db"
+                        ("addition", if is_locked { "db" } else { "import" })
                     }
                     (Some(_), None) => ("identical", "db"), // DB-Wert behalten
                     (Some(_), Some(_)) => {
@@ -430,8 +449,13 @@ pub fn analyze_gedcom_merge(
                 staged_label,
                 has_conflicts,
                 has_additions,
+                is_locked,
                 fields,
-                default_extra_action: "overwrite".to_string(),
+                default_extra_action: if is_locked {
+                    "db".to_string()
+                } else {
+                    "overwrite".to_string()
+                },
             });
         } else {
             let label = format!(
@@ -747,18 +771,29 @@ pub fn execute_gedcom_merge(
         };
 
         let target_fam_id = if let Some(fid) = existing_fam_id {
-            // Familie existiert bereits: fehlende Heiratsdaten nachtragen
-            if staged_fam.marriage_date.is_some() || staged_fam.divorce_date.is_some() {
+            // Familie existiert bereits: fehlende Heirats-/Partnerschaftsdaten nachtragen
+            if staged_fam.marriage_date.is_some()
+                || staged_fam.divorce_date.is_some()
+                || staged_fam.is_unmarried
+                || staged_fam.is_separated
+                || staged_fam.separation_date.is_some()
+            {
                 tx.execute(
                     "UPDATE families SET 
                         marriage_date = COALESCE(marriage_date, ?1),
                         divorce_date = COALESCE(divorce_date, ?2),
-                        is_divorced = CASE WHEN is_divorced = 1 OR ?3 = 1 THEN 1 ELSE 0 END
-                     WHERE id = ?4",
+                        is_divorced = CASE WHEN is_divorced = 1 OR ?3 = 1 THEN 1 ELSE 0 END,
+                        is_unmarried = CASE WHEN is_unmarried = 1 OR (?4 = 1 AND marriage_date IS NULL) THEN 1 ELSE 0 END,
+                        is_separated = CASE WHEN is_separated = 1 OR ?5 = 1 THEN 1 ELSE 0 END,
+                        separation_date = COALESCE(separation_date, ?6)
+                     WHERE id = ?7",
                     params![
                         staged_fam.marriage_date,
                         staged_fam.divorce_date,
                         if staged_fam.is_divorced { 1 } else { 0 },
+                        if staged_fam.is_unmarried { 1 } else { 0 },
+                        if staged_fam.is_separated { 1 } else { 0 },
+                        staged_fam.separation_date,
                         fid
                     ],
                 ).map_err(|e| e.to_string())?;
@@ -781,8 +816,8 @@ pub fn execute_gedcom_merge(
             let json_str = serde_json::to_string(&staged_fam.json_data).unwrap_or_else(|_| "{}".to_string());
 
             tx.execute(
-                "INSERT INTO families (id, xref_id, husband_id, wife_id, marriage_date, divorce_date, is_divorced, json_data)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO families (id, xref_id, husband_id, wife_id, marriage_date, divorce_date, is_divorced, is_unmarried, is_separated, separation_date, json_data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     fid,
                     fid,
@@ -791,6 +826,9 @@ pub fn execute_gedcom_merge(
                     staged_fam.marriage_date,
                     staged_fam.divorce_date,
                     if staged_fam.is_divorced { 1 } else { 0 },
+                    if staged_fam.is_unmarried { 1 } else { 0 },
+                    if staged_fam.is_separated { 1 } else { 0 },
+                    staged_fam.separation_date,
                     json_str
                 ],
             ).map_err(|e| e.to_string())?;

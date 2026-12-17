@@ -96,6 +96,7 @@ function onDoubleClick(e: MouseEvent) {
       'is-dimmed': isDimmed,
       male: card.sex === 'M' && !card.isCapsule,
       female: card.sex === 'F' && !card.isCapsule,
+      'sex-x': card.sex === 'X' && !card.isCapsule,
       'is-capsule': card.isCapsule,
       'is-subtree-member': card.isSubtreeMember && !card.isCapsule,
       'is-locked-in-parent': isLockedInParent && !card.isCapsule,
@@ -157,7 +158,7 @@ function onDoubleClick(e: MouseEvent) {
 
     <!-- Normale Personenkachel -->
     <template v-else>
-      <div class="person-accent-bar" :class="{ male: card.sex === 'M', female: card.sex === 'F' }"></div>
+      <div class="person-accent-bar" :class="{ male: card.sex === 'M', female: card.sex === 'F', 'sex-x': card.sex === 'X' }"></div>
 
       <!-- Zeile #1: Henry-ID, Generation, Implex-Steuerung -->
       <div
@@ -243,9 +244,9 @@ function onDoubleClick(e: MouseEvent) {
           >
             <span
               class="d-marriage-symbol"
-              :class="{ 'is-divorced': Boolean(card.cardConfig.showDivorce && sp.divorceText) }"
+              :class="{ 'is-divorced': Boolean(!sp.isUnmarried && card.cardConfig.showDivorce && sp.divorceText) }"
             >
-              {{ card.cardConfig.showDivorce && sp.divorceText ? '⚮' : '⚭' }}
+              {{ sp.isUnmarried ? '⚯' : card.cardConfig.showDivorce && sp.divorceText ? '⚮' : '⚭' }}
             </span>
             <span v-if="card.cardConfig.showMarriageCounter" class="d-marriage-idx">
               {{ sp.orderIndex }}.
@@ -261,7 +262,7 @@ function onDoubleClick(e: MouseEvent) {
           <div
             v-if="
               ((card.cardConfig.showMarriageDate || card.cardConfig.showMarriagePlace) && sp.marriageText) ||
-              (card.cardConfig.showDivorce && sp.divorceText) ||
+              (card.cardConfig.showDivorce && (sp.divorceText || sp.separationText)) ||
               ((card.cardConfig.showSpouseBirthDate || card.cardConfig.showSpouseBirthPlace) && sp.birthText) ||
               ((card.cardConfig.showSpouseDeathDate || card.cardConfig.showSpouseDeathPlace) && sp.deathText)
             "
@@ -278,6 +279,9 @@ function onDoubleClick(e: MouseEvent) {
             </span>
             <span v-if="card.cardConfig.showDivorce && sp.divorceText" class="d-divorce-text">
               {{ sp.divorceText }}
+            </span>
+            <span v-if="card.cardConfig.showDivorce && sp.separationText" class="d-divorce-text">
+              {{ sp.separationText }}
             </span>
             <span v-if="(card.cardConfig.showSpouseBirthDate || card.cardConfig.showSpouseBirthPlace) && sp.birthText">
               {{ sp.birthText }}
@@ -445,6 +449,12 @@ function onDoubleClick(e: MouseEvent) {
 }
 .person-accent-bar.female {
   background: #db2777;
+}
+.person-accent-bar.sex-x {
+  background: #7c3aed;
+}
+.design-person-card.sex-x {
+  border-color: #ddd6fe;
 }
 
 /* Verweis-Kapsel */

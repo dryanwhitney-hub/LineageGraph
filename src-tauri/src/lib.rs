@@ -59,8 +59,16 @@ pub struct SpouseConnection {
     pub id: String,
     pub date: Option<String>,
     pub place: Option<String>,
+    #[serde(default)]
+    pub marriage_type: Option<String>,
     pub divorce_date: Option<String>,
     pub is_divorced: bool,
+    #[serde(default)]
+    pub is_unmarried: bool,
+    #[serde(default)]
+    pub is_separated: bool,
+    #[serde(default)]
+    pub separation_date: Option<String>,
     #[serde(default)]
     pub family_id: Option<String>,
 }
@@ -85,6 +93,82 @@ pub struct Person {
     pub mother_id: Option<String>,
     #[serde(default)]
     pub children_ids: Vec<String>,
+    #[serde(default)]
+    pub restriction: Option<String>,
+    #[serde(default)]
+    pub alt_names_summary: Option<String>,
+    #[serde(default)]
+    pub events_count: usize,
+    #[serde(default)]
+    pub primary_pedigree: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct PersonNameDto {
+    pub id: String,
+    pub is_primary: bool,
+    pub full_value: Option<String>,
+    pub name_type: Option<String>,
+    pub type_phrase: Option<String>,
+    pub given_name: Option<String>,
+    pub surname: Option<String>,
+    pub prefix: Option<String>,
+    pub nickname: Option<String>,
+    pub surname_prefix: Option<String>,
+    pub suffix: Option<String>,
+    pub lang: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct StructuredEventDto {
+    pub id: String,
+    pub owner_id: String,
+    pub owner_type: String,
+    pub tag: String,
+    pub event_kind: String, // "event" | "attribute" | "non_event"
+    pub event_type: Option<String>,
+    pub value_text: Option<String>,
+    pub date_str: Option<String>,
+    pub sort_date: Option<String>,
+    pub date_time: Option<String>,
+    pub place: Option<String>,
+    pub place_lat: Option<f64>,
+    pub place_lng: Option<f64>,
+    pub cause: Option<String>,
+    pub age: Option<String>,
+    pub agency: Option<String>,
+    pub restriction: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AssociationDto {
+    pub id: String,
+    pub event_id: Option<String>,
+    pub event_tag: Option<String>,
+    pub target_person_id: Option<String>,
+    pub target_person_name: Option<String>,
+    pub target_phrase: Option<String>,
+    pub role: Option<String>,
+    pub role_phrase: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct ExternalIdDto {
+    pub id: String,
+    pub kind: String,
+    pub value: String,
+    pub type_uri: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct ParentLinkDto {
+    pub family_id: String,
+    pub parent_id: String,
+    pub pedigree: String,
+    pub pedigree_phrase: Option<String>,
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -106,8 +190,20 @@ pub struct SpouseInfo {
     pub partner_birth: Option<String>,
     pub partner_death: Option<String>,
     pub marriage_date: Option<String>,
+    #[serde(default)]
+    pub marriage_place: Option<String>,
+    #[serde(default)]
+    pub marriage_type: Option<String>,
     pub divorce_date: Option<String>,
     pub is_divorced: bool,
+    #[serde(default)]
+    pub is_unmarried: bool,
+    #[serde(default)]
+    pub is_separated: bool,
+    #[serde(default)]
+    pub separation_date: Option<String>,
+    #[serde(default)]
+    pub restriction: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -118,6 +214,22 @@ pub struct PersonDetailsResponse {
     pub children: Vec<RelativePerson>,
     pub notes: Vec<String>,
     pub gedcom_tags: HashMap<String, String>,
+    #[serde(default)]
+    pub names: Vec<PersonNameDto>,
+    #[serde(default)]
+    pub events: Vec<StructuredEventDto>,
+    #[serde(default)]
+    pub associations: Vec<AssociationDto>,
+    #[serde(default)]
+    pub external_ids: Vec<ExternalIdDto>,
+    #[serde(default)]
+    pub parent_links: Vec<ParentLinkDto>,
+    #[serde(default)]
+    pub restriction: Option<String>,
+    #[serde(default)]
+    pub note_mime: Option<String>,
+    #[serde(default)]
+    pub note_lang: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -1473,7 +1585,7 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
     let mut family_wife: HashMap<String, Option<String>> = HashMap::new();
 
     let mut fam_stmt = conn
-        .prepare("SELECT id, husband_id, wife_id, marriage_date, divorce_date, is_divorced, json_data FROM families")
+        .prepare("SELECT id, husband_id, wife_id, marriage_date, marriage_place, marriage_type, divorce_date, is_divorced, is_unmarried, is_separated, separation_date, json_data FROM families")
         .map_err(|e| e.to_string())?;
     let fam_rows = fam_stmt
         .query_map([], |row| {
@@ -1483,24 +1595,43 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, Option<String>>(4)?,
-                row.get::<_, bool>(5)?,
-                row.get::<_, String>(6)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, bool>(7)?,
+                row.get::<_, bool>(8)?,
+                row.get::<_, bool>(9)?,
+                row.get::<_, Option<String>>(10)?,
+                row.get::<_, String>(11)?,
             ))
         })
         .map_err(|e| e.to_string())?;
 
     for f in fam_rows {
-        let (fam_id, h_opt, w_opt, m_date, d_date, is_divorced, json_str) =
-            f.map_err(|e| e.to_string())?;
+        let (
+            fam_id,
+            h_opt,
+            w_opt,
+            m_date,
+            m_place_col,
+            m_type,
+            d_date,
+            is_divorced,
+            is_unmarried,
+            is_separated,
+            separation_date,
+            json_str,
+        ) = f.map_err(|e| e.to_string())?;
 
-        let m_place = serde_json::from_str::<serde_json::Value>(&json_str)
-            .ok()
-            .and_then(|val| {
-                val.get("MARR")?
-                    .get("PLAC")?
-                    .as_str()
-                    .map(ToOwned::to_owned)
-            });
+        let m_place = m_place_col.or_else(|| {
+            serde_json::from_str::<serde_json::Value>(&json_str)
+                .ok()
+                .and_then(|val| {
+                    val.get("MARR")?
+                        .get("PLAC")?
+                        .as_str()
+                        .map(ToOwned::to_owned)
+                })
+        });
 
         let mut parents = Vec::with_capacity(2);
         if let Some(ref h) = h_opt {
@@ -1518,16 +1649,24 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
                 id: w.clone(),
                 date: m_date.clone(),
                 place: m_place.clone(),
+                marriage_type: m_type.clone(),
                 divorce_date: d_date.clone(),
                 is_divorced,
+                is_unmarried,
+                is_separated,
+                separation_date: separation_date.clone(),
                 family_id: Some(fam_id.clone()),
             };
             let conn_h = SpouseConnection {
                 id: h.clone(),
                 date: m_date,
                 place: m_place,
+                marriage_type: m_type,
                 divorce_date: d_date,
                 is_divorced,
+                is_unmarried,
+                is_separated,
+                separation_date,
                 family_id: Some(fam_id),
             };
 
@@ -1547,17 +1686,28 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
     let mut mother_map: HashMap<String, String> = HashMap::new();
     let mut children_map: HashMap<String, Vec<String>> = HashMap::new();
 
+    let mut pedigree_map: HashMap<String, String> = HashMap::new();
+
     let mut pc_stmt = conn
-        .prepare("SELECT family_id, child_id FROM parent_child")
+        .prepare("SELECT family_id, child_id, pedigree FROM parent_child")
         .map_err(|e| e.to_string())?;
     let pc_rows = pc_stmt
         .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
         })
         .map_err(|e| e.to_string())?;
 
     for pc in pc_rows {
-        let (fam_id, child_id) = pc.map_err(|e| e.to_string())?;
+        let (fam_id, child_id, pedi_opt) = pc.map_err(|e| e.to_string())?;
+        if let Some(pedi) = pedi_opt {
+            if !pedi.is_empty() && pedi != "BIRTH" {
+                pedigree_map.entry(child_id.clone()).or_insert(pedi);
+            }
+        }
         if let Some(Some(h)) = family_husband.get(&fam_id) {
             father_map.insert(child_id.clone(), h.clone());
             let c_list = children_map.entry(h.clone()).or_default();
@@ -1582,13 +1732,59 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
         }
     }
 
+    let mut alt_names_map: HashMap<String, Vec<String>> = HashMap::new();
+    if let Ok(mut n_stmt) = conn.prepare(
+        "SELECT person_id, name_type, full_value, nickname FROM person_names ORDER BY is_primary DESC, sort_order ASC",
+    ) {
+        if let Ok(n_rows) = n_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        }) {
+            let mut seen_first: HashSet<String> = HashSet::new();
+            for row in n_rows.flatten() {
+                let (pid, ntype, full_v, nick) = row;
+                let is_first = seen_first.insert(pid.clone());
+                if let Some(nk) = nick.filter(|s| !s.trim().is_empty()) {
+                    alt_names_map.entry(pid.clone()).or_default().push(format!("\"{}\"", nk.trim()));
+                }
+                if !is_first {
+                    if let Some(fv) = full_v.filter(|s| !s.trim().is_empty()) {
+                        let clean = fv.replace('/', "").trim().to_string();
+                        if !clean.is_empty() {
+                            let label = match ntype.as_deref() {
+                                Some("MAIDEN") => format!("geb. {}", clean),
+                                Some("AKA") => format!("gen. {}", clean),
+                                _ => clean,
+                            };
+                            alt_names_map.entry(pid).or_default().push(label);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut events_count_map: HashMap<String, usize> = HashMap::new();
+    if let Ok(mut ev_stmt) = conn.prepare("SELECT owner_id, COUNT(*) FROM events WHERE owner_type = 'INDI' GROUP BY owner_id") {
+        if let Ok(ev_rows) = ev_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, usize>(1)?))) {
+            for (oid, cnt) in ev_rows.flatten() {
+                events_count_map.insert(oid, cnt);
+            }
+        }
+    }
+
     let mut stmt = conn
-        .prepare("SELECT id, given_name, surname, sex, birth_date, birth_place, death_date, death_place, json(json_data) FROM individuals ORDER BY surname, given_name")
+        .prepare("SELECT id, given_name, surname, sex, birth_date, birth_place, death_date, death_place, json(json_data), restriction FROM individuals ORDER BY surname, given_name")
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |row| {
             let id: String = row.get(0)?;
             let extra_str: Option<String> = row.get(8)?;
+            let restriction: Option<String> = row.get(9).ok().flatten();
             let extra_json = extra_str
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_else(|| serde_json::json!({}));
@@ -1598,6 +1794,12 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
             let father = father_map.remove(&id);
             let mother = mother_map.remove(&id);
             let children = children_map.remove(&id).unwrap_or_default();
+            let alt_names_summary = alt_names_map
+                .remove(&id)
+                .filter(|v| !v.is_empty())
+                .map(|v| v.join("; "));
+            let events_count = events_count_map.remove(&id).unwrap_or(0);
+            let primary_pedigree = pedigree_map.remove(&id);
 
             Ok(Person {
                 id,
@@ -1615,6 +1817,10 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
                 father_id: father,
                 mother_id: mother,
                 children_ids: children,
+                restriction,
+                alt_names_summary,
+                events_count,
+                primary_pedigree,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1634,24 +1840,44 @@ fn get_person_details(
     let conn = state.db.lock().map_err(|e| e.to_string())?;
 
     let mut stmt = conn
-        .prepare("SELECT f.husband_id, f.wife_id FROM parent_child pc JOIN families f ON pc.family_id = f.id WHERE pc.child_id = ?1")
+        .prepare("SELECT f.id, f.husband_id, f.wife_id, pc.pedigree, pc.pedigree_phrase, pc.status FROM parent_child pc JOIN families f ON pc.family_id = f.id WHERE pc.child_id = ?1")
         .map_err(|e| e.to_string())?;
     let mut parent_ids = Vec::new();
+    let mut parent_links: Vec<ParentLinkDto> = Vec::new();
     let rows = stmt
         .query_map([&person_id], |row| {
             Ok((
-                row.get::<_, Option<String>>(0)?,
+                row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })
         .map_err(|e| e.to_string())?;
     for r in rows {
-        let (h, w) = r.map_err(|e| e.to_string())?;
+        let (fid, h, w, pedi, pedi_phr, stat) = r.map_err(|e| e.to_string())?;
+        let pedi_str = pedi.unwrap_or_else(|| "BIRTH".to_string());
         if let Some(hid) = h {
-            parent_ids.push(hid);
+            parent_ids.push(hid.clone());
+            parent_links.push(ParentLinkDto {
+                family_id: fid.clone(),
+                parent_id: hid,
+                pedigree: pedi_str.clone(),
+                pedigree_phrase: pedi_phr.clone(),
+                status: stat.clone(),
+            });
         }
         if let Some(wid) = w {
-            parent_ids.push(wid);
+            parent_ids.push(wid.clone());
+            parent_links.push(ParentLinkDto {
+                family_id: fid,
+                parent_id: wid,
+                pedigree: pedi_str,
+                pedigree_phrase: pedi_phr,
+                status: stat,
+            });
         }
     }
     let mut parents = Vec::new();
@@ -1677,7 +1903,7 @@ fn get_person_details(
     }
 
     let mut stmt = conn
-        .prepare("SELECT id, husband_id, wife_id, marriage_date, divorce_date, is_divorced FROM families WHERE husband_id = ?1 OR wife_id = ?1")
+        .prepare("SELECT id, husband_id, wife_id, marriage_date, marriage_place, marriage_type, divorce_date, is_divorced, is_unmarried, is_separated, separation_date, restriction FROM families WHERE husband_id = ?1 OR wife_id = ?1")
         .map_err(|e| e.to_string())?;
     let spouses_iter = stmt
         .query_map([&person_id], |row| {
@@ -1687,7 +1913,13 @@ fn get_person_details(
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, Option<String>>(4)?,
-                row.get::<_, bool>(5)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, bool>(7)?,
+                row.get::<_, bool>(8)?,
+                row.get::<_, bool>(9)?,
+                row.get::<_, Option<String>>(10)?,
+                row.get::<_, Option<String>>(11)?,
             ))
         })
         .map_err(|e| e.to_string())?;
@@ -1699,7 +1931,20 @@ fn get_person_details(
         .map_err(|e| e.to_string())?;
 
     for res in spouses_iter {
-        let (fam_id, h_id, w_id, m_date, d_date, is_divorced) = res.map_err(|e| e.to_string())?;
+        let (
+            fam_id,
+            h_id,
+            w_id,
+            m_date,
+            m_place,
+            m_type,
+            d_date,
+            is_divorced,
+            is_unmarried,
+            is_separated,
+            separation_date,
+            fam_resn,
+        ) = res.map_err(|e| e.to_string())?;
         let partner_id = if h_id.as_deref() == Some(person_id.as_str()) {
             w_id
         } else {
@@ -1742,8 +1987,14 @@ fn get_person_details(
             partner_birth,
             partner_death,
             marriage_date: m_date,
+            marriage_place: m_place,
+            marriage_type: m_type,
             divorce_date: d_date,
             is_divorced,
+            is_unmarried,
+            is_separated,
+            separation_date,
+            restriction: fam_resn,
         });
     }
 
@@ -1760,15 +2011,17 @@ fn get_person_details(
     });
 
     let mut stmt = conn
-        .prepare("SELECT json_data FROM individuals WHERE id = ?1")
+        .prepare("SELECT json_data, restriction FROM individuals WHERE id = ?1")
         .map_err(|e| e.to_string())?;
-    let json_str: String = stmt
-        .query_row([&person_id], |row| row.get(0))
+    let (json_str, restriction): (String, Option<String>) = stmt
+        .query_row([&person_id], |row| Ok((row.get(0)?, row.get(1).ok().flatten())))
         .map_err(|e| e.to_string())?;
     let json_val: serde_json::Value =
         serde_json::from_str(&json_str).unwrap_or_else(|_| serde_json::json!({}));
 
     let mut notes = Vec::new();
+    let mut note_mime: Option<String> = None;
+    let mut note_lang: Option<String> = None;
     let mut gedcom_tags: HashMap<String, String> = HashMap::new();
 
     if let Some(obj) = json_val.as_object() {
@@ -1779,6 +2032,12 @@ fn get_person_details(
                 } else if let Some(map) = v.as_object() {
                     if let Some(val) = map.get("_val").and_then(|x| x.as_str()) {
                         notes.push(val.to_string());
+                    }
+                    if let Some(m) = map.get("MIME").and_then(|x| x.as_str()) {
+                        note_mime = Some(m.to_string());
+                    }
+                    if let Some(l) = map.get("LANG").and_then(|x| x.as_str()) {
+                        note_lang = Some(l.to_string());
                     }
                 }
             }
@@ -1801,6 +2060,154 @@ fn get_person_details(
             }
         }
     }
+
+    // Strukturierte Namen laden
+    let mut names: Vec<PersonNameDto> = Vec::new();
+    if let Ok(mut n_stmt) = conn.prepare(
+        "SELECT id, is_primary, full_value, name_type, type_phrase, given_name, surname, prefix, nickname, surname_prefix, suffix, lang
+         FROM person_names WHERE person_id = ?1 ORDER BY is_primary DESC, sort_order ASC",
+    ) {
+        if let Ok(rows) = n_stmt.query_map([&person_id], |r| {
+            Ok(PersonNameDto {
+                id: r.get(0)?,
+                is_primary: r.get::<_, i32>(1)? != 0,
+                full_value: r.get(2)?,
+                name_type: r.get(3)?,
+                type_phrase: r.get(4)?,
+                given_name: r.get(5)?,
+                surname: r.get(6)?,
+                prefix: r.get(7)?,
+                nickname: r.get(8)?,
+                surname_prefix: r.get(9)?,
+                suffix: r.get(10)?,
+                lang: r.get(11)?,
+            })
+        }) {
+            names.extend(rows.flatten());
+        }
+    }
+
+    // Strukturierte Ereignisse, Attribute & NO-Aussagen (Person + zugehörige Familien)
+    let mut events: Vec<StructuredEventDto> = Vec::new();
+    let mut event_tag_by_id: HashMap<String, String> = HashMap::new();
+    if let Ok(mut e_stmt) = conn.prepare(
+        "SELECT id, owner_id, owner_type, tag, event_kind, event_type, value_text, date_str, sort_date, date_time, place, place_lat, place_lng, cause, age, agency, restriction, json_data
+         FROM events WHERE (owner_type = 'INDI' AND owner_id = ?1)
+            OR (owner_type = 'FAM' AND owner_id IN (SELECT id FROM families WHERE husband_id = ?1 OR wife_id = ?1))
+         ORDER BY sort_order ASC, id ASC",
+    ) {
+        if let Ok(rows) = e_stmt.query_map([&person_id], |r| {
+            let jstr: String = r.get(17)?;
+            let ev_notes = serde_json::from_str::<serde_json::Value>(&jstr)
+                .ok()
+                .and_then(|v| v.get("notes").and_then(|n| n.as_str()).map(String::from));
+            Ok(StructuredEventDto {
+                id: r.get(0)?,
+                owner_id: r.get(1)?,
+                owner_type: r.get(2)?,
+                tag: r.get(3)?,
+                event_kind: r.get(4)?,
+                event_type: r.get(5)?,
+                value_text: r.get(6)?,
+                date_str: r.get(7)?,
+                sort_date: r.get(8)?,
+                date_time: r.get(9)?,
+                place: r.get(10)?,
+                place_lat: r.get(11)?,
+                place_lng: r.get(12)?,
+                cause: r.get(13)?,
+                age: r.get(14)?,
+                agency: r.get(15)?,
+                restriction: r.get(16)?,
+                notes: ev_notes,
+            })
+        }) {
+            for ev in rows.flatten() {
+                event_tag_by_id.insert(ev.id.clone(), ev.tag.clone());
+                events.push(ev);
+            }
+        }
+    }
+    events.sort_by(|a, b| {
+        let ka = gedcom_date::parse_sort_key(
+            a.sort_date
+                .as_deref()
+                .or(a.date_str.as_deref())
+                .unwrap_or(""),
+        );
+        let kb = gedcom_date::parse_sort_key(
+            b.sort_date
+                .as_deref()
+                .or(b.date_str.as_deref())
+                .unwrap_or(""),
+        );
+        ka.cmp(&kb).then_with(|| a.tag.cmp(&b.tag))
+    });
+
+    // Assoziationen (ASSO + ROLE)
+    let mut associations: Vec<AssociationDto> = Vec::new();
+    if let Ok(mut a_stmt) = conn.prepare(
+        "SELECT id, event_id, target_person_id, target_phrase, role, role_phrase, notes
+         FROM associations WHERE owner_id = ?1",
+    ) {
+        if let Ok(rows) = a_stmt.query_map([&person_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<String>>(6)?,
+            ))
+        }) {
+            for (aid, ev_id, target_pid, target_phr, role, role_phr, a_notes) in rows.flatten() {
+                let target_name = if let Some(ref tid) = target_pid {
+                    fetch_relative_person(&conn, tid)?.map(|p| {
+                        format!(
+                            "{}, {}",
+                            p.surname.as_deref().unwrap_or("N.N."),
+                            p.given_name.as_deref().unwrap_or("N.N.")
+                        )
+                    })
+                } else {
+                    None
+                };
+                let ev_tag = ev_id
+                    .as_ref()
+                    .and_then(|id| event_tag_by_id.get(id).cloned());
+                associations.push(AssociationDto {
+                    id: aid,
+                    event_id: ev_id,
+                    event_tag: ev_tag,
+                    target_person_id: target_pid,
+                    target_person_name: target_name,
+                    target_phrase: target_phr,
+                    role,
+                    role_phrase: role_phr,
+                    notes: a_notes,
+                });
+            }
+        }
+    }
+
+    // Externe IDs (EXID, REFN, UID)
+    let mut external_ids: Vec<ExternalIdDto> = Vec::new();
+    if let Ok(mut x_stmt) = conn.prepare(
+        "SELECT id, kind, value, type_uri FROM external_ids WHERE owner_id = ?1 AND owner_type = 'INDI'",
+    ) {
+        if let Ok(rows) = x_stmt.query_map([&person_id], |r| {
+            Ok(ExternalIdDto {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                value: r.get(2)?,
+                type_uri: r.get(3)?,
+            })
+        }) {
+            external_ids.extend(rows.flatten());
+        }
+    }
+
     Ok(PersonDetailsResponse {
         parents,
         siblings,
@@ -1808,6 +2215,14 @@ fn get_person_details(
         children,
         notes,
         gedcom_tags,
+        names,
+        events,
+        associations,
+        external_ids,
+        parent_links,
+        restriction,
+        note_mime,
+        note_lang,
     })
 }
 
@@ -2656,17 +3071,268 @@ fn update_family_marriage(
     state: State<AppState>,
     family_id: String,
     marriage_date: Option<String>,
+    marriage_place: Option<String>,
+    marriage_type: Option<String>,
     divorce_date: Option<String>,
     is_divorced: bool,
+    is_unmarried: Option<bool>,
+    is_separated: Option<bool>,
+    separation_date: Option<String>,
 ) -> Result<(), String> {
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
-    update_family_marriage_internal(
+    update_family_partnership_internal(
         &mut conn,
         &family_id,
         marriage_date,
+        marriage_place,
+        marriage_type,
         divorce_date,
         is_divorced,
+        is_unmarried.unwrap_or(false),
+        is_separated.unwrap_or(false),
+        separation_date,
     )
+}
+
+#[tauri::command]
+fn update_person_restriction(
+    state: State<AppState>,
+    person_id: String,
+    restriction: Option<String>,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let clean = restriction
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    conn.execute(
+        "UPDATE individuals SET restriction = ?1 WHERE id = ?2",
+        rusqlite::params![clean, person_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn upsert_person_event(
+    state: State<AppState>,
+    person_id: String,
+    event: StructuredEventDto,
+) -> Result<String, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let ev_id = if event.id.trim().is_empty() {
+        uuid::Uuid::new_v4().to_string()
+    } else {
+        event.id.clone()
+    };
+    let owner_id = if event.owner_id.trim().is_empty() {
+        person_id
+    } else {
+        event.owner_id
+    };
+    let owner_type = if event.owner_type == "FAM" { "FAM" } else { "INDI" };
+    let norm_date = gedcom_date::normalize_date_for_storage(event.date_str.as_deref());
+    let ev_json = if let Some(ref n) = event.notes {
+        serde_json::json!({ "notes": n }).to_string()
+    } else {
+        "{}".to_string()
+    };
+    conn.execute(
+        "INSERT INTO events (id, owner_id, owner_type, tag, date_str, place, json_data, event_kind, event_type, value_text, sort_date, date_time, place_lat, place_lng, cause, age, agency, restriction)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+         ON CONFLICT(id) DO UPDATE SET
+           tag = excluded.tag,
+           date_str = excluded.date_str,
+           place = excluded.place,
+           json_data = excluded.json_data,
+           event_kind = excluded.event_kind,
+           event_type = excluded.event_type,
+           value_text = excluded.value_text,
+           sort_date = excluded.sort_date,
+           date_time = excluded.date_time,
+           place_lat = excluded.place_lat,
+           place_lng = excluded.place_lng,
+           cause = excluded.cause,
+           age = excluded.age,
+           agency = excluded.agency,
+           restriction = excluded.restriction",
+        rusqlite::params![
+            ev_id,
+            owner_id,
+            owner_type,
+            event.tag.trim().to_ascii_uppercase(),
+            norm_date,
+            event.place,
+            ev_json,
+            event.event_kind,
+            event.event_type,
+            event.value_text,
+            event.sort_date,
+            event.date_time,
+            event.place_lat,
+            event.place_lng,
+            event.cause,
+            event.age,
+            event.agency,
+            event.restriction,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(ev_id)
+}
+
+#[tauri::command]
+fn delete_person_event(state: State<AppState>, event_id: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM associations WHERE event_id = ?1", [&event_id])
+        .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM events WHERE id = ?1", [&event_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn upsert_person_name(
+    state: State<AppState>,
+    person_id: String,
+    name: PersonNameDto,
+) -> Result<String, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let name_id = if name.id.trim().is_empty() {
+        uuid::Uuid::new_v4().to_string()
+    } else {
+        name.id.clone()
+    };
+    let full_val = name.full_value.unwrap_or_else(|| {
+        format!(
+            "{} /{}/",
+            name.given_name.as_deref().unwrap_or("").trim(),
+            name.surname.as_deref().unwrap_or("").trim()
+        )
+    });
+    conn.execute(
+        "INSERT INTO person_names (id, person_id, is_primary, full_value, name_type, type_phrase, given_name, surname, prefix, nickname, surname_prefix, suffix, lang, json_data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, '{}')
+         ON CONFLICT(id) DO UPDATE SET
+           full_value = excluded.full_value,
+           name_type = excluded.name_type,
+           type_phrase = excluded.type_phrase,
+           given_name = excluded.given_name,
+           surname = excluded.surname,
+           prefix = excluded.prefix,
+           nickname = excluded.nickname,
+           surname_prefix = excluded.surname_prefix,
+           suffix = excluded.suffix,
+           lang = excluded.lang",
+        rusqlite::params![
+            name_id,
+            person_id,
+            if name.is_primary { 1 } else { 0 },
+            full_val,
+            name.name_type,
+            name.type_phrase,
+            name.given_name,
+            name.surname,
+            name.prefix,
+            name.nickname,
+            name.surname_prefix,
+            name.suffix,
+            name.lang,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(name_id)
+}
+
+#[tauri::command]
+fn delete_person_name(state: State<AppState>, name_id: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM person_names WHERE id = ?1", [&name_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn upsert_person_association(
+    state: State<AppState>,
+    person_id: String,
+    association: AssociationDto,
+) -> Result<String, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let aid = if association.id.trim().is_empty() {
+        uuid::Uuid::new_v4().to_string()
+    } else {
+        association.id.clone()
+    };
+    conn.execute(
+        "INSERT INTO associations (id, owner_id, owner_type, event_id, target_person_id, target_phrase, role, role_phrase, notes)
+         VALUES (?1, ?2, 'INDI', ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(id) DO UPDATE SET
+           event_id = excluded.event_id,
+           target_person_id = excluded.target_person_id,
+           target_phrase = excluded.target_phrase,
+           role = excluded.role,
+           role_phrase = excluded.role_phrase,
+           notes = excluded.notes",
+        rusqlite::params![
+            aid,
+            person_id,
+            association.event_id,
+            association.target_person_id,
+            association.target_phrase,
+            association.role,
+            association.role_phrase,
+            association.notes,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(aid)
+}
+
+#[tauri::command]
+fn delete_person_association(state: State<AppState>, association_id: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM associations WHERE id = ?1", [&association_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn upsert_person_external_id(
+    state: State<AppState>,
+    person_id: String,
+    external_id: ExternalIdDto,
+) -> Result<String, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let eid = if external_id.id.trim().is_empty() {
+        uuid::Uuid::new_v4().to_string()
+    } else {
+        external_id.id.clone()
+    };
+    conn.execute(
+        "INSERT INTO external_ids (id, owner_id, owner_type, kind, value, type_uri)
+         VALUES (?1, ?2, 'INDI', ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET
+           kind = excluded.kind,
+           value = excluded.value,
+           type_uri = excluded.type_uri",
+        rusqlite::params![
+            eid,
+            person_id,
+            external_id.kind.trim().to_ascii_uppercase(),
+            external_id.value.trim(),
+            external_id.type_uri,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(eid)
+}
+
+#[tauri::command]
+fn delete_person_external_id(state: State<AppState>, external_id: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM external_ids WHERE id = ?1", [&external_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub fn update_family_marriage_internal(
@@ -2675,6 +3341,32 @@ pub fn update_family_marriage_internal(
     marriage_date: Option<String>,
     divorce_date: Option<String>,
     is_divorced: bool,
+) -> Result<(), String> {
+    update_family_partnership_internal(
+        conn,
+        family_id,
+        marriage_date,
+        None,
+        None,
+        divorce_date,
+        is_divorced,
+        false,
+        false,
+        None,
+    )
+}
+
+pub fn update_family_partnership_internal(
+    conn: &mut Connection,
+    family_id: &str,
+    marriage_date: Option<String>,
+    marriage_place: Option<String>,
+    marriage_type: Option<String>,
+    divorce_date: Option<String>,
+    is_divorced: bool,
+    is_unmarried: bool,
+    is_separated: bool,
+    separation_date: Option<String>,
 ) -> Result<(), String> {
     let tx = db::begin_write_tx(conn).map_err(|e| e.to_string())?;
 
@@ -2689,45 +3381,226 @@ pub fn update_family_marriage_internal(
     let mut json_obj: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&current_json).unwrap_or_default();
 
-    let m_opt = gedcom_date::normalize_date_for_storage(marriage_date.as_deref());
-    if let Some(ref m_date) = m_opt {
-        let mut marr_map = match json_obj.remove("MARR") {
-            Some(serde_json::Value::Object(map)) => map,
-            _ => serde_json::Map::new(),
-        };
-        marr_map.insert("DATE".to_string(), serde_json::Value::String(m_date.clone()));
-        json_obj.insert("MARR".to_string(), serde_json::Value::Object(marr_map));
-    } else if let Some(serde_json::Value::Object(mut marr_map)) = json_obj.remove("MARR") {
-        marr_map.remove("DATE");
-        if !marr_map.is_empty() {
-            json_obj.insert("MARR".to_string(), serde_json::Value::Object(marr_map));
-        }
-    }
-
-    let d_opt = gedcom_date::normalize_date_for_storage(divorce_date.as_deref());
-    let divorced_flag = is_divorced || d_opt.is_some();
-    if divorced_flag {
-        let mut div_map = match json_obj.remove("DIV") {
-            Some(serde_json::Value::Object(map)) => map,
-            _ => serde_json::Map::new(),
-        };
-        if let Some(ref d_date) = d_opt {
-            div_map.insert("DATE".to_string(), serde_json::Value::String(d_date.clone()));
+    let (m_opt, place_clean, type_clean, d_opt, divorced_flag, sep_opt, separated_flag) =
+        if is_unmarried {
+            // Nicht-eheliche Verbindung: Heirats- und Scheidungsfelder automatisch leeren
+            json_obj.remove("MARR");
+            json_obj.remove("DIV");
+            let s_opt = gedcom_date::normalize_date_for_storage(separation_date.as_deref());
+            let s_flag = is_separated || s_opt.is_some();
+            if !s_flag {
+                if let Some(even_val) = json_obj.get("EVEN") {
+                    if even_val
+                        .get("TYPE")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|s| {
+                            matches!(
+                                s.trim().to_ascii_lowercase().as_str(),
+                                "separation" | "trennung"
+                            )
+                        })
+                    {
+                        json_obj.remove("EVEN");
+                    }
+                }
+            }
+            (None, None, None, None, false, s_opt, s_flag)
         } else {
-            div_map.remove("DATE");
-        }
-        json_obj.insert("DIV".to_string(), serde_json::Value::Object(div_map));
-    } else {
-        json_obj.remove("DIV");
-    }
+            // Ehe: ggf. veralteten NO MARR- und Separation-Eintrag aus json_data entfernen
+            if let Some(no_val) = json_obj.get("NO") {
+                if no_val
+                    .get("_val")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("MARR"))
+                {
+                    json_obj.remove("NO");
+                }
+            }
+            if let Some(even_val) = json_obj.get("EVEN") {
+                if even_val
+                    .get("TYPE")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| {
+                        matches!(
+                            s.trim().to_ascii_lowercase().as_str(),
+                            "separation" | "trennung"
+                        )
+                    })
+                {
+                    json_obj.remove("EVEN");
+                }
+            }
+
+            let m_opt = gedcom_date::normalize_date_for_storage(marriage_date.as_deref());
+            let place_clean = marriage_place
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let type_clean = marriage_type
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            if m_opt.is_some() || place_clean.is_some() || type_clean.is_some() {
+                let mut marr_map = match json_obj.remove("MARR") {
+                    Some(serde_json::Value::Object(map)) => map,
+                    _ => serde_json::Map::new(),
+                };
+                if let Some(ref m_date) = m_opt {
+                    marr_map.insert("DATE".to_string(), serde_json::Value::String(m_date.clone()));
+                } else {
+                    marr_map.remove("DATE");
+                }
+                if let Some(ref mp) = place_clean {
+                    marr_map.insert("PLAC".to_string(), serde_json::Value::String(mp.clone()));
+                } else {
+                    marr_map.remove("PLAC");
+                }
+                if let Some(ref mt) = type_clean {
+                    marr_map.insert("TYPE".to_string(), serde_json::Value::String(mt.clone()));
+                } else {
+                    marr_map.remove("TYPE");
+                }
+                json_obj.insert("MARR".to_string(), serde_json::Value::Object(marr_map));
+            } else if let Some(serde_json::Value::Object(mut marr_map)) = json_obj.remove("MARR") {
+                marr_map.remove("DATE");
+                marr_map.remove("PLAC");
+                marr_map.remove("TYPE");
+                if !marr_map.is_empty() {
+                    json_obj.insert("MARR".to_string(), serde_json::Value::Object(marr_map));
+                }
+            }
+
+            let d_opt = gedcom_date::normalize_date_for_storage(divorce_date.as_deref());
+            let divorced_flag = is_divorced || d_opt.is_some();
+            if divorced_flag {
+                let mut div_map = match json_obj.remove("DIV") {
+                    Some(serde_json::Value::Object(map)) => map,
+                    _ => serde_json::Map::new(),
+                };
+                if let Some(ref d_date) = d_opt {
+                    div_map.insert("DATE".to_string(), serde_json::Value::String(d_date.clone()));
+                } else {
+                    div_map.remove("DATE");
+                }
+                json_obj.insert("DIV".to_string(), serde_json::Value::Object(div_map));
+            } else {
+                json_obj.remove("DIV");
+            }
+
+            (m_opt, place_clean, type_clean, d_opt, divorced_flag, None, false)
+        };
 
     let json_str = serde_json::to_string(&json_obj).unwrap_or_else(|_| "{}".to_string());
 
     tx.execute(
-        "UPDATE families SET marriage_date = ?1, divorce_date = ?2, is_divorced = ?3, json_data = ?4 WHERE id = ?5",
-        rusqlite::params![m_opt, d_opt, divorced_flag, json_str, family_id],
+        "UPDATE families
+         SET marriage_date = ?1,
+             marriage_place = ?2,
+             marriage_type = ?3,
+             divorce_date = ?4,
+             is_divorced = ?5,
+             is_unmarried = ?6,
+             is_separated = ?7,
+             separation_date = ?8,
+             json_data = ?9
+         WHERE id = ?10",
+        rusqlite::params![
+            m_opt,
+            place_clean,
+            type_clean,
+            d_opt,
+            divorced_flag,
+            is_unmarried,
+            separated_flag,
+            sep_opt,
+            json_str,
+            family_id
+        ],
     )
     .map_err(|e| e.to_string())?;
+
+    // Synchronisation mit der events-Tabelle für GEDCOM-7.0-Konsistenz
+    if is_unmarried {
+        tx.execute(
+            "DELETE FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'event' AND UPPER(tag) IN ('MARR', 'DIV')",
+            [family_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        let has_no_marr: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'non_event' AND UPPER(tag) = 'MARR'",
+                [family_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if has_no_marr == 0 {
+            let ev_id = uuid::Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO events (id, owner_id, owner_type, tag, event_kind, json_data, is_primary, sort_order)
+                 VALUES (?1, ?2, 'FAM', 'MARR', 'non_event', '{}', 0, 0)",
+                rusqlite::params![ev_id, family_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        tx.execute(
+            "DELETE FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'event' AND UPPER(tag) = 'EVEN' AND LOWER(COALESCE(event_type, '')) IN ('separation', 'trennung')",
+            [family_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        if separated_flag {
+            let ev_id = uuid::Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO events (id, owner_id, owner_type, tag, date_str, event_kind, event_type, json_data, is_primary, sort_order)
+                 VALUES (?1, ?2, 'FAM', 'EVEN', ?3, 'event', 'Separation', '{}', 0, 1)",
+                rusqlite::params![ev_id, family_id, sep_opt],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    } else {
+        // Bei Wechsel zurück auf Ehe: NO MARR und Separation-Event entfernen (CHIL-Links bleiben unverändert)
+        tx.execute(
+            "DELETE FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'non_event' AND UPPER(tag) = 'MARR'",
+            [family_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        tx.execute(
+            "DELETE FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'event' AND UPPER(tag) = 'EVEN' AND LOWER(COALESCE(event_type, '')) IN ('separation', 'trennung')",
+            [family_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        // Vorhandene MARR-/DIV-Events in events aktuell halten, damit der Export keine veralteten Daten emittiert
+        if m_opt.is_some() || place_clean.is_some() || type_clean.is_some() {
+            tx.execute(
+                "UPDATE events SET date_str = ?1, place = ?2, event_type = ?3 WHERE owner_id = ?4 AND owner_type = 'FAM' AND event_kind = 'event' AND UPPER(tag) = 'MARR'",
+                rusqlite::params![m_opt, place_clean, type_clean, family_id],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            tx.execute(
+                "DELETE FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'event' AND UPPER(tag) = 'MARR'",
+                [family_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        if divorced_flag {
+            tx.execute(
+                "UPDATE events SET date_str = ?1 WHERE owner_id = ?2 AND owner_type = 'FAM' AND event_kind = 'event' AND UPPER(tag) = 'DIV'",
+                rusqlite::params![d_opt, family_id],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            tx.execute(
+                "DELETE FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'event' AND UPPER(tag) = 'DIV'",
+                [family_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
 
     // CHAN (Letzte Änderung) auf beiden Ehepartnern aktualisieren
     let chan = current_gedcom_chan();
@@ -2761,18 +3634,25 @@ fn link_spouses(
     state: State<AppState>,
     person_id: String,
     partner_id: String,
+    is_unmarried: Option<bool>,
 ) -> Result<(), String> {
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
-    link_spouses_internal(&mut conn, &person_id, &partner_id)
+    link_spouses_internal(
+        &mut conn,
+        &person_id,
+        &partner_id,
+        is_unmarried.unwrap_or(false),
+    )
 }
 
 pub fn link_spouses_internal(
     conn: &mut Connection,
     person_id: &str,
     partner_id: &str,
+    is_unmarried: bool,
 ) -> Result<(), String> {
     if person_id == partner_id {
-        return Err("Eine Person kann nicht mit sich selbst verheiratet werden.".to_string());
+        return Err("Eine Person kann nicht mit sich selbst verknüpft werden.".to_string());
     }
 
     let tx = db::begin_write_tx(conn).map_err(|e| e.to_string())?;
@@ -2818,10 +3698,20 @@ pub fn link_spouses_internal(
 
     let fid = format!("F{}", uuid::Uuid::new_v4().simple());
     tx.execute(
-        "INSERT INTO families (id, xref_id, husband_id, wife_id, is_divorced, json_data) VALUES (?1, ?1, ?2, ?3, 0, '{}')",
-        rusqlite::params![fid, hid, wid],
+        "INSERT INTO families (id, xref_id, husband_id, wife_id, is_divorced, is_unmarried, json_data) VALUES (?1, ?1, ?2, ?3, 0, ?4, '{}')",
+        rusqlite::params![fid, hid, wid, if is_unmarried { 1 } else { 0 }],
     )
     .map_err(|e| e.to_string())?;
+
+    if is_unmarried {
+        let ev_id = uuid::Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO events (id, owner_id, owner_type, tag, event_kind, json_data, is_primary, sort_order)
+             VALUES (?1, ?2, 'FAM', 'MARR', 'non_event', '{}', 0, 0)",
+            rusqlite::params![ev_id, fid],
+        )
+        .map_err(|e| e.to_string())?;
+    }
 
     let chan = current_gedcom_chan();
     for p_id in [person_id, partner_id] {
@@ -3150,6 +4040,7 @@ fn add_person(
     death_place: Option<String>,
     custom_id: Option<String>,
     is_auto_id: Option<bool>,
+    is_unmarried: Option<bool>,
 ) -> Result<String, String> {
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     add_person_internal(
@@ -3165,6 +4056,7 @@ fn add_person(
         death_place,
         custom_id,
         is_auto_id.unwrap_or(false),
+        is_unmarried.unwrap_or(false),
     )
 }
 
@@ -3182,6 +4074,7 @@ fn add_person_internal(
     death_place: Option<String>,
     custom_id: Option<String>,
     is_auto_id: bool,
+    is_unmarried: bool,
 ) -> Result<String, String> {
     let tx = db::begin_write_tx(conn).map_err(|e| e.to_string())?;
 
@@ -3288,7 +4181,8 @@ fn add_person_internal(
                 rusqlite::params![fam_id, target_id],
             )
             .map_err(|e| e.to_string())?;
-        } else if rel == "spouse" {
+        } else if rel == "spouse" || rel == "unmarried_partner" {
+            let unmarried_flag = is_unmarried || rel == "unmarried_partner";
             let fam_id = format!("F{}", uuid::Uuid::new_v4().simple());
             let is_male = tx
                 .query_row(
@@ -3304,10 +4198,19 @@ fn add_person_internal(
                 (Some(new_id.as_str()), Some(target_id.as_str()))
             };
             tx.execute(
-                "INSERT INTO families (id, xref_id, husband_id, wife_id, is_divorced, json_data) VALUES (?1, ?1, ?2, ?3, 0, ?4)",
-                rusqlite::params![fam_id, h, w, "{}"],
+                "INSERT INTO families (id, xref_id, husband_id, wife_id, is_divorced, is_unmarried, json_data) VALUES (?1, ?1, ?2, ?3, 0, ?4, ?5)",
+                rusqlite::params![fam_id, h, w, if unmarried_flag { 1 } else { 0 }, "{}"],
             )
             .map_err(|e| e.to_string())?;
+            if unmarried_flag {
+                let ev_id = uuid::Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO events (id, owner_id, owner_type, tag, event_kind, json_data, is_primary, sort_order)
+                     VALUES (?1, ?2, 'FAM', 'MARR', 'non_event', '{}', 0, 0)",
+                    rusqlite::params![ev_id, fam_id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
         }
     }
 
@@ -5976,7 +6879,16 @@ pub fn run() {
             delete_person,
             delete_persons_batch,
             merge_persons,
-            get_person_events
+            get_person_events,
+            update_person_restriction,
+            upsert_person_event,
+            delete_person_event,
+            upsert_person_name,
+            delete_person_name,
+            upsert_person_association,
+            delete_person_association,
+            upsert_person_external_id,
+            delete_person_external_id
         ])
         .run(tauri::generate_context!())
         .expect("Tauri Error");
@@ -6533,7 +7445,7 @@ mod tests {
         ).unwrap();
 
         // 1. Verheiraten
-        link_spouses_internal(&mut conn, "I1", "I2").unwrap();
+        link_spouses_internal(&mut conn, "I1", "I2", false).unwrap();
 
         let fam_id: String = conn.query_row(
             "SELECT id FROM families WHERE husband_id = 'I1' AND wife_id = 'I2'",
@@ -6542,7 +7454,7 @@ mod tests {
         ).unwrap();
 
         // Zweiter Versuch muss fehlschlagen
-        let duplicate = link_spouses_internal(&mut conn, "I2", "I1");
+        let duplicate = link_spouses_internal(&mut conn, "I2", "I1", false);
         assert!(duplicate.is_err());
 
         // 2. Ehe auflösen
@@ -6769,6 +7681,107 @@ mod tests {
         assert_eq!(parsed_json["EMAIL"]["_val"], "alex@example.com");
         assert_eq!(parsed_json["NOTE"]["_val"], "Zeile 1\nZeile 2\n@Hinweis");
         assert_eq!(parsed_json["UID"]["_val"], test_uuid);
+    }
+
+    #[test]
+    fn test_gedcom7_phase1_phase2_full_structures_roundtrip() {
+        let ged = "0 HEAD\n\
+1 GEDC\n\
+2 VERS 7.0\n\
+0 @I1@ INDI\n\
+1 RESN CONFIDENTIAL, LOCKED\n\
+1 NAME Maria /Weber/\n\
+2 TYPE MARRIED\n\
+2 NICK Mizzi\n\
+1 NAME Maria /Schulte/\n\
+2 TYPE MAIDEN\n\
+1 SEX X\n\
+1 BIRT\n\
+2 DATE JULIAN 12 MAY 1550\n\
+2 PLAC Münster\n\
+3 MAP\n\
+4 LATI N51.960665\n\
+4 LONG E7.626135\n\
+1 OCCU Bäckerin\n\
+2 DATE 1570\n\
+1 OCCU Gastwirtin\n\
+2 DATE 1580\n\
+1 EVEN\n\
+2 TYPE Meisterbrief\n\
+2 DATE 1575\n\
+1 FACT O+\n\
+2 TYPE Blutgruppe\n\
+1 NO CHIL\n\
+1 ASSO @I2@\n\
+2 ROLE GODP\n\
+1 EXID Q42\n\
+2 TYPE https://www.wikidata.org/entity/\n\
+1 NOTE <p>Wichtige <b>Notiz</b></p>\n\
+2 MIME text/html\n\
+2 LANG de\n\
+1 FAMC @F1@\n\
+2 PEDI ADOPTED\n\
+2 STAT PROVEN\n\
+0 @I2@ INDI\n\
+1 NAME Johann /Schulte/\n\
+1 SEX M\n\
+0 @F1@ FAM\n\
+1 HUSB @I2@\n\
+1 CHIL @I1@\n\
+1 MARR\n\
+2 TYPE Kirchlich\n\
+2 DATE 1548\n\
+2 PLAC St. Lamberti\n\
+0 TRLR\n";
+
+        let in_path = std::env::temp_dir().join("test_phase12_in.ged");
+        fs::write(&in_path, ged).unwrap();
+
+        let mut conn = db::init_in_memory_database().unwrap();
+        let count = parser::import_gedcom(&mut conn, &in_path).unwrap();
+        let _ = fs::remove_file(&in_path);
+        assert_eq!(count, 2);
+
+        // Prüfen: Mehrfachnamen, Mehrfach-OCCU, EVEN.TYPE, FACT.TYPE, NO CHIL, ASSO, EXID, RESN, PEDI, MARR.PLAC/TYPE
+        let names_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM person_names WHERE person_id = 'I1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(names_count, 2);
+
+        let occu_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM events WHERE owner_id = 'I1' AND tag = 'OCCU'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(occu_count, 2);
+
+        let pedi: String = conn
+            .query_row("SELECT pedigree FROM parent_child WHERE family_id = 'F1' AND child_id = 'I1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pedi, "ADOPTED");
+
+        let (m_place, m_type): (Option<String>, Option<String>) = conn
+            .query_row("SELECT marriage_place, marriage_type FROM families WHERE id = 'F1'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(m_place.as_deref(), Some("St. Lamberti"));
+        assert_eq!(m_type.as_deref(), Some("Kirchlich"));
+
+        // Export nach GEDCOM 7.0 & verlustfreien Inhalt prüfen
+        let (exported, _, _) =
+            gedcom_export::generate_gedcom(&conn, &gedcom_export::GedcomExportScope::All).unwrap();
+        assert!(exported.contains("1 RESN CONFIDENTIAL, LOCKED\n"));
+        assert!(exported.contains("2 TYPE MARRIED\n"));
+        assert!(exported.contains("2 TYPE MAIDEN\n"));
+        assert!(exported.contains("2 NICK Mizzi\n"));
+        assert!(exported.contains("2 DATE JULIAN 12 MAY 1550\n"));
+        assert!(exported.contains("4 LATI N51.960665\n"));
+        assert!(exported.contains("1 OCCU Bäckerin\n"));
+        assert!(exported.contains("1 OCCU Gastwirtin\n"));
+        assert!(exported.contains("1 EVEN\n2 TYPE Meisterbrief\n"));
+        assert!(exported.contains("1 FACT O+\n2 TYPE Blutgruppe\n"));
+        assert!(exported.contains("1 NO CHIL\n"));
+        assert!(exported.contains("1 ASSO @I2@\n2 ROLE GODP\n"));
+        assert!(exported.contains("1 EXID Q42\n2 TYPE https://www.wikidata.org/entity/\n"));
+        assert!(exported.contains("2 PEDI ADOPTED\n2 STAT PROVEN\n"));
+        assert!(exported.contains("2 MIME text/html\n"));
     }
 
     #[test]
@@ -7709,6 +8722,7 @@ mod tests {
             None,
             Some("I1".to_string()),
             true,
+            false,
         )
         .unwrap();
         assert_eq!(id_a, "I1");
@@ -7727,6 +8741,7 @@ mod tests {
             None,
             Some("I1".to_string()),
             false,
+            false,
         );
         assert!(manual_dup.is_err());
 
@@ -7744,6 +8759,7 @@ mod tests {
             None,
             Some("I1".to_string()),
             true,
+            false,
         )
         .unwrap();
         assert_eq!(id_b, "I2");
@@ -7770,6 +8786,7 @@ mod tests {
                 spouses: Vec::new(),
                 parent_ids: Vec::new(),
                 children_ids: Vec::new(),
+                ..Default::default()
             },
         }];
         let update_res = update_persons_batch_internal(&mut conn_b, stale_update);
@@ -8584,5 +9601,311 @@ mod tests {
         assert_eq!(cleared.last_active_tree, None);
 
         let _ = fs::remove_dir_all(&base_temp);
+    }
+
+    #[test]
+    fn test_unmarried_partnership_gedcom7_roundtrip() {
+        let base_temp = std::env::temp_dir().join(format!(
+            "lg_unmarried_rt_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&base_temp).unwrap();
+        let ged_path = base_temp.join("unmarried.ged");
+        let db_path = base_temp.join("unmarried.db");
+
+        let ged_content = "0 HEAD\n\
+1 GEDC\n\
+2 VERS 7.0\n\
+0 @I1@ INDI\n\
+1 NAME Max /Mustermann/\n\
+1 SEX M\n\
+1 FAMS @F1@\n\
+1 FAMS @F2@\n\
+1 FAMS @F3@\n\
+0 @I2@ INDI\n\
+1 NAME Anna /Beispiel/\n\
+1 SEX F\n\
+1 FAMS @F1@\n\
+0 @I3@ INDI\n\
+1 NAME Lisa /Muster/\n\
+1 SEX F\n\
+1 FAMS @F2@\n\
+0 @I4@ INDI\n\
+1 NAME Clara /Unbekannt/\n\
+1 SEX F\n\
+1 FAMS @F3@\n\
+0 @F1@ FAM\n\
+1 HUSB @I1@\n\
+1 WIFE @I2@\n\
+1 NO MARR\n\
+1 EVEN\n\
+2 TYPE Separation\n\
+2 DATE 10 MAY 2018\n\
+0 @F2@ FAM\n\
+1 HUSB @I1@\n\
+1 WIFE @I3@\n\
+1 NO MARR\n\
+1 EVEN\n\
+2 TYPE Trennung\n\
+0 @F3@ FAM\n\
+1 HUSB @I1@\n\
+1 WIFE @I4@\n\
+0 TRLR\n";
+        fs::write(&ged_path, ged_content).unwrap();
+
+        let mut conn = db::init_database(&db_path).unwrap();
+        parser::import_gedcom(&mut conn, &ged_path).unwrap();
+
+        let persons = get_all_persons_internal(&conn).unwrap();
+        let max = persons.iter().find(|p| p.id == "I1").unwrap();
+        let sp_f1 = max.spouses.iter().find(|s| s.id == "I2").unwrap();
+        assert!(sp_f1.is_unmarried);
+        assert!(sp_f1.is_separated);
+        assert_eq!(sp_f1.separation_date.as_deref(), Some("10 MAY 2018"));
+        assert!(!sp_f1.is_divorced);
+
+        let sp_f2 = max.spouses.iter().find(|s| s.id == "I3").unwrap();
+        assert!(sp_f2.is_unmarried);
+        assert!(sp_f2.is_separated);
+        assert_eq!(sp_f2.separation_date, None);
+
+        // FAM ohne MARR und ohne NO MARR bleibt standardmäßig is_unmarried = false
+        let sp_f3 = max.spouses.iter().find(|s| s.id == "I4").unwrap();
+        assert!(!sp_f3.is_unmarried);
+        assert!(!sp_f3.is_separated);
+
+        // GEDCOM-7.0-Export prüfen
+        let (exported, _, _) =
+            gedcom_export::generate_gedcom(&conn, &gedcom_export::GedcomExportScope::All).unwrap();
+        let f1_start = exported.find("0 @F1@ FAM").unwrap();
+        let f2_start = exported.find("0 @F2@ FAM").unwrap();
+        let f3_start = exported.find("0 @F3@ FAM").unwrap();
+        let f1_block = &exported[f1_start..f2_start];
+        let f2_block = &exported[f2_start..f3_start];
+        let f3_block = &exported[f3_start..];
+
+        assert_eq!(f1_block.matches("1 NO MARR").count(), 1);
+        assert!(!f1_block.contains("1 MARR"));
+        assert!(!f1_block.contains("1 DIV"));
+        assert!(f1_block.contains("1 EVEN"));
+        assert!(f1_block.contains("2 TYPE Separation"));
+        assert!(f1_block.contains("2 DATE 10 MAY 2018"));
+
+        assert_eq!(f2_block.matches("1 NO MARR").count(), 1);
+        assert!(f2_block.contains("1 EVEN"));
+
+        assert!(!f3_block.contains("1 NO MARR"));
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&base_temp);
+    }
+
+    #[test]
+    fn test_unmarried_partnership_legacy_55_fallbacks() {
+        let base_temp = std::env::temp_dir().join(format!(
+            "lg_unmarried_legacy_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&base_temp).unwrap();
+        let ged_path = base_temp.join("legacy55.ged");
+
+        let ged_content = "0 HEAD\n\
+1 GEDC\n\
+2 VERS 5.5.1\n\
+1 CHAR UTF-8\n\
+0 @I1@ INDI\n\
+1 NAME Hans /Alt/\n\
+0 @I2@ INDI\n\
+1 NAME Grete /Alt/\n\
+0 @I3@ INDI\n\
+1 NAME Eva /Neu/\n\
+0 @F1@ FAM\n\
+1 HUSB @I1@\n\
+1 WIFE @I2@\n\
+1 _STAT NOT MARRIED\n\
+0 @F2@ FAM\n\
+1 HUSB @I1@\n\
+1 WIFE @I3@\n\
+1 MARR\n\
+2 TYPE nichtehelich\n\
+0 TRLR\n";
+        fs::write(&ged_path, ged_content).unwrap();
+
+        let parsed = gedcom_core::parse_gedcom_file(&ged_path).unwrap();
+        let f1 = parsed.families.iter().find(|f| f.xref == "F1").unwrap();
+        let f2 = parsed.families.iter().find(|f| f.xref == "F2").unwrap();
+        assert!(f1.is_unmarried);
+        assert!(f2.is_unmarried);
+
+        let _ = fs::remove_dir_all(&base_temp);
+    }
+
+    #[test]
+    fn test_unmarried_to_marriage_transition_preserves_children() {
+        let base_temp = std::env::temp_dir().join(format!(
+            "lg_unmarried_trans_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&base_temp).unwrap();
+        let ged_path = base_temp.join("transition.ged");
+        let db_path = base_temp.join("transition.db");
+
+        let ged_content = "0 HEAD\n\
+1 GEDC\n\
+2 VERS 7.0\n\
+0 @I1@ INDI\n\
+1 NAME Paul /Test/\n\
+1 SEX M\n\
+1 FAMS @F1@\n\
+0 @I2@ INDI\n\
+1 NAME Mia /Test/\n\
+1 SEX F\n\
+1 FAMS @F1@\n\
+0 @I3@ INDI\n\
+1 NAME Emil /Test/\n\
+1 SEX M\n\
+1 FAMC @F1@\n\
+0 @F1@ FAM\n\
+1 HUSB @I1@\n\
+1 WIFE @I2@\n\
+1 CHIL @I3@\n\
+1 NO MARR\n\
+1 EVEN\n\
+2 TYPE Separation\n\
+2 DATE 2019\n\
+0 TRLR\n";
+        fs::write(&ged_path, ged_content).unwrap();
+
+        let mut conn = db::init_database(&db_path).unwrap();
+        parser::import_gedcom(&mut conn, &ged_path).unwrap();
+
+        // Übergang von nicht-ehelich -> spätere Heirat auf derselben FAM
+        update_family_partnership_internal(
+            &mut conn,
+            "F1",
+            Some("15 JUN 2022".to_string()),
+            Some("Münster".to_string()),
+            Some("Standesamtlich".to_string()),
+            None,
+            false,
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+
+        // NO MARR und Separation-Event müssen aus events entfernt sein
+        let no_marr_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE owner_id = 'F1' AND owner_type = 'FAM' AND event_kind = 'non_event' AND UPPER(tag) = 'MARR'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(no_marr_count, 0);
+
+        let sep_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE owner_id = 'F1' AND owner_type = 'FAM' AND UPPER(tag) = 'EVEN' AND LOWER(COALESCE(event_type, '')) IN ('separation', 'trennung')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(sep_count, 0);
+
+        // Export muss 1 MARR enthalten, KEIN 1 NO MARR und unveränderte CHIL-Verknüpfung
+        let (exported, _, _) =
+            gedcom_export::generate_gedcom(&conn, &gedcom_export::GedcomExportScope::All).unwrap();
+        let f1_start = exported.find("0 @F1@ FAM").unwrap();
+        let f1_block = &exported[f1_start..];
+        assert!(!f1_block.contains("1 NO MARR"));
+        assert!(!f1_block.contains("2 TYPE Separation"));
+        assert!(f1_block.contains("1 MARR"));
+        assert!(f1_block.contains("2 DATE 15 JUN 2022"));
+        assert!(f1_block.contains("2 PLAC Münster"));
+        assert!(f1_block.contains("1 CHIL @I3@"));
+
+        drop(conn);
+        let _ = fs::remove_dir_all(&base_temp);
+    }
+
+    #[test]
+    fn test_link_spouses_unmarried_creates_no_marr() {
+        let mut conn = db::init_in_memory_database().unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', 'I1', 'Max', 'Muster', 'M', '{}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I2', 'I2', 'Lisa', 'Beispiel', 'F', '{}')",
+            [],
+        )
+        .unwrap();
+
+        link_spouses_internal(&mut conn, "I1", "I2", true).unwrap();
+
+        let (fam_id, is_unmarried): (String, i64) = conn
+            .query_row(
+                "SELECT id, is_unmarried FROM families WHERE husband_id = 'I1' AND wife_id = 'I2'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(is_unmarried, 1);
+
+        let no_marr_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'non_event' AND UPPER(tag) = 'MARR'",
+                [&fam_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(no_marr_count, 1);
+    }
+
+    #[test]
+    fn test_add_person_unmarried_partner_creates_no_marr() {
+        let mut conn = db::init_in_memory_database().unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', 'I1', 'Paul', 'Schmidt', 'M', '{}')",
+            [],
+        )
+        .unwrap();
+
+        let new_id = add_person_internal(
+            &mut conn,
+            Some("I1".to_string()),
+            Some("unmarried_partner".to_string()),
+            "Clara".to_string(),
+            "Weber".to_string(),
+            "F".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            true,
+            false,
+        )
+        .unwrap();
+
+        let (fam_id, is_unmarried): (String, i64) = conn
+            .query_row(
+                "SELECT id, is_unmarried FROM families WHERE husband_id = 'I1' AND wife_id = ?1",
+                [&new_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(is_unmarried, 1);
+
+        let no_marr_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE owner_id = ?1 AND owner_type = 'FAM' AND event_kind = 'non_event' AND UPPER(tag) = 'MARR'",
+                [&fam_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(no_marr_count, 1);
     }
 }

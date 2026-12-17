@@ -241,8 +241,10 @@ export interface SceneSpouseRow {
   orderIndex: number; // 1-based marriage index
   fullName: string;
   henryCode?: string;
+  isUnmarried?: boolean;
   marriageText?: string;
   divorceText?: string;
+  separationText?: string;
   birthText?: string;
   deathText?: string;
   implexTargetParentId?: string;

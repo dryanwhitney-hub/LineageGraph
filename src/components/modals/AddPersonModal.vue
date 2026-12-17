@@ -23,6 +23,7 @@ export interface AddPersonPayload {
   deathPlace: string | null;
   customId: string;
   isAutoId?: boolean;
+  isUnmarried?: boolean;
   extraAttributes?: Record<string, string>;
 }
 
@@ -46,7 +47,7 @@ const { t } = useI18n();
 const newRelId = ref<string>('');
 const autoSuggestedId = ref<string>('');
 const localError = ref<string>('');
-const newRelType = ref<string>('none'); // 'none' | 'parent' | 'child' | 'spouse'
+const newRelType = ref<string>('none'); // 'none' | 'parent' | 'child' | 'spouse' | 'unmarried_partner'
 const newRelTarget = ref<string | null>(null);
 const targetSearchQuery = ref<string>('');
 const newRelGiven = ref<string>('');
@@ -159,10 +160,26 @@ watch(
 function onSelectTarget(p: Person) {
   newRelTarget.value = p.id;
   targetSearchQuery.value = formatPersonLabel(p);
-  if (!newRelSurname.value && p.surname) {
+  if (
+    !newRelSurname.value &&
+    p.surname &&
+    newRelType.value !== 'spouse' &&
+    newRelType.value !== 'unmarried_partner'
+  ) {
     newRelSurname.value = p.surname;
   }
 }
+
+watch(newRelType, nextRel => {
+  const targetSurname = selectedTargetPersonObj.value?.surname || '';
+  if (nextRel === 'spouse' || nextRel === 'unmarried_partner') {
+    if (targetSurname && newRelSurname.value === targetSurname) {
+      newRelSurname.value = '';
+    }
+  } else if ((nextRel === 'child' || nextRel === 'parent') && !newRelSurname.value && targetSurname) {
+    newRelSurname.value = targetSurname;
+  }
+});
 
 function handleSubmit() {
   localError.value = '';
@@ -209,6 +226,7 @@ function handleSubmit() {
     deathPlace: newRelDeathPlace.value || null,
     customId: normalizedId,
     isAutoId,
+    isUnmarried: newRelType.value === 'unmarried_partner',
     extraAttributes: { ...extraFieldValues.value },
   });
 }
@@ -237,6 +255,7 @@ function handleSubmit() {
                 <option value="parent">👨‍👩‍👧 {{ t('add_person_rel_parent') || 'Vater / Mutter von' }}</option>
                 <option value="child">👶 {{ t('add_person_rel_child') || 'Sohn / Tochter von' }}</option>
                 <option value="spouse">⚭ {{ t('add_person_rel_spouse') || 'Ehepartner von' }}</option>
+                <option value="unmarried_partner">⚯ {{ t('add_person_rel_unmarried_partner') }}</option>
               </select>
             </div>
 
@@ -302,9 +321,10 @@ function handleSubmit() {
             <div>
               <label><strong>Geschlecht:</strong></label>
               <select v-model="newRelSex" class="w-100 mt-1">
-                <option value="M">M (männlich)</option>
-                <option value="F">F (weiblich)</option>
-                <option value="U">U (unbekannt)</option>
+                <option value="M">{{ t('details_sex_m') }}</option>
+                <option value="F">{{ t('details_sex_f') }}</option>
+                <option value="X">{{ t('details_sex_x') }}</option>
+                <option value="U">{{ t('details_sex_u') }}</option>
               </select>
             </div>
           </div>

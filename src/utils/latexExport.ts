@@ -1419,6 +1419,7 @@ function buildPersonEvalContext(
   previewVars: Record<string, string>;
   renderedSpousesLatex: string[];
   renderedSpousesHtml: string[];
+  renderedSpousesUnmarried: boolean[];
   indexCommandsLatex: string;
 } {
   const p = node.person;
@@ -1503,6 +1504,7 @@ function buildPersonEvalContext(
 
   const renderedSpousesLatex: string[] = [];
   const renderedSpousesHtml: string[] = [];
+  const renderedSpousesUnmarried: boolean[] = [];
   const spouseIndexPlaces = new Set<string>();
   const spouseIndexNames = new Set<string>();
 
@@ -1520,14 +1522,35 @@ function buildPersonEvalContext(
       options.locale
     );
     const spOccu = spPerson ? readPersonOccupation(spPerson) : '';
-    const mDate = (sp.date || '').trim();
-    const mPlace = (sp.place || '').trim();
-    const hochzeit =
-      mDate || mPlace
+    const sepAbbr =
+      options.locale === 'en'
+        ? 'sep.'
+        : options.locale === 'fr'
+          ? 'sép.'
+          : options.locale === 'pt'
+            ? 'sep.'
+            : 'getr.';
+    const isUnmarried = Boolean(sp.is_unmarried);
+    const mDate = isUnmarried ? '' : (sp.date || '').trim();
+    const mPlace = isUnmarried ? '' : (sp.place || '').trim();
+    const hochzeit = isUnmarried
+      ? ''
+      : mDate || mPlace
         ? `⚭ ${[mDate, mPlace ? `${inWord} ${mPlace}` : ''].filter(Boolean).join(' ')}`
         : '';
-    const dDate = (sp.divorce_date || '').trim();
-    const scheidung = dDate ? `⚮ ${dDate}` : sp.is_divorced ? '⚮' : '';
+    const dDate = isUnmarried ? '' : (sp.divorce_date || '').trim();
+    const sDate = isUnmarried ? (sp.separation_date || '').trim() : '';
+    const scheidung = isUnmarried
+      ? sDate
+        ? `⚯ ${sepAbbr} ${sDate}`
+        : sp.is_separated
+          ? `⚯ ${sepAbbr}`
+          : ''
+      : dDate
+        ? `⚮ ${dDate}`
+        : sp.is_divorced
+          ? '⚮'
+          : '';
 
     if (spSurname) spouseIndexNames.add(`${spSurname}, ${spGiven || 'N.N.'}`);
     if (mPlace) spouseIndexPlaces.add(mPlace);
@@ -1579,6 +1602,7 @@ function buildPersonEvalContext(
     if (cleaned.latex) {
       renderedSpousesLatex.push(cleaned.latex);
       renderedSpousesHtml.push(cleaned.html);
+      renderedSpousesUnmarried.push(isUnmarried);
     }
   });
 
@@ -1637,13 +1661,14 @@ function buildPersonEvalContext(
     isMultiMarriage = lineageSpouses.length > 1;
 
     const otherParent = parentPersons.find(par => par.id !== node.parentId);
-    const otherParentInSpouses = otherParent
-      ? lineageSpouses.some(sp => sp.id === otherParent.id)
-      : false;
+    const otherParentSpouseEntry = otherParent
+      ? lineageSpouses.find(sp => sp.id === otherParent.id)
+      : undefined;
+    const otherParentInSpouses = Boolean(otherParentSpouseEntry);
 
     isUnmarriedParents =
       Boolean(lineageParent) &&
-      ((Boolean(otherParent) && !otherParentInSpouses) ||
+      ((Boolean(otherParent) && (!otherParentInSpouses || Boolean(otherParentSpouseEntry?.is_unmarried))) ||
         (lineageSpouses.length >= 1 && !otherParent));
 
     if (isUnmarriedParents && otherParent && !otherParentInSpouses) {
@@ -1716,11 +1741,19 @@ function buildPersonEvalContext(
     beerdigungsdatum: bur.date,
     beerdigungsort: bur.place,
     beerdigung: burialBlock,
-    hochzeit: spouses[0]?.date ? `⚭ ${spouses[0].date}` : '',
-    hochzeitsdatum: spouses[0]?.date || '',
-    hochzeitsort: spouses[0]?.place || '',
-    scheidung: spouses[0]?.divorce_date ? `⚮ ${spouses[0].divorce_date}` : '',
-    scheidungsdatum: spouses[0]?.divorce_date || '',
+    hochzeit: spouses[0] && !spouses[0].is_unmarried && spouses[0].date ? `⚭ ${spouses[0].date}` : '',
+    hochzeitsdatum: spouses[0] && !spouses[0].is_unmarried ? spouses[0].date || '' : '',
+    hochzeitsort: spouses[0] && !spouses[0].is_unmarried ? spouses[0].place || '' : '',
+    scheidung: spouses[0]?.is_unmarried
+      ? spouses[0].separation_date
+        ? `⚯ ${options.locale === 'fr' ? 'sép.' : options.locale === 'de' ? 'getr.' : 'sep.'} ${spouses[0].separation_date}`
+        : spouses[0].is_separated
+          ? `⚯ ${options.locale === 'fr' ? 'sép.' : options.locale === 'de' ? 'getr.' : 'sep.'}`
+          : ''
+      : spouses[0]?.divorce_date
+        ? `⚮ ${spouses[0].divorce_date}`
+        : '',
+    scheidungsdatum: spouses[0]?.is_unmarried ? spouses[0].separation_date || '' : spouses[0]?.divorce_date || '',
     scheidungsort: '',
     ehepartner: renderedSpousesLatex.join('; '),
     beruf: occu,
@@ -1790,6 +1823,7 @@ function buildPersonEvalContext(
     previewVars,
     renderedSpousesLatex,
     renderedSpousesHtml,
+    renderedSpousesUnmarried,
     indexCommandsLatex,
   };
 }
@@ -1857,6 +1891,8 @@ function generateFormatFile(options: LatexExportOptions): GeneratedLatexFile {
     `\\providecommand{\\genEheSym}{\\ensuremath{\\circ\\mkern-4mu\\circ}}`,
     `% Scheidungssymbol (Standard: getrennte Ringe mit Trennstrich)`,
     `\\providecommand{\\genScheidSym}{\\ensuremath{\\circ\\mkern-1.5mu\\vert\\mkern-1.5mu\\circ}}`,
+    `% Nicht-eheliche Partnerschaft (Standard: zwei Ringe mit Bindestrich; kompatibel mit pdflatex & lualatex)`,
+    `\\providecommand{\\genPartnerSym}{\\ensuremath{\\circ\\mkern-2mu{-}\\mkern-2mu\\circ}}`,
     `% Sicheres Anführungszeichen (verhindert Konflikte mit [ngerman]{babel} und OT1-Fonts)`,
     `\\def\\lg@enc@ot@{OT1}%`,
     `\\providecommand{\\lgDblQuote}{%`,
@@ -2432,8 +2468,9 @@ function renderBranchDataFile(
 
     if (!emitInlineSpouses && ctx.renderedSpousesLatex.length > 0) {
       ctx.renderedSpousesLatex.forEach((spTex, sIdx) => {
+        const baseSym = ctx.renderedSpousesUnmarried[sIdx] ? `\\genPartnerSym` : `\\genEheSym`;
         const marriageSym =
-          ctx.renderedSpousesLatex.length > 1 ? `\\genEheSym~${sIdx + 1}.` : `\\genEheSym`;
+          ctx.renderedSpousesLatex.length > 1 ? `${baseSym}~${sIdx + 1}.` : baseSym;
         texLines.push(`\\genealogieEhe{${indentLevel}}{${marriageSym}}{${spTex}}`);
       });
     }
@@ -2442,7 +2479,8 @@ function renderBranchDataFile(
       !emitInlineSpouses && ctx.renderedSpousesHtml.length > 0
         ? ctx.renderedSpousesHtml
             .map((spH, sIdx) => {
-              const sym = ctx.renderedSpousesHtml.length > 1 ? `⚭ ${sIdx + 1}.` : `⚭`;
+              const baseSym = ctx.renderedSpousesUnmarried[sIdx] ? `⚯` : `⚭`;
+              const sym = ctx.renderedSpousesHtml.length > 1 ? `${baseSym} ${sIdx + 1}.` : baseSym;
               return `<div class="preview-spouse-row"><span class="preview-marriage-sym">${sym}</span> ${spH}</div>`;
             })
             .join('')

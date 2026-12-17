@@ -79,7 +79,9 @@ const localizedSexBuckets = computed(() =>
         ? t('stats_sex_male')
         : b.key === 'F'
           ? t('stats_sex_female')
-          : t('stats_sex_unknown'),
+          : b.key === 'X'
+            ? t('stats_sex_x')
+            : t('stats_sex_unknown'),
   }))
 );
 

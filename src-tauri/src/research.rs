@@ -779,7 +779,16 @@ pub fn analyze_gaps(
             true
         };
 
-        if should_check_children && p.children_ids.len() >= 2 {
+        // GEDCOM 7.0 `NO CHIL` (explizite Kinderlosigkeit) respektieren -> keine Kinderlücken melden
+        let has_no_chil: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM events WHERE event_kind = 'non_event' AND tag = 'CHIL' AND ((owner_type = 'INDI' AND owner_id = ?1) OR (owner_type = 'FAM' AND owner_id IN (SELECT id FROM families WHERE husband_id = ?1 OR wife_id = ?1))))",
+                [&p.id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+
+        if should_check_children && !has_no_chil && p.children_ids.len() >= 2 {
             let mut dated_children: Vec<(&Person, f64)> = Vec::new();
             for cid in &p.children_ids {
                 if let Some(cp) = person_map.get(cid) {
@@ -1545,6 +1554,7 @@ mod tests {
                 parent_ids: vec![],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             Person {
                 id: "I2".to_string(),
@@ -1562,6 +1572,7 @@ mod tests {
                 parent_ids: vec!["I1".to_string()],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             Person {
                 id: "I3".to_string(),
@@ -1579,6 +1590,7 @@ mod tests {
                 parent_ids: vec!["I1".to_string()],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
         ];
 
@@ -1632,6 +1644,7 @@ mod tests {
                 parent_ids: vec![],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             Person {
                 id: "I2".to_string(),
@@ -1649,6 +1662,7 @@ mod tests {
                 parent_ids: vec!["I1".to_string()],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             Person {
                 id: "I3".to_string(),
@@ -1666,6 +1680,7 @@ mod tests {
                 parent_ids: vec!["I2".to_string()],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
         ];
 
@@ -1710,6 +1725,7 @@ mod tests {
                 parent_ids: vec![],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             Person {
                 id: "I2".to_string(),
@@ -1727,6 +1743,7 @@ mod tests {
                 parent_ids: vec!["I1".to_string()],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             Person {
                 id: "I3".to_string(),
@@ -1744,6 +1761,7 @@ mod tests {
                 parent_ids: vec!["I2".to_string()],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             // Isolated branch: B1 -> B2 (2 persons, 2 generations)
             Person {
@@ -1762,6 +1780,7 @@ mod tests {
                 parent_ids: vec![],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             Person {
                 id: "B2".to_string(),
@@ -1779,6 +1798,7 @@ mod tests {
                 parent_ids: vec!["B1".to_string()],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
             // Isolated single person: S1 (Surname Froning, Place Münster -> connection hint!)
             Person {
@@ -1797,6 +1817,7 @@ mod tests {
                 parent_ids: vec![],
                 proband_data: HashMap::new(),
                 gedcom_extra: serde_json::json!({}),
+                ..Default::default()
             },
         ];
 

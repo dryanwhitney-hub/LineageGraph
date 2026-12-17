@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import { useI18n } from 'vue-i18n';
 import ShortestPathModal from '../modals/ShortestPathModal.vue';
 import DateInput from '../common/DateInput.vue';
+import PersonGedcom7Tabs from './PersonGedcom7Tabs.vue';
 import { formatDisplayDate } from '../../composables/useDateFormat';
+import { sanitizeGedcomHtml } from '../../utils/sanitizeGedcomHtml';
 import type { ResearchTaskDto } from '../../types/research';
 import {
   isValidGedcomXref,
@@ -61,9 +64,9 @@ const emit = defineEmits<{
   'update:selectedMotherId': [val: string];
   'update:shortestPathSearchQuery': [val: string];
   'update:shortestPathIncludeSpouses': [val: boolean];
-  'update-spouse': [payload: { familyId: string; field: 'marriage_date' | 'divorce_date' | 'is_divorced'; value: any }];
+  'update-spouse': [payload: { familyId: string; field: 'marriage_date' | 'marriage_place' | 'marriage_type' | 'divorce_date' | 'is_divorced' | 'is_unmarried' | 'is_separated' | 'separation_date'; value: any }];
   'save-marriage': [familyId: string];
-  'link-spouses': [partnerId: string];
+  'link-spouses': [payload: { partnerId: string; isUnmarried: boolean }];
   'unlink-family': [familyId: string];
   'add-child-link': [childId: string];
   'remove-child-link': [childId: string];
@@ -75,10 +78,206 @@ const emit = defineEmits<{
   'merge-person': [personId: string];
   'select-proband': [personId: string];
   'update-root-metadata': [payload: { personId: string; name: string; shortCode?: string; color?: string; notes?: string }];
+  'refresh-details': [];
 }>();
 
 const { t, locale } = useI18n();
 const activeIdField = ref<string | null>(null);
+
+// --- GEDCOM 7.0 Tabs, Schreibschutz (RESN = LOCKED) & Mehrfachnamen ---
+const activeDrawerTab = ref<'overview' | 'timeline' | 'notes_asso'>('overview');
+const unlockedPersonIds = ref<Set<string>>(new Set());
+
+function isSpouseUnmarried(sp: { family_id: string; is_unmarried?: boolean }): boolean {
+  const ed = props.editedSpouses?.get(sp.family_id);
+  if (effectiveIsEditing.value && ed) return Boolean(ed.is_unmarried);
+  return Boolean(sp.is_unmarried);
+}
+
+function getSpouseSymbol(sp: {
+  family_id: string;
+  is_unmarried?: boolean;
+  is_divorced?: boolean;
+  divorce_date?: string | null;
+}): string {
+  const ed = props.editedSpouses?.get(sp.family_id);
+  const unmarried = effectiveIsEditing.value && ed ? Boolean(ed.is_unmarried) : Boolean(sp.is_unmarried);
+  if (unmarried) return '⚯';
+  const divorced =
+    effectiveIsEditing.value && ed
+      ? Boolean(ed.is_divorced || ed.divorce_date.trim())
+      : Boolean(sp.is_divorced || sp.divorce_date);
+  return divorced ? '⚮' : '⚭';
+}
+
+function getSpouseSwitchConflictHint(sp: { family_id: string }): string | null {
+  const ed = props.editedSpouses?.get(sp.family_id);
+  if (!ed) return null;
+  if (ed.is_unmarried) {
+    const hasMarriageData = Boolean(
+      ed.marriage_date.trim() ||
+        ed.marriage_place.trim() ||
+        ed.marriage_type.trim() ||
+        ed.divorce_date.trim() ||
+        ed.is_divorced
+    );
+    if (hasMarriageData) return t('unmarried_switch_clears_marriage_hint');
+  } else {
+    const hasSeparationData = Boolean(ed.is_separated || ed.separation_date.trim());
+    if (hasSeparationData) return t('marriage_switch_clears_separation_hint');
+  }
+  return null;
+}
+
+watch(
+  () => props.isEditing,
+  editing => {
+    if (!editing) {
+      unlockedPersonIds.value = new Set();
+    }
+  }
+);
+
+watch(
+  () => props.selectedPerson?.id,
+  () => {
+    activeDrawerTab.value = 'overview';
+  }
+);
+
+const restrictionTokens = computed<string[]>(() => {
+  const raw = props.personDetails?.restriction ?? props.selectedPerson?.restriction ?? '';
+  return raw
+    .split(',')
+    .map(s => s.trim().toUpperCase())
+    .filter(Boolean);
+});
+
+const isPersonLocked = computed(() => restrictionTokens.value.includes('LOCKED'));
+
+const effectiveIsEditing = computed(() => {
+  if (!props.isEditing || !props.selectedPerson) return false;
+  if (!isPersonLocked.value) return true;
+  return unlockedPersonIds.value.has(props.selectedPerson.id);
+});
+
+function unlockCurrentPerson() {
+  if (!props.selectedPerson) return;
+  const next = new Set(unlockedPersonIds.value);
+  next.add(props.selectedPerson.id);
+  unlockedPersonIds.value = next;
+}
+
+async function toggleRestrictionFlag(flag: 'LOCKED' | 'CONFIDENTIAL' | 'PRIVACY') {
+  if (!props.selectedPerson) return;
+  const set = new Set(restrictionTokens.value);
+  if (set.has(flag)) {
+    set.delete(flag);
+  } else {
+    set.add(flag);
+  }
+  const nextVal = Array.from(set).join(', ') || null;
+  try {
+    await invoke('update_person_restriction', {
+      personId: props.selectedPerson.id,
+      restriction: nextVal,
+    });
+    if (flag === 'LOCKED' && set.has('LOCKED')) {
+      const nextUnlocked = new Set(unlockedPersonIds.value);
+      nextUnlocked.add(props.selectedPerson.id);
+      unlockedPersonIds.value = nextUnlocked;
+    }
+    emit('refresh-details');
+  } catch (e) {
+    console.error('Fehler beim Aktualisieren von RESN:', e);
+  }
+}
+
+const alternativeNames = computed(() => {
+  const list = props.personDetails?.names || [];
+  return list.filter((n, idx) => idx > 0 || Boolean(n.nickname));
+});
+
+const overviewNonEvents = computed(() => {
+  return (props.personDetails?.events || []).filter(e => e.event_kind === 'non_event');
+});
+
+const timelineCount = computed(() => {
+  return (props.personDetails?.events || []).filter(e => e.event_kind !== 'non_event').length;
+});
+
+const notesAssoCount = computed(() => {
+  return (props.personDetails?.associations?.length || 0) + (props.personDetails?.notes?.length || 0);
+});
+
+function getNameTypeLabel(nameType?: string | null, phrase?: string | null): string {
+  if (!nameType) return '';
+  if (nameType === 'OTHER' && phrase) return phrase;
+  const key = `ged_name_type_${nameType.toLowerCase()}`;
+  const tr = t(key);
+  return tr && tr !== key ? tr : nameType;
+}
+
+function getParentPedigreeLabel(parentId: string): string | null {
+  const link = (props.personDetails?.parent_links || []).find(l => l.parent_id === parentId);
+  if (!link || !link.pedigree || link.pedigree === 'BIRTH') return null;
+  if (link.pedigree === 'OTHER' && link.pedigree_phrase) return link.pedigree_phrase;
+  const key = `ged_pedi_${link.pedigree.toLowerCase()}`;
+  const tr = t(key);
+  return tr && tr !== key ? tr : link.pedigree;
+}
+
+function getNonEventLabel(tag: string): string {
+  const key = `ged_no_${tag.toLowerCase()}`;
+  const tr = t(key);
+  return tr && tr !== key ? tr : `NO ${tag}`;
+}
+
+const isAltNameFormOpen = ref(false);
+const altNameGiven = ref('');
+const altNameSurname = ref('');
+const altNameNick = ref('');
+const altNameType = ref('MAIDEN');
+
+async function saveAltName() {
+  if (!props.selectedPerson) return;
+  if (!altNameGiven.value.trim() && !altNameSurname.value.trim() && !altNameNick.value.trim()) return;
+  try {
+    await invoke('upsert_person_name', {
+      personId: props.selectedPerson.id,
+      name: {
+        id: '',
+        is_primary: false,
+        full_value: `${altNameGiven.value.trim()} /${altNameSurname.value.trim()}/`.trim(),
+        name_type: altNameType.value,
+        type_phrase: null,
+        given_name: altNameGiven.value.trim() || null,
+        surname: altNameSurname.value.trim() || null,
+        prefix: null,
+        nickname: altNameNick.value.trim() || null,
+        surname_prefix: null,
+        suffix: null,
+        lang: null,
+      },
+    });
+    isAltNameFormOpen.value = false;
+    altNameGiven.value = '';
+    altNameSurname.value = '';
+    altNameNick.value = '';
+    emit('refresh-details');
+  } catch (e) {
+    console.error('Fehler beim Speichern des Namens:', e);
+  }
+}
+
+async function deleteAltName(nameId: string) {
+  try {
+    await invoke('delete_person_name', { nameId });
+    emit('refresh-details');
+  } catch (e) {
+    console.error('Fehler beim Löschen des Namens:', e);
+  }
+}
 
 // --- Zentrale Stämme & Substämme ---
 const {
@@ -392,6 +591,7 @@ const partnerSearchQuery = ref<string>('');
 const childSearchQuery = ref<string>('');
 
 const openPicker = ref<'father' | 'mother' | 'partner' | 'child' | null>(null);
+const newPartnerIsUnmarried = ref<boolean>(false);
 
 function togglePicker(which: 'father' | 'mother' | 'partner' | 'child') {
   openPicker.value = openPicker.value === which ? null : which;
@@ -539,9 +739,10 @@ function selectMother(id: string) {
 
 function handleLinkSpouseById(partnerId: string) {
   if (partnerId) {
-    emit('link-spouses', partnerId);
+    emit('link-spouses', { partnerId, isUnmarried: newPartnerIsUnmarried.value });
     openPicker.value = null;
     partnerSearchQuery.value = '';
+    newPartnerIsUnmarried.value = false;
   }
 }
 
@@ -603,6 +804,42 @@ function handleRemoveChild(childId: string) {
               {{ t('col_gen') }} {{ getGen(selectedPerson) }}
             </span>
             <span class="meta-badge id-badge">{{ selectedPerson.id }}</span>
+            <span
+              v-if="restrictionTokens.includes('LOCKED')"
+              class="meta-badge resn-locked-badge"
+              :title="t('ged_resn_locked_tooltip')"
+            >
+              🔐 {{ t('ged_resn_locked') }}
+            </span>
+            <span
+              v-if="restrictionTokens.includes('CONFIDENTIAL')"
+              class="meta-badge resn-conf-badge"
+              :title="t('ged_resn_confidential_tooltip')"
+            >
+              🛡️ {{ t('ged_resn_confidential') }}
+            </span>
+            <span
+              v-if="restrictionTokens.includes('PRIVACY')"
+              class="meta-badge resn-priv-badge"
+              :title="t('ged_resn_privacy_tooltip')"
+            >
+              🔒 {{ t('ged_resn_privacy') }}
+            </span>
+          </div>
+          <div v-if="alternativeNames.length > 0" class="alt-names-header-chips">
+            <span v-for="nm in alternativeNames" :key="nm.id" class="alt-name-chip">
+              <strong v-if="nm.name_type">{{ getNameTypeLabel(nm.name_type, nm.type_phrase) }}:</strong>
+              {{ (nm.full_value || `${nm.given_name || ''} ${nm.surname || ''}`).replace(/\//g, '').trim() }}
+              <em v-if="nm.nickname"> „{{ nm.nickname }}“</em>
+              <button
+                v-if="effectiveIsEditing && !nm.is_primary"
+                type="button"
+                class="alt-name-del"
+                @click.stop="deleteAltName(nm.id)"
+              >
+                ✕
+              </button>
+            </span>
           </div>
         </div>
         <button
@@ -615,8 +852,55 @@ function handleRemoveChild(childId: string) {
         </button>
       </div>
 
-      <!-- Schnellaktionen für ausgewählte Person: Zusammenführen & Löschen (nur im Bearbeitungsmodus) -->
-      <div v-if="isEditing" class="drawer-person-actions">
+      <!-- Schreibschutz-Banner bei GEDCOM RESN = LOCKED -->
+      <div
+        v-if="isEditing && isPersonLocked && !effectiveIsEditing"
+        class="drawer-locked-banner"
+        :title="t('ged_resn_locked_tooltip')"
+      >
+        <span>🔐 {{ t('ged7_locked_banner') }}</span>
+        <button
+          type="button"
+          class="btn-unlock-person"
+          :title="t('ged7_unlock_btn_tooltip')"
+          @click="unlockCurrentPerson"
+        >
+          🔓 {{ t('ged7_unlock_btn') }}
+        </button>
+      </div>
+
+      <!-- Drawer-Tab-Leiste (Übersicht | Lebenslauf | Assoz. & Notizen) -->
+      <div class="drawer-tabs-bar">
+        <button
+          type="button"
+          class="drawer-tab-btn"
+          :class="{ active: activeDrawerTab === 'overview' }"
+          @click="activeDrawerTab = 'overview'"
+        >
+          {{ t('drawer_tab_overview') }}
+        </button>
+        <button
+          type="button"
+          class="drawer-tab-btn"
+          :class="{ active: activeDrawerTab === 'timeline' }"
+          @click="activeDrawerTab = 'timeline'"
+        >
+          {{ t('drawer_tab_timeline') }}
+          <span v-if="timelineCount > 0" class="drawer-tab-count">{{ timelineCount }}</span>
+        </button>
+        <button
+          type="button"
+          class="drawer-tab-btn"
+          :class="{ active: activeDrawerTab === 'notes_asso' }"
+          @click="activeDrawerTab = 'notes_asso'"
+        >
+          {{ t('drawer_tab_notes_asso') }}
+          <span v-if="notesAssoCount > 0" class="drawer-tab-count">{{ notesAssoCount }}</span>
+        </button>
+      </div>
+
+      <!-- Schnellaktionen für ausgewählte Person: Zusammenführen & Löschen (nur im Bearbeitungsmodus & entsperrt) -->
+      <div v-if="effectiveIsEditing" class="drawer-person-actions">
         <button
           type="button"
           class="drawer-action-btn btn-action-merge"
@@ -665,6 +949,21 @@ function handleRemoveChild(childId: string) {
         <div v-if="saveErrorAlert || parentEditError || marriageEditError || relationActionError" class="parent-error-alert">
           ⚠️ {{ saveErrorAlert || parentEditError || marriageEditError || relationActionError }}
         </div>
+
+        <!-- TAB 2 & TAB 3: GEDCOM 7.0 Timeline / Assoziationen & HTML-Notizen -->
+        <PersonGedcom7Tabs
+          v-if="activeDrawerTab !== 'overview' && personDetails"
+          :mode="activeDrawerTab === 'timeline' ? 'timeline' : 'notes_asso'"
+          :person="selectedPerson"
+          :details="personDetails"
+          :is-editing="effectiveIsEditing"
+          :all-persons="allPersons || []"
+          @jump-to="pid => emit('jump-to', pid)"
+          @refresh-details="emit('refresh-details')"
+        />
+
+        <!-- TAB 1: ÜBERSICHT & BEZIEHUNGEN -->
+        <template v-else>
 
         <!-- Kontextblock: Hauptstamm (E1) wenn der aktive Stammahn selbst selektiert ist -->
         <div
@@ -934,7 +1233,7 @@ function handleRemoveChild(childId: string) {
                   <span v-if="col.key === 'id'" style="color: #dc2626;"> *</span>
                 </td>
                 <td class="attr-val-cell">
-                  <template v-if="!isEditing || !col.editable">
+                  <template v-if="!effectiveIsEditing || !col.editable">
                     <span v-if="col.key === 'henry_code'">
                       <strong>{{ getCode(selectedPerson) || '-' }}</strong>
                     </span>
@@ -943,6 +1242,17 @@ function handleRemoveChild(childId: string) {
                     </span>
                     <span v-else-if="col.key === 'id'">
                       <code class="xref-code">{{ selectedPerson.id }}</code>
+                    </span>
+                    <span v-else-if="col.key === 'sex'">
+                      {{
+                        selectedPerson.sex === 'M'
+                          ? t('details_sex_m')
+                          : selectedPerson.sex === 'F'
+                            ? t('details_sex_f')
+                            : selectedPerson.sex === 'X'
+                              ? t('details_sex_x')
+                              : t('details_sex_u')
+                      }}
                     </span>
                     <span v-else-if="col.isDate || col.key.includes('date') || col.key === 'chan'">
                       {{ formatDisplayDate(getPersonAttr(selectedPerson, col.key)) || '-' }}
@@ -967,6 +1277,7 @@ function handleRemoveChild(childId: string) {
                     >
                       <option value="M">{{ t('details_sex_m') }}</option>
                       <option value="F">{{ t('details_sex_f') }}</option>
+                      <option value="X">{{ t('details_sex_x') }}</option>
                       <option value="U">{{ t('details_sex_u') }}</option>
                     </select>
                     <div v-else-if="col.key === 'id'" class="xref-input-wrapper">
@@ -1036,11 +1347,76 @@ function handleRemoveChild(childId: string) {
               </tr>
             </tbody>
           </table>
+
+          <!-- Negativ-Fakten (NO) kompakt in Übersicht -->
+          <div v-if="overviewNonEvents.length > 0" class="overview-no-row">
+            <span v-for="ne in overviewNonEvents" :key="ne.id" class="overview-no-chip">
+              ⊘ {{ getNonEventLabel(ne.tag) }}
+            </span>
+          </div>
+
+          <!-- Edit-Modus: Datenschutz/Schreibschutz (RESN) & Alternativnamen -->
+          <div v-if="effectiveIsEditing" class="resn-edit-box">
+            <div class="resn-edit-title">🔐 {{ t('ged7_resn_section_title') }}</div>
+            <div class="resn-checks-row">
+              <label class="checkbox-label" :title="t('ged_resn_locked_tooltip')">
+                <input
+                  type="checkbox"
+                  :checked="restrictionTokens.includes('LOCKED')"
+                  @change="toggleRestrictionFlag('LOCKED')"
+                />
+                <span>🔐 {{ t('ged_resn_locked') }}</span>
+              </label>
+              <label class="checkbox-label" :title="t('ged_resn_confidential_tooltip')">
+                <input
+                  type="checkbox"
+                  :checked="restrictionTokens.includes('CONFIDENTIAL')"
+                  @change="toggleRestrictionFlag('CONFIDENTIAL')"
+                />
+                <span>🛡️ {{ t('ged_resn_confidential') }}</span>
+              </label>
+              <label class="checkbox-label" :title="t('ged_resn_privacy_tooltip')">
+                <input
+                  type="checkbox"
+                  :checked="restrictionTokens.includes('PRIVACY')"
+                  @change="toggleRestrictionFlag('PRIVACY')"
+                />
+                <span>🔒 {{ t('ged_resn_privacy') }}</span>
+              </label>
+            </div>
+            <div class="alt-name-add-row">
+              <button type="button" class="btn-alt-name-toggle" @click="isAltNameFormOpen = !isAltNameFormOpen">
+                {{ isAltNameFormOpen ? '✕' : '+ ' + t('ged7_add_alt_name_btn') }}
+              </button>
+            </div>
+            <div v-if="isAltNameFormOpen" class="alt-name-inline-form">
+              <select v-model="altNameType" class="w-100">
+                <option value="MAIDEN">{{ getNameTypeLabel('MAIDEN') }}</option>
+                <option value="MARRIED">{{ getNameTypeLabel('MARRIED') }}</option>
+                <option value="BIRTH">{{ getNameTypeLabel('BIRTH') }}</option>
+                <option value="AKA">{{ getNameTypeLabel('AKA') }}</option>
+                <option value="PROFESSIONAL">{{ getNameTypeLabel('PROFESSIONAL') }}</option>
+                <option value="IMMIGRANT">{{ getNameTypeLabel('IMMIGRANT') }}</option>
+              </select>
+              <input v-model="altNameGiven" :placeholder="t('col_given')" class="w-100" />
+              <input v-model="altNameSurname" :placeholder="t('col_surname')" class="w-100" />
+              <input v-model="altNameNick" :placeholder="t('ged7_nickname_placeholder')" class="w-100" />
+              <button type="button" class="btn-alt-name-save" @click="saveAltName">💾 {{ t('save_btn') }}</button>
+            </div>
+          </div>
         </div>
 
         <div class="detail-section" v-if="personDetails && personDetails.notes.length > 0">
           <h3>{{ t('section_notes') }}</h3>
-          <ul class="notes-list">
+          <div v-if="(personDetails.note_mime || '').toLowerCase() === 'text/html'" class="notes-html-list">
+            <div
+              v-for="(note, idx) in personDetails.notes"
+              :key="idx"
+              class="note-html-card"
+              v-html="sanitizeGedcomHtml(note)"
+            ></div>
+          </div>
+          <ul v-else class="notes-list">
             <li v-for="(note, idx) in personDetails.notes" :key="idx">{{ note }}</li>
           </ul>
         </div>
@@ -1051,7 +1427,7 @@ function handleRemoveChild(childId: string) {
           <h4>{{ t('parents') }}</h4>
 
           <!-- Edit-Modus: Eltern über suchbares Auswahlfeld zuweisen -->
-          <div v-if="isEditing" class="edit-parents-box" @click.stop>
+          <div v-if="effectiveIsEditing" class="edit-parents-box" @click.stop>
             <!-- Vater -->
             <div
               class="picker-field"
@@ -1166,7 +1542,12 @@ function handleRemoveChild(childId: string) {
                 :title="t('jump_to_spouse_tooltip')"
               >
                 <div class="rel-card-top">
-                  <span class="rel-name">{{ p.surname || 'N.N.' }}, {{ p.given_name || 'N.N.' }}</span>
+                  <span class="rel-name">
+                    {{ p.surname || 'N.N.' }}, {{ p.given_name || 'N.N.' }}
+                    <span v-if="getParentPedigreeLabel(p.id)" class="pedi-badge">
+                      {{ getParentPedigreeLabel(p.id) }}
+                    </span>
+                  </span>
                   <span class="badge clickable-henry" v-if="getRelCode(p.id)">
                     {{ getRelCode(p.id) }} ↪
                   </span>
@@ -1218,7 +1599,7 @@ function handleRemoveChild(childId: string) {
                 :class="{ 'clickable-rel': !!sp.partner_id }"
                 @click="sp.partner_id && emit('jump-to', sp.partner_id)"
               >
-                <span class="rel-name">⚭ {{ sp.partner_name || '-' }}</span>
+                <span class="rel-name">{{ getSpouseSymbol(sp) }} {{ sp.partner_name || '-' }}</span>
                 <span
                   v-if="sp.partner_id"
                   class="badge clickable-henry"
@@ -1231,59 +1612,131 @@ function handleRemoveChild(childId: string) {
                 * {{ sp.partner_birth || '?' }}<span v-if="sp.partner_death"> · † {{ sp.partner_death }}</span>
               </div>
 
-              <!-- Edit-Modus: Eheeintrag bearbeiten (wird zentral über den Footer-Speichern-Button gespeichert) -->
-              <div v-if="isEditing" class="edit-spouse-box">
-                <div class="picker-field">
-                  <label>⚭ {{ t('wedding_date') }}:</label>
-                  <DateInput
-                    class="w-100"
-                    :placeholder="formatDisplayDate('12 MAY 1950')"
-                    :modelValue="editedSpouses?.get(sp.family_id)?.marriage_date ?? sp.marriage_date ?? ''"
-                    @update:modelValue="emit('update-spouse', { familyId: sp.family_id, field: 'marriage_date', value: $event })"
+              <!-- Edit-Modus: Partnerschafts-/Eheeintrag bearbeiten (wird zentral über den Footer-Speichern-Button gespeichert) -->
+              <div v-if="effectiveIsEditing" class="edit-spouse-box">
+                <label class="checkbox-label unmarried-toggle" :title="t('unmarried_partnership_tooltip')">
+                  <input
+                    type="checkbox"
+                    :checked="isSpouseUnmarried(sp)"
+                    @change="emit('update-spouse', { familyId: sp.family_id, field: 'is_unmarried', value: ($event.target as HTMLInputElement).checked })"
                   />
+                  <span>⚯ {{ t('unmarried_partnership_checkbox') }}</span>
+                </label>
+
+                <div v-if="getSpouseSwitchConflictHint(sp)" class="spouse-switch-hint">
+                  ⚠️ {{ getSpouseSwitchConflictHint(sp) }}
                 </div>
-                <div class="picker-field">
-                  <label>⚮ {{ t('divorce_date') }}:</label>
-                  <DateInput
-                    class="w-100"
-                    :placeholder="formatDisplayDate('01 JUN 1970')"
-                    :modelValue="editedSpouses?.get(sp.family_id)?.divorce_date ?? sp.divorce_date ?? ''"
-                    @update:modelValue="emit('update-spouse', { familyId: sp.family_id, field: 'divorce_date', value: $event })"
-                  />
-                </div>
-                <div class="spouse-edit-footer">
-                  <label class="checkbox-label">
-                    <input
-                      type="checkbox"
-                      :checked="editedSpouses?.get(sp.family_id)?.is_divorced ?? sp.is_divorced"
-                      @change="emit('update-spouse', { familyId: sp.family_id, field: 'is_divorced', value: ($event.target as HTMLInputElement).checked })"
+
+                <template v-if="isSpouseUnmarried(sp)">
+                  <div class="picker-field">
+                    <label>⚯ {{ t('separation_date') }}:</label>
+                    <DateInput
+                      class="w-100"
+                      :placeholder="formatDisplayDate('01 JUN 1995')"
+                      :modelValue="editedSpouses?.get(sp.family_id)?.separation_date ?? sp.separation_date ?? ''"
+                      @update:modelValue="emit('update-spouse', { familyId: sp.family_id, field: 'separation_date', value: $event })"
                     />
-                    <span>{{ t('is_divorced') }}</span>
-                  </label>
-                  <button
-                    type="button"
-                    class="btn-unlink-spouse"
-                    @click="handleUnlinkSpouse(sp.family_id)"
-                    :disabled="isLoading"
-                  >
-                    🗑️ {{ t('unlink_spouse_btn') }}
-                  </button>
-                </div>
+                  </div>
+                  <div class="spouse-edit-footer">
+                    <label class="checkbox-label">
+                      <input
+                        type="checkbox"
+                        :checked="editedSpouses?.get(sp.family_id)?.is_separated ?? Boolean(sp.is_separated)"
+                        @change="emit('update-spouse', { familyId: sp.family_id, field: 'is_separated', value: ($event.target as HTMLInputElement).checked })"
+                      />
+                      <span>{{ t('is_separated') }}</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="btn-unlink-spouse"
+                      @click="handleUnlinkSpouse(sp.family_id)"
+                      :disabled="isLoading"
+                    >
+                      🗑️ {{ t('unlink_spouse_btn') }}
+                    </button>
+                  </div>
+                </template>
+
+                <template v-else>
+                  <div class="picker-field">
+                    <label>⚭ {{ t('wedding_date') }}:</label>
+                    <DateInput
+                      class="w-100"
+                      :placeholder="formatDisplayDate('12 MAY 1950')"
+                      :modelValue="editedSpouses?.get(sp.family_id)?.marriage_date ?? sp.marriage_date ?? ''"
+                      @update:modelValue="emit('update-spouse', { familyId: sp.family_id, field: 'marriage_date', value: $event })"
+                    />
+                  </div>
+                  <div class="picker-field">
+                    <label>📍 {{ t('ged7_marriage_place') }}:</label>
+                    <input
+                      class="w-100"
+                      :value="editedSpouses?.get(sp.family_id)?.marriage_place ?? sp.marriage_place ?? ''"
+                      @input="emit('update-spouse', { familyId: sp.family_id, field: 'marriage_place', value: ($event.target as HTMLInputElement).value })"
+                    />
+                  </div>
+                  <div class="picker-field">
+                    <label>🏷️ {{ t('ged7_marriage_type') }}:</label>
+                    <input
+                      class="w-100"
+                      :placeholder="t('ged7_marriage_type_placeholder')"
+                      :value="editedSpouses?.get(sp.family_id)?.marriage_type ?? sp.marriage_type ?? ''"
+                      @input="emit('update-spouse', { familyId: sp.family_id, field: 'marriage_type', value: ($event.target as HTMLInputElement).value })"
+                    />
+                  </div>
+                  <div class="picker-field">
+                    <label>⚮ {{ t('divorce_date') }}:</label>
+                    <DateInput
+                      class="w-100"
+                      :placeholder="formatDisplayDate('01 JUN 1970')"
+                      :modelValue="editedSpouses?.get(sp.family_id)?.divorce_date ?? sp.divorce_date ?? ''"
+                      @update:modelValue="emit('update-spouse', { familyId: sp.family_id, field: 'divorce_date', value: $event })"
+                    />
+                  </div>
+                  <div class="spouse-edit-footer">
+                    <label class="checkbox-label">
+                      <input
+                        type="checkbox"
+                        :checked="editedSpouses?.get(sp.family_id)?.is_divorced ?? sp.is_divorced"
+                        @change="emit('update-spouse', { familyId: sp.family_id, field: 'is_divorced', value: ($event.target as HTMLInputElement).checked })"
+                      />
+                      <span>{{ t('is_divorced') }}</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="btn-unlink-spouse"
+                      @click="handleUnlinkSpouse(sp.family_id)"
+                      :disabled="isLoading"
+                    >
+                      🗑️ {{ t('unlink_spouse_btn') }}
+                    </button>
+                  </div>
+                </template>
               </div>
 
-              <!-- Lese-Modus: Ehedaten anzeigen -->
+              <!-- Lese-Modus: Partnerschafts-/Ehedaten anzeigen -->
               <div v-else class="marriage-info">
-                ⚭ {{ t('wedding_date') }}: {{ formatDisplayDate(sp.marriage_date) || '-' }}
-                <span v-if="sp.is_divorced || sp.divorce_date">
-                  · ⚮ {{ t('divorce_date') }}: {{ formatDisplayDate(sp.divorce_date) || '✓' }}
-                </span>
+                <template v-if="sp.is_unmarried">
+                  ⚯ {{ t('unmarried_partnership_label') }}
+                  <span v-if="sp.is_separated || sp.separation_date">
+                    · {{ t('is_separated') }}: {{ formatDisplayDate(sp.separation_date) || '✓' }}
+                  </span>
+                </template>
+                <template v-else>
+                  ⚭ {{ t('wedding_date') }}: {{ formatDisplayDate(sp.marriage_date) || '-' }}
+                  <span v-if="sp.marriage_place"> · 📍 {{ sp.marriage_place }}</span>
+                  <span v-if="sp.marriage_type" class="pedi-badge">{{ sp.marriage_type }}</span>
+                  <span v-if="sp.is_divorced || sp.divorce_date">
+                    · ⚮ {{ t('divorce_date') }}: {{ formatDisplayDate(sp.divorce_date) || '✓' }}
+                  </span>
+                </template>
               </div>
             </li>
           </ul>
           <p v-else class="sub-empty">-</p>
 
-          <!-- Edit-Modus: Bestehende Person als Ehepartner hinzufügen (Suchbar) -->
-          <div v-if="isEditing" class="add-relation-box" @click.stop>
+          <!-- Edit-Modus: Bestehende Person als Partner hinzufügen (Suchbar) -->
+          <div v-if="effectiveIsEditing" class="add-relation-box" @click.stop>
             <div class="searchable-picker">
               <button
                 type="button"
@@ -1294,6 +1747,24 @@ function handleRemoveChild(childId: string) {
                 <span class="picker-chevron">▾</span>
               </button>
               <div v-if="openPicker === 'partner'" class="picker-dropdown" @click.stop>
+                <div class="partner-mode-toggle" role="group" :aria-label="t('link_spouse_btn')">
+                  <button
+                    type="button"
+                    class="partner-mode-btn"
+                    :class="{ active: !newPartnerIsUnmarried }"
+                    @click.stop="newPartnerIsUnmarried = false"
+                  >
+                    ⚭ {{ t('partner_mode_marriage') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="partner-mode-btn"
+                    :class="{ active: newPartnerIsUnmarried }"
+                    @click.stop="newPartnerIsUnmarried = true"
+                  >
+                    ⚯ {{ t('partner_mode_unmarried') }}
+                  </button>
+                </div>
                 <input
                   v-model="partnerSearchQuery"
                   type="text"
@@ -1346,7 +1817,7 @@ function handleRemoveChild(childId: string) {
                   </span>
                   <span class="badge clickable-henry" v-else>↪</span>
                   <button
-                    v-if="isEditing"
+                    v-if="effectiveIsEditing"
                     type="button"
                     class="btn-unlink-child"
                     :title="t('unlink_child_btn')"
@@ -1382,7 +1853,7 @@ function handleRemoveChild(childId: string) {
           <p v-else class="sub-empty">-</p>
 
           <!-- Edit-Modus: Bestehendes Kind zuweisen (Suchbar) -->
-          <div v-if="isEditing" class="add-relation-box" @click.stop>
+          <div v-if="effectiveIsEditing" class="add-relation-box" @click.stop>
             <div class="searchable-picker">
               <button
                 type="button"
@@ -1414,10 +1885,11 @@ function handleRemoveChild(childId: string) {
             </div>
           </div>
         </div>
+        </template>
       </div>
 
       <!-- Zentraler Speichern-Footer im Bearbeitungsmodus (1 Button statt 3 Einzel-Buttons) -->
-      <div v-if="isEditing" class="drawer-save-footer">
+      <div v-if="effectiveIsEditing" class="drawer-save-footer">
         <button
           type="button"
           class="btn-save-all"
@@ -1514,6 +1986,230 @@ function handleRemoveChild(childId: string) {
   background: #ffffff;
   border-bottom: 1px solid #f1f5f9;
   flex-shrink: 0;
+}
+
+.drawer-locked-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 1.1rem;
+  background: #fffbeb;
+  border-bottom: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.btn-unlock-person {
+  background: #f59e0b;
+  color: #ffffff;
+  border: none;
+  border-radius: 5px;
+  padding: 4px 9px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-unlock-person:hover {
+  background: #d97706;
+}
+
+.drawer-tabs-bar {
+  display: flex;
+  gap: 4px;
+  padding: 6px 1.1rem;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.drawer-tab-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawer-tab-btn.active {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.drawer-tab-count {
+  background: #e2e8f0;
+  color: #334155;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+}
+
+.resn-locked-badge {
+  background: #fef3c7 !important;
+  color: #92400e !important;
+  border-color: #fde68a !important;
+}
+
+.resn-conf-badge {
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+  border-color: #fecaca !important;
+}
+
+.resn-priv-badge {
+  background: #f3e8ff !important;
+  color: #6b21a8 !important;
+  border-color: #e9d5ff !important;
+}
+
+.alt-names-header-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.alt-name-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.72rem;
+}
+
+.alt-name-del {
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 0.7rem;
+}
+
+.pedi-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.overview-no-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.overview-no-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.resn-edit-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.resn-edit-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.resn-checks-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.76rem;
+}
+
+.alt-name-add-row {
+  margin-top: 4px;
+}
+
+.btn-alt-name-toggle {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.alt-name-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.btn-alt-name-save {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.notes-html-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.note-html-card {
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.note-html-card :deep(p) {
+  margin: 0 0 6px 0;
+}
+
+.note-html-card :deep(p:last-child) {
+  margin-bottom: 0;
 }
 
 .drawer-action-btn {
@@ -1974,6 +2670,49 @@ function handleRemoveChild(childId: string) {
   font-size: 0.78rem;
   color: #334155;
   cursor: pointer;
+}
+
+.unmarried-toggle {
+  font-weight: 600;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.spouse-switch-hint {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 5px;
+  padding: 0.35rem 0.45rem;
+}
+
+.partner-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  padding: 0.3rem 0.35rem;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.partner-mode-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  border-radius: 5px;
+  padding: 0.24rem 0.4rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.partner-mode-btn.active {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #7dd3fc;
 }
 
 .btn-unlink-spouse {

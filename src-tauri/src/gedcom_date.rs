@@ -10,11 +10,20 @@ pub struct SimpleDate {
     pub year: i32,
     pub month: Option<u8>, // 1..=12
     pub day: Option<u8>,   // 1..=31
+    pub calendar: Option<&'static str>, // JULIAN | FRENCH_R | HEBREW (None = GREGORIAN default)
+    pub is_bce: bool,
 }
 
 impl SimpleDate {
     pub fn to_gedcom(&self) -> String {
-        match (self.day, self.month) {
+        let mut prefix = String::new();
+        if let Some(cal) = self.calendar {
+            if cal != "GREGORIAN" {
+                prefix.push_str(cal);
+                prefix.push(' ');
+            }
+        }
+        let core = match (self.day, self.month) {
             (Some(d), Some(m)) if (1..=12).contains(&m) => {
                 format!("{:02} {} {}", d, GEDCOM_MONTHS[(m - 1) as usize], self.year)
             }
@@ -22,6 +31,11 @@ impl SimpleDate {
                 format!("{} {}", GEDCOM_MONTHS[(m - 1) as usize], self.year)
             }
             _ => format!("{}", self.year),
+        };
+        if self.is_bce {
+            format!("{}{} BCE", prefix, core)
+        } else {
+            format!("{}{}", prefix, core)
         }
     }
 }
@@ -87,9 +101,42 @@ fn is_valid_day_month(day: u8, month: u8) -> bool {
     (1..=12).contains(&month) && (1..=31).contains(&day)
 }
 
+fn strip_calendar_prefix(input: &str) -> (Option<&'static str>, &str) {
+    let trimmed = input.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    let mappings: &[(&str, Option<&'static str>)] = &[
+        ("GREGORIAN ", None),
+        ("@#DGREGORIAN@ ", None),
+        ("JULIAN ", Some("JULIAN")),
+        ("@#DJULIAN@ ", Some("JULIAN")),
+        ("FRENCH_R ", Some("FRENCH_R")),
+        ("@#DFRENCH R@ ", Some("FRENCH_R")),
+        ("HEBREW ", Some("HEBREW")),
+        ("@#DHEBREW@ ", Some("HEBREW")),
+    ];
+    for (pfx, cal) in mappings {
+        if upper.starts_with(pfx) {
+            return (*cal, trimmed[pfx.len()..].trim());
+        }
+    }
+    (None, trimmed)
+}
+
+fn strip_bce_suffix(input: &str) -> (bool, &str) {
+    let trimmed = input.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    for sfx in [" BCE", " B.C.E.", " B.C.", " BC", " V. CHR."] {
+        if upper.ends_with(sfx) {
+            return (true, trimmed[..trimmed.len() - sfx.len()].trim());
+        }
+    }
+    (false, trimmed)
+}
+
 /// Parses a single date (without range/approx prefix) into `SimpleDate`.
 pub fn parse_simple_date(input: &str) -> Option<SimpleDate> {
-    let s = input.trim();
+    let (calendar, after_cal) = strip_calendar_prefix(input);
+    let (is_bce, s) = strip_bce_suffix(after_cal);
     if s.is_empty() {
         return None;
     }
@@ -102,14 +149,14 @@ pub fn parse_simple_date(input: &str) -> Option<SimpleDate> {
             if rest_parts.len() == 1 {
                 if let Ok(m) = rest_parts[0].trim().parse::<u8>() {
                     if (1..=12).contains(&m) {
-                        return Some(SimpleDate { year, month: Some(m), day: None });
+                        return Some(SimpleDate { year, month: Some(m), day: None, calendar, is_bce });
                     }
                 }
             } else if rest_parts.len() == 2 {
                 let m = rest_parts[0].trim().parse::<u8>().ok()?;
                 let d = rest_parts[1].trim().parse::<u8>().ok()?;
                 if is_valid_day_month(d, m) {
-                    return Some(SimpleDate { year, month: Some(m), day: Some(d) });
+                    return Some(SimpleDate { year, month: Some(m), day: Some(d), calendar, is_bce });
                 }
             }
         }
@@ -121,24 +168,24 @@ pub fn parse_simple_date(input: &str) -> Option<SimpleDate> {
         if dot_parts.len() == 3
             && dot_parts[0].chars().all(|c| c.is_ascii_digit())
             && dot_parts[1].chars().all(|c| c.is_ascii_digit())
-            && (3..=4).contains(&dot_parts[2].len())
+            && (1..=4).contains(&dot_parts[2].len())
             && dot_parts[2].chars().all(|c| c.is_ascii_digit())
         {
             let d = dot_parts[0].parse::<u8>().ok()?;
             let m = dot_parts[1].parse::<u8>().ok()?;
             let y = dot_parts[2].parse::<i32>().ok()?;
             if is_valid_day_month(d, m) {
-                return Some(SimpleDate { year: y, month: Some(m), day: Some(d) });
+                return Some(SimpleDate { year: y, month: Some(m), day: Some(d), calendar, is_bce });
             }
         } else if dot_parts.len() == 2
             && dot_parts[0].chars().all(|c| c.is_ascii_digit())
-            && (3..=4).contains(&dot_parts[1].len())
+            && (1..=4).contains(&dot_parts[1].len())
             && dot_parts[1].chars().all(|c| c.is_ascii_digit())
         {
             let m = dot_parts[0].parse::<u8>().ok()?;
             let y = dot_parts[1].parse::<i32>().ok()?;
             if (1..=12).contains(&m) {
-                return Some(SimpleDate { year: y, month: Some(m), day: None });
+                return Some(SimpleDate { year: y, month: Some(m), day: None, calendar, is_bce });
             }
         }
     }
@@ -152,17 +199,16 @@ pub fn parse_simple_date(input: &str) -> Option<SimpleDate> {
                 let m = slash_parts[1].parse::<u8>().ok()?;
                 let d = slash_parts[2].parse::<u8>().ok()?;
                 if is_valid_day_month(d, m) {
-                    return Some(SimpleDate { year: y, month: Some(m), day: Some(d) });
+                    return Some(SimpleDate { year: y, month: Some(m), day: Some(d), calendar, is_bce });
                 }
             } else if (3..=4).contains(&slash_parts[2].len()) {
                 let a = slash_parts[0].parse::<u8>().ok()?;
                 let b = slash_parts[1].parse::<u8>().ok()?;
                 let y = slash_parts[2].parse::<i32>().ok()?;
-                // If second > 12, it must be MM/DD/YYYY; otherwise default DD/MM/YYYY
                 if b > 12 && (1..=12).contains(&a) && b <= 31 {
-                    return Some(SimpleDate { year: y, month: Some(a), day: Some(b) });
+                    return Some(SimpleDate { year: y, month: Some(a), day: Some(b), calendar, is_bce });
                 } else if is_valid_day_month(a, b) {
-                    return Some(SimpleDate { year: y, month: Some(b), day: Some(a) });
+                    return Some(SimpleDate { year: y, month: Some(b), day: Some(a), calendar, is_bce });
                 }
             }
         } else if slash_parts.len() == 2 && slash_parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) {
@@ -170,13 +216,13 @@ pub fn parse_simple_date(input: &str) -> Option<SimpleDate> {
                 let y = slash_parts[0].parse::<i32>().ok()?;
                 let m = slash_parts[1].parse::<u8>().ok()?;
                 if (1..=12).contains(&m) {
-                    return Some(SimpleDate { year: y, month: Some(m), day: None });
+                    return Some(SimpleDate { year: y, month: Some(m), day: None, calendar, is_bce });
                 }
             } else if (3..=4).contains(&slash_parts[1].len()) {
                 let m = slash_parts[0].parse::<u8>().ok()?;
                 let y = slash_parts[1].parse::<i32>().ok()?;
                 if (1..=12).contains(&m) {
-                    return Some(SimpleDate { year: y, month: Some(m), day: None });
+                    return Some(SimpleDate { year: y, month: Some(m), day: None, calendar, is_bce });
                 }
             }
         }
@@ -189,28 +235,29 @@ pub fn parse_simple_date(input: &str) -> Option<SimpleDate> {
         .filter(|t| !t.is_empty())
         .collect();
 
+    let min_year_len = if is_bce { 1 } else { 3 };
     match tokens.as_slice() {
-        [y_str] if (3..=4).contains(&y_str.len()) && y_str.chars().all(|c| c.is_ascii_digit()) => {
+        [y_str] if (min_year_len..=4).contains(&y_str.len()) && y_str.chars().all(|c| c.is_ascii_digit()) => {
             let year = y_str.parse::<i32>().ok()?;
-            Some(SimpleDate { year, month: None, day: None })
+            Some(SimpleDate { year, month: None, day: None, calendar, is_bce })
         }
         [m_str, y_str]
-            if (3..=4).contains(&y_str.len()) && y_str.chars().all(|c| c.is_ascii_digit()) =>
+            if (min_year_len..=4).contains(&y_str.len()) && y_str.chars().all(|c| c.is_ascii_digit()) =>
         {
             let month = parse_month_token(m_str)?;
             let year = y_str.parse::<i32>().ok()?;
-            Some(SimpleDate { year, month: Some(month), day: None })
+            Some(SimpleDate { year, month: Some(month), day: None, calendar, is_bce })
         }
         [d_str, m_str, y_str]
             if d_str.chars().all(|c| c.is_ascii_digit())
-                && (3..=4).contains(&y_str.len())
+                && (min_year_len..=4).contains(&y_str.len())
                 && y_str.chars().all(|c| c.is_ascii_digit()) =>
         {
             let day = d_str.parse::<u8>().ok()?;
             let month = parse_month_token(m_str)?;
             let year = y_str.parse::<i32>().ok()?;
             if is_valid_day_month(day, month) {
-                Some(SimpleDate { year, month: Some(month), day: Some(day) })
+                Some(SimpleDate { year, month: Some(month), day: Some(day), calendar, is_bce })
             } else {
                 None
             }
@@ -445,7 +492,7 @@ pub fn parse_sort_key(date: &str) -> (i32, i32, i32) {
         };
         if let Some(d) = d_opt {
             return (
-                d.year,
+                if d.is_bce { -d.year } else { d.year },
                 d.month.map(|m| m as i32).unwrap_or(99),
                 d.day.map(|day| day as i32).unwrap_or(99),
             );

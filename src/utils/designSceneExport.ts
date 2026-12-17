@@ -86,8 +86,9 @@ function renderCardSvg(
 
   const isMale = card.sex === 'M';
   const isFemale = card.sex === 'F';
-  const accentColor = isMale ? '#2563eb' : isFemale ? '#db2777' : '#94a3b8';
-  const borderColor = card.isSubtreeMember ? '#c084fc' : isMale ? '#93c5fd' : isFemale ? '#fbcfe8' : '#cbd5e1';
+  const isSexX = card.sex === 'X';
+  const accentColor = isMale ? '#2563eb' : isFemale ? '#db2777' : isSexX ? '#7c3aed' : '#94a3b8';
+  const borderColor = card.isSubtreeMember ? '#c084fc' : isMale ? '#93c5fd' : isFemale ? '#fbcfe8' : isSexX ? '#ddd6fe' : '#cbd5e1';
   const bgFill = card.isSubtreeMember ? '#faf5ff' : '#ffffff';
 
   const parts: string[] = [];
@@ -181,7 +182,8 @@ function renderCardSvg(
       if (cfg.showSpouseHenryId !== false && sp.henryCode) headerPieces.push(`[${sp.henryCode}]`);
       if (cfg.showSpouseName && sp.fullName) headerPieces.push(sp.fullName);
       if (headerPieces.length > 0) {
-        const spHeaderText = `${cfg.showDivorce && sp.divorceText ? '⚮' : '⚭'} ${headerPieces.join(' ')}`;
+        const spSym = sp.isUnmarried ? '⚯' : cfg.showDivorce && sp.divorceText ? '⚮' : '⚭';
+        const spHeaderText = `${spSym} ${headerPieces.join(' ')}`;
         const spNameLines = wrapTextToWidth(
           spHeaderText,
           innerW,
@@ -203,6 +205,7 @@ function renderCardSvg(
       const spDates: string[] = [];
       if ((cfg.showMarriageDate || cfg.showMarriagePlace) && sp.marriageText) spDates.push(sp.marriageText);
       if (cfg.showDivorce && sp.divorceText) spDates.push(sp.divorceText);
+      if (cfg.showDivorce && sp.separationText) spDates.push(sp.separationText);
       if ((cfg.showSpouseBirthDate || cfg.showSpouseBirthPlace) && sp.birthText) {
         spDates.push(sp.birthText);
       }

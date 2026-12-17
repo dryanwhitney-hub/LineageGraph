@@ -21,6 +21,7 @@ export interface PersonDiffItem {
   staged_label: string;
   has_conflicts: boolean;
   has_additions: boolean;
+  is_locked?: boolean;
   fields: Record<string, FieldDiff>;
   default_extra_action: string; // 'overwrite' | 'append' | 'db'
 }
@@ -146,11 +147,11 @@ function initWorkingMappings(plan: GedcomMergePlan) {
   workingMappings.value = map;
 }
 
-// Global: Alle übernehmen
+// Global: Alle übernehmen (respektiert RESN = LOCKED Schutz)
 function takeAllImportValues() {
   for (const [xref, state] of workingMappings.value.entries()) {
     const original = mergePlan.value?.mapped_persons.find(p => p.staged_xref === xref);
-    if (!original) continue;
+    if (!original || original.is_locked) continue;
     for (const fname of Object.keys(original.fields)) {
       state.fieldChoices[fname] = 'import';
     }
@@ -668,6 +669,14 @@ function fieldDisplayName(fname: string): string {
               </div>
 
               <div class="match-meta">
+                <span
+                  v-if="p.is_locked"
+                  class="confidence-badge"
+                  style="background: #fef3c7; color: #92400e; border: 1px solid #fde68a;"
+                  :title="t('ged_resn_locked_merge_tooltip')"
+                >
+                  🔐 {{ t('ged_resn_locked') }}
+                </span>
                 <span class="confidence-badge" :class="'conf-' + p.match_confidence">
                   {{ p.match_confidence }}% Match ({{ p.match_reason }})
                 </span>

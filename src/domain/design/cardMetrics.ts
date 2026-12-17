@@ -297,8 +297,9 @@ export function computeCardMetricsForPerson(
       if (cfg.showSpouseName && sp.fullName) headerPieces.push(sp.fullName);
       if (headerPieces.length > 0) {
         hasHeader = true;
+        const spSym = sp.isUnmarried ? '⚯' : cfg.showDivorce && sp.divorceText ? '⚮' : '⚭';
         const spNameLines = wrapTextToWidth(
-          `${cfg.showDivorce && sp.divorceText ? '⚮' : '⚭'} ${headerPieces.join(' ')}`,
+          `${spSym} ${headerPieces.join(' ')}`,
           innerW,
           spec.metaFontSize,
           cfg.line4Bold,
@@ -312,6 +313,9 @@ export function computeCardMetricsForPerson(
       }
       if (cfg.showDivorce && sp.divorceText) {
         spDates.push(sp.divorceText);
+      }
+      if (cfg.showDivorce && sp.separationText) {
+        spDates.push(sp.separationText);
       }
       if ((cfg.showSpouseBirthDate || cfg.showSpouseBirthPlace) && sp.birthText) {
         spDates.push(sp.birthText);

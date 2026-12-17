@@ -19,8 +19,12 @@ export interface SpouseConnection {
   id: string;
   date: string | null;
   place: string | null;
+  marriage_type?: string | null;
   divorce_date: string | null;
   is_divorced: boolean;
+  is_unmarried?: boolean;
+  is_separated?: boolean;
+  separation_date?: string | null;
   family_id?: string | null;
 }
 
@@ -30,6 +34,9 @@ export interface RelationInfo {
   place?: string | null;
   is_divorced?: boolean;
   divorce_date?: string | null;
+  is_unmarried?: boolean;
+  is_separated?: boolean;
+  separation_date?: string | null;
   partner_id?: string | null;
 }
 
@@ -49,6 +56,73 @@ export interface Person {
   father_id?: string | null;
   mother_id?: string | null;
   children_ids?: string[];
+  restriction?: string | null;
+  alt_names_summary?: string | null;
+  events_count?: number;
+  primary_pedigree?: string | null;
+}
+
+export interface PersonNameDto {
+  id: string;
+  is_primary: boolean;
+  full_value?: string | null;
+  name_type?: string | null;
+  type_phrase?: string | null;
+  given_name?: string | null;
+  surname?: string | null;
+  prefix?: string | null;
+  nickname?: string | null;
+  surname_prefix?: string | null;
+  suffix?: string | null;
+  lang?: string | null;
+}
+
+export interface StructuredEventDto {
+  id: string;
+  owner_id: string;
+  owner_type: string;
+  tag: string;
+  event_kind: 'event' | 'attribute' | 'non_event' | string;
+  event_type?: string | null;
+  value_text?: string | null;
+  date_str?: string | null;
+  sort_date?: string | null;
+  date_time?: string | null;
+  place?: string | null;
+  place_lat?: number | null;
+  place_lng?: number | null;
+  cause?: string | null;
+  age?: string | null;
+  agency?: string | null;
+  restriction?: string | null;
+  notes?: string | null;
+}
+
+export interface AssociationDto {
+  id: string;
+  event_id?: string | null;
+  event_tag?: string | null;
+  target_person_id?: string | null;
+  target_person_name?: string | null;
+  target_phrase?: string | null;
+  role?: string | null;
+  role_phrase?: string | null;
+  notes?: string | null;
+}
+
+export interface ExternalIdDto {
+  id: string;
+  kind: string;
+  value: string;
+  type_uri?: string | null;
+}
+
+export interface ParentLinkDto {
+  family_id: string;
+  parent_id: string;
+  pedigree: string;
+  pedigree_phrase?: string | null;
+  status?: string | null;
 }
 
 export interface TreeNodeData {
@@ -80,15 +154,26 @@ export interface SpouseInfo {
   partner_birth: string | null;
   partner_death: string | null;
   marriage_date: string | null;
+  marriage_place?: string | null;
+  marriage_type?: string | null;
   divorce_date: string | null;
   is_divorced: boolean;
+  is_unmarried?: boolean;
+  is_separated?: boolean;
+  separation_date?: string | null;
+  restriction?: string | null;
 }
 
 export interface EditableSpouseData {
   family_id: string;
   marriage_date: string;
+  marriage_place: string;
+  marriage_type: string;
   divorce_date: string;
   is_divorced: boolean;
+  is_unmarried: boolean;
+  is_separated: boolean;
+  separation_date: string;
 }
 
 export interface PersonDetails {
@@ -98,6 +183,14 @@ export interface PersonDetails {
   children: RelativePerson[];
   notes: string[];
   gedcom_tags: Record<string, string>;
+  names?: PersonNameDto[];
+  events?: StructuredEventDto[];
+  associations?: AssociationDto[];
+  external_ids?: ExternalIdDto[];
+  parent_links?: ParentLinkDto[];
+  restriction?: string | null;
+  note_mime?: string | null;
+  note_lang?: string | null;
 }
 
 export interface ColumnConfig {
@@ -617,6 +710,9 @@ export function usePersons(
     { key: 'resi', labelKey: 'col_resi', visible: false, detailVisible: true, editable: true },
     { key: 'note', labelKey: 'col_note', visible: false, detailVisible: true, editable: true },
     { key: 'sour', labelKey: 'col_sour', visible: false, detailVisible: true, editable: true },
+    { key: 'alt_names_summary', labelKey: 'col_alt_names', visible: false, detailVisible: false, editable: false },
+    { key: 'restriction', labelKey: 'col_restriction', visible: false, detailVisible: false, editable: false },
+    { key: 'events_count', labelKey: 'col_events_count', visible: false, detailVisible: false, editable: false },
     { key: 'chan', labelKey: 'col_chan', visible: false, detailVisible: true, editable: false },
   ]);
 
@@ -919,7 +1015,17 @@ export function usePersons(
         }
         if (key.startsWith('ged_')) {
           const rawTag = key.slice(4);
-          return readGedcomSub(extra, rawTag, '_val');
+          const direct = readGedcomSub(extra, rawTag, '_val');
+          if (direct) return direct;
+          const entry = extra?.[rawTag];
+          if (entry && typeof entry === 'object') {
+            const parts: string[] = [];
+            if (entry.TYPE) parts.push(String(entry.TYPE));
+            if (entry.DATE) parts.push(String(entry.DATE));
+            if (entry.PLAC) parts.push(String(entry.PLAC));
+            if (parts.length > 0) return parts.join(' · ');
+          }
+          return null;
         }
         return null;
     }
@@ -1051,15 +1157,23 @@ export function usePersons(
   });
 
   const malePersons = computed(() => {
-    return persons.value.filter(
-      p => p.sex === 'M' && (!selectedPerson.value || p.id !== selectedPerson.value.id)
-    );
+    return persons.value
+      .filter(
+        p =>
+          (p.sex === 'M' || p.sex === 'X' || p.sex === 'U' || !p.sex) &&
+          (!selectedPerson.value || p.id !== selectedPerson.value.id)
+      )
+      .sort((a, b) => (a.sex === 'M' ? 0 : 1) - (b.sex === 'M' ? 0 : 1));
   });
 
   const femalePersons = computed(() => {
-    return persons.value.filter(
-      p => p.sex === 'F' && (!selectedPerson.value || p.id !== selectedPerson.value.id)
-    );
+    return persons.value
+      .filter(
+        p =>
+          (p.sex === 'F' || p.sex === 'X' || p.sex === 'U' || !p.sex) &&
+          (!selectedPerson.value || p.id !== selectedPerson.value.id)
+      )
+      .sort((a, b) => (a.sex === 'F' ? 0 : 1) - (b.sex === 'F' ? 0 : 1));
   });
 
   watch(personDetails, details => {
@@ -1382,8 +1496,13 @@ export function usePersons(
             if (!cur) return false;
             return (
               (cur.marriage_date.trim() || null) !== (sp.marriage_date || null) ||
+              (cur.marriage_place.trim() || null) !== (sp.marriage_place || null) ||
+              (cur.marriage_type.trim() || null) !== (sp.marriage_type || null) ||
               (cur.divorce_date.trim() || null) !== (sp.divorce_date || null) ||
-              Boolean(cur.is_divorced) !== Boolean(sp.is_divorced)
+              Boolean(cur.is_divorced) !== Boolean(sp.is_divorced) ||
+              Boolean(cur.is_unmarried) !== Boolean(sp.is_unmarried) ||
+              Boolean(cur.is_separated) !== Boolean(sp.is_separated) ||
+              (cur.separation_date.trim() || null) !== (sp.separation_date || null)
             );
           });
           if (!hasDirtySpouse) {
@@ -1462,8 +1581,13 @@ export function usePersons(
         editedSpouses.value.set(sp.family_id, {
           family_id: sp.family_id,
           marriage_date: sp.marriage_date || '',
+          marriage_place: sp.marriage_place || '',
+          marriage_type: sp.marriage_type || '',
           divorce_date: sp.divorce_date || '',
           is_divorced: Boolean(sp.is_divorced || sp.divorce_date),
+          is_unmarried: Boolean(sp.is_unmarried),
+          is_separated: Boolean(sp.is_separated || sp.separation_date),
+          separation_date: sp.separation_date || '',
         });
       });
     }
@@ -1471,7 +1595,15 @@ export function usePersons(
 
   function setSpouseAttr(
     familyId: string,
-    field: 'marriage_date' | 'divorce_date' | 'is_divorced',
+    field:
+      | 'marriage_date'
+      | 'marriage_place'
+      | 'marriage_type'
+      | 'divorce_date'
+      | 'is_divorced'
+      | 'is_unmarried'
+      | 'is_separated'
+      | 'separation_date',
     val: any
   ) {
     let item = editedSpouses.value.get(familyId);
@@ -1480,13 +1612,22 @@ export function usePersons(
       item = {
         family_id: familyId,
         marriage_date: orig?.marriage_date || '',
+        marriage_place: orig?.marriage_place || '',
+        marriage_type: orig?.marriage_type || '',
         divorce_date: orig?.divorce_date || '',
         is_divorced: Boolean(orig?.is_divorced || orig?.divorce_date),
+        is_unmarried: Boolean(orig?.is_unmarried),
+        is_separated: Boolean(orig?.is_separated || orig?.separation_date),
+        separation_date: orig?.separation_date || '',
       };
       editedSpouses.value.set(familyId, item);
     }
     if (field === 'marriage_date') {
       item.marriage_date = String(val ?? '');
+    } else if (field === 'marriage_place') {
+      item.marriage_place = String(val ?? '');
+    } else if (field === 'marriage_type') {
+      item.marriage_type = String(val ?? '');
     } else if (field === 'divorce_date') {
       item.divorce_date = String(val ?? '');
       if (item.divorce_date.trim()) {
@@ -1494,6 +1635,15 @@ export function usePersons(
       }
     } else if (field === 'is_divorced') {
       item.is_divorced = Boolean(val);
+    } else if (field === 'is_unmarried') {
+      item.is_unmarried = Boolean(val);
+    } else if (field === 'is_separated') {
+      item.is_separated = Boolean(val);
+    } else if (field === 'separation_date') {
+      item.separation_date = String(val ?? '');
+      if (item.separation_date.trim()) {
+        item.is_separated = true;
+      }
     }
   }
 
@@ -1505,9 +1655,14 @@ export function usePersons(
       isLoading.value = true;
       await invoke('update_family_marriage', {
         familyId,
-        marriageDate: spData.marriage_date.trim() || null,
-        divorceDate: spData.divorce_date.trim() || null,
-        isDivorced: spData.is_divorced,
+        marriageDate: spData.is_unmarried ? null : spData.marriage_date.trim() || null,
+        marriagePlace: spData.is_unmarried ? null : spData.marriage_place.trim() || null,
+        marriageType: spData.is_unmarried ? null : spData.marriage_type.trim() || null,
+        divorceDate: spData.is_unmarried ? null : spData.divorce_date.trim() || null,
+        isDivorced: spData.is_unmarried ? false : spData.is_divorced,
+        isUnmarried: spData.is_unmarried,
+        isSeparated: spData.is_unmarried ? spData.is_separated : false,
+        separationDate: spData.is_unmarried ? spData.separation_date.trim() || null : null,
       });
       statusMessage.value = t('marriage_saved');
       if (selectedPerson.value) {
@@ -1522,7 +1677,7 @@ export function usePersons(
     }
   }
 
-  async function linkSpouses(partnerId: string, personId?: string) {
+  async function linkSpouses(partnerId: string, personId?: string, isUnmarried?: boolean) {
     const targetId = personId || selectedPerson.value?.id;
     if (!targetId || !partnerId) return;
     relationActionError.value = '';
@@ -1531,6 +1686,7 @@ export function usePersons(
       await invoke('link_spouses', {
         personId: targetId,
         partnerId,
+        isUnmarried: Boolean(isUnmarried),
       });
       statusMessage.value = t('spouses_linked');
       await loadPersons();
@@ -1664,14 +1820,24 @@ export function usePersons(
         const curSp = editedSpouses.value.get(origSp.family_id);
         if (curSp) {
           const mChanged = (curSp.marriage_date.trim() || null) !== (origSp.marriage_date || null);
+          const mpChanged = (curSp.marriage_place.trim() || null) !== (origSp.marriage_place || null);
+          const mtChanged = (curSp.marriage_type.trim() || null) !== (origSp.marriage_type || null);
           const dChanged = (curSp.divorce_date.trim() || null) !== (origSp.divorce_date || null);
           const divChanged = Boolean(curSp.is_divorced) !== Boolean(origSp.is_divorced);
-          if (mChanged || dChanged || divChanged) {
+          const unmChanged = Boolean(curSp.is_unmarried) !== Boolean(origSp.is_unmarried);
+          const sepChanged = Boolean(curSp.is_separated) !== Boolean(origSp.is_separated);
+          const sepDateChanged = (curSp.separation_date.trim() || null) !== (origSp.separation_date || null);
+          if (mChanged || mpChanged || mtChanged || dChanged || divChanged || unmChanged || sepChanged || sepDateChanged) {
             await invoke('update_family_marriage', {
               familyId: origSp.family_id,
-              marriageDate: curSp.marriage_date.trim() || null,
-              divorceDate: curSp.divorce_date.trim() || null,
-              isDivorced: curSp.is_divorced,
+              marriageDate: curSp.is_unmarried ? null : curSp.marriage_date.trim() || null,
+              marriagePlace: curSp.is_unmarried ? null : curSp.marriage_place.trim() || null,
+              marriageType: curSp.is_unmarried ? null : curSp.marriage_type.trim() || null,
+              divorceDate: curSp.is_unmarried ? null : curSp.divorce_date.trim() || null,
+              isDivorced: curSp.is_unmarried ? false : curSp.is_divorced,
+              isUnmarried: curSp.is_unmarried,
+              isSeparated: curSp.is_unmarried ? curSp.is_separated : false,
+              separationDate: curSp.is_unmarried ? curSp.separation_date.trim() || null : null,
             });
             marriageUpdated = true;
           }
@@ -1997,6 +2163,7 @@ export function usePersons(
         deathPlace: payload.deathPlace,
         customId: payload.customId,
         isAutoId: Boolean(payload.isAutoId),
+        isUnmarried: Boolean(payload.isUnmarried || payload.relationType === 'unmarried_partner'),
       });
 
       // Zusätzliche Tabellenfelder (z. B. Religion, Beruf, Wohnort, Taufe, Bestattung, Notiz, Quelle etc.) speichern

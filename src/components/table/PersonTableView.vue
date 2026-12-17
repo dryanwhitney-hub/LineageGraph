@@ -67,7 +67,7 @@ const emit = defineEmits<{
   'update:branchIncludeSubBranches': [val: boolean];
   'clear-all-filters': [];
   'clear-save-error': [];
-  'link-spouses': [payload: { personId: string; partnerId: string }];
+  'link-spouses': [payload: { personId: string; partnerId: string; isUnmarried: boolean }];
   'unlink-family': [payload: { personId: string; familyId: string }];
   'add-child-link': [payload: { parentId: string; childId: string }];
   'remove-child-link': [payload: { parentId: string; childId: string }];
@@ -98,6 +98,19 @@ function selectBranchFilter(val: string) {
 function getAssignedBranch(person: Person): ResolvedLineageBranch | null {
   if (!props.activeProbandTab || !props.branchIndex) return null;
   return props.branchIndex.personToBranchMap.get(person.id) ?? null;
+}
+
+function formatRestrictionTooltip(resn?: string | null): string {
+  if (!resn) return '';
+  const tokens = resn
+    .split(',')
+    .map(s => s.trim().toUpperCase())
+    .filter(Boolean);
+  const lines: string[] = [];
+  if (tokens.includes('LOCKED')) lines.push(`🔐 ${t('ged_resn_locked')}: ${t('ged_resn_locked_tooltip')}`);
+  if (tokens.includes('CONFIDENTIAL')) lines.push(`🛡️ ${t('ged_resn_confidential')}: ${t('ged_resn_confidential_tooltip')}`);
+  if (tokens.includes('PRIVACY')) lines.push(`🔒 ${t('ged_resn_privacy')}: ${t('ged_resn_privacy_tooltip')}`);
+  return lines.join('\n') || resn;
 }
 
 function getBranchTooltip(br: ResolvedLineageBranch): string {
@@ -162,6 +175,31 @@ function getPersonShortName(id: string): string {
   return name || id;
 }
 
+function getSpouseSymbol(sp: SpouseConnection): string {
+  if (sp.is_unmarried) return '⚯';
+  if (sp.is_divorced || sp.divorce_date) return '⚮';
+  return '⚭';
+}
+
+function getSpouseTooltip(sp: SpouseConnection): string {
+  if (sp.is_unmarried) {
+    const parts = [`⚯ ${t('unmarried_partnership_label')}`];
+    if (sp.is_separated || sp.separation_date) {
+      const sepDate = sp.separation_date ? `: ${formatDisplayDate(sp.separation_date)}` : '';
+      parts.push(`${t('is_separated')}${sepDate}`);
+    }
+    return parts.join(' · ');
+  }
+  const parts: string[] = [];
+  if (sp.date) parts.push(`⚭ ${formatDisplayDate(sp.date)}`);
+  else parts.push('⚭');
+  if (sp.is_divorced || sp.divorce_date) {
+    const divDate = sp.divorce_date ? ` ${formatDisplayDate(sp.divorce_date)}` : '';
+    parts.push(`⚮ ${t('is_divorced')}${divDate}`);
+  }
+  return parts.join(' · ');
+}
+
 // On-Demand Popover-Zustand für Relationen
 const activePopover = ref<{
   type: 'father' | 'mother' | 'spouse' | 'child';
@@ -169,6 +207,7 @@ const activePopover = ref<{
 } | null>(null);
 const popoverCandidateId = ref<string>('');
 const popoverSearch = ref<string>('');
+const popoverIsUnmarried = ref<boolean>(false);
 
 function toggleAddPopover(
   type: 'father' | 'mother' | 'spouse' | 'child',
@@ -179,6 +218,7 @@ function toggleAddPopover(
   } else {
     activePopover.value = { type, personId };
     popoverSearch.value = '';
+    popoverIsUnmarried.value = false;
     if (type === 'father') {
       popoverCandidateId.value = props.editedPersons.get(personId)?.father_id || '';
     } else if (type === 'mother') {
@@ -265,9 +305,14 @@ function confirmSetParent(personId: string, role: 'father' | 'mother') {
 
 function confirmAddSpouse(personId: string) {
   if (!popoverCandidateId.value) return;
-  emit('link-spouses', { personId, partnerId: popoverCandidateId.value });
+  emit('link-spouses', {
+    personId,
+    partnerId: popoverCandidateId.value,
+    isUnmarried: popoverIsUnmarried.value,
+  });
   activePopover.value = null;
   popoverCandidateId.value = '';
+  popoverIsUnmarried.value = false;
 }
 
 function confirmAddChild(personId: string) {
@@ -600,9 +645,9 @@ watch(
                       :key="sp.id"
                       class="table-chip spouse-chip"
                       @click.stop="emit('select-by-id', sp.id)"
-                      :title="sp.date ? '⚭ ' + sp.date : '⚭'"
+                      :title="getSpouseTooltip(sp)"
                     >
-                      ⚭ {{ getPersonShortName(sp.id) }}
+                      {{ getSpouseSymbol(sp) }} {{ getPersonShortName(sp.id) }}
                     </span>
                   </template>
                   <span v-else class="text-muted">-</span>
@@ -620,6 +665,20 @@ watch(
                   </template>
                   <span v-else class="text-muted">-</span>
                 </div>
+                <span v-else-if="col.key === 'surname'">
+                  <span
+                    v-if="person.restriction?.toUpperCase().includes('LOCKED')"
+                    :title="formatRestrictionTooltip(person.restriction)"
+                  >🔐 </span>
+                  <span
+                    v-else-if="person.restriction"
+                    :title="formatRestrictionTooltip(person.restriction)"
+                  >🔒 </span>
+                  {{ getPersonAttr(person, col.key) || '-' }}
+                </span>
+                <span v-else-if="col.key === 'restriction'" :title="formatRestrictionTooltip(person.restriction)">
+                  {{ person.restriction || '-' }}
+                </span>
                 <span v-else-if="col.isDate || col.key.includes('date') || col.key === 'chan'">
                   {{ formatDisplayDate(getPersonAttr(person, col.key)) || '-' }}
                 </span>
@@ -627,7 +686,7 @@ watch(
                   {{ getPersonAttr(person, col.key) || (col.key === 'given_name' ? 'N.N.' : '-') }}
                 </span>
               </template>
-              <template v-else-if="editedPersons.get(person.id)">
+              <template v-else-if="editedPersons.get(person.id) && !person.restriction?.toUpperCase().includes('LOCKED')">
                 <select
                   v-if="col.key === 'sex'"
                   :value="editedPersons.get(person.id)!.sex || 'U'"
@@ -642,6 +701,7 @@ watch(
                 >
                   <option value="M">M</option>
                   <option value="F">F</option>
+                  <option value="X">X</option>
                   <option value="U">U</option>
                 </select>
 
@@ -781,8 +841,8 @@ watch(
                       :key="sp.id"
                       class="table-chip spouse-chip"
                     >
-                      <span class="chip-label" @click.stop="emit('select-by-id', sp.id)">
-                        ⚭ {{ getPersonShortName(sp.id) }}
+                      <span class="chip-label" @click.stop="emit('select-by-id', sp.id)" :title="getSpouseTooltip(sp)">
+                        {{ getSpouseSymbol(sp) }} {{ getPersonShortName(sp.id) }}
                       </span>
                       <button
                         type="button"
@@ -808,10 +868,28 @@ watch(
                     @click.stop
                   >
                     <div class="popover-header">
-                      <span>⚭ {{ t('btn_add_spouse') }}</span>
+                      <span>{{ popoverIsUnmarried ? '⚯' : '⚭' }} {{ t('btn_add_spouse') }}</span>
                       <button type="button" class="btn-popover-close" @click="activePopover = null">✕</button>
                     </div>
                     <div class="popover-body">
+                      <div class="partner-mode-toggle" role="group" :aria-label="t('btn_add_spouse')">
+                        <button
+                          type="button"
+                          class="partner-mode-btn"
+                          :class="{ active: !popoverIsUnmarried }"
+                          @click.stop="popoverIsUnmarried = false"
+                        >
+                          ⚭ {{ t('partner_mode_marriage') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="partner-mode-btn"
+                          :class="{ active: popoverIsUnmarried }"
+                          @click.stop="popoverIsUnmarried = true"
+                        >
+                          ⚯ {{ t('partner_mode_unmarried') }}
+                        </button>
+                      </div>
                       <input
                         v-model="popoverSearch"
                         type="text"
@@ -973,6 +1051,12 @@ watch(
                   "
                   @click.stop
                 />
+              </template>
+              <template v-else>
+                <span :title="t('ged7_locked_table_hint')">
+                  <template v-if="col.key === 'surname'">🔐 </template>
+                  {{ getPersonAttr(person, col.key) || '-' }}
+                </span>
               </template>
             </td>
           </template>
@@ -1612,6 +1696,28 @@ tbody tr.active td:first-child {
   position: relative;
   display: inline-block;
   width: 100%;
+}
+.partner-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+.partner-mode-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  border-radius: 5px;
+  padding: 0.22rem 0.35rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.partner-mode-btn.active {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #7dd3fc;
 }
 .table-chip {
   display: inline-flex;

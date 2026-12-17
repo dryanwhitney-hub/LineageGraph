@@ -461,21 +461,29 @@ export function resolveGenealogyTree(
         ? `${partner.given_name || ''} ${partner.surname || ''}`.trim() || 'N.N.'
         : 'N.N.';
 
+      const isUnmarried = Boolean(sp.is_unmarried);
       const mDatePart =
-        doc.cardConfig.showMarriageDate && sp.date
+        !isUnmarried && doc.cardConfig.showMarriageDate && sp.date
           ? formatLocalizedDate(sp.date, locale, onlyYears)
           : '';
       const mPlacePart =
-        doc.cardConfig.showMarriagePlace && sp.place ? sp.place.trim() : '';
+        !isUnmarried && doc.cardConfig.showMarriagePlace && sp.place ? sp.place.trim() : '';
       const marrText =
         mDatePart || mPlacePart
           ? `⚭ ${mDatePart}${mDatePart && mPlacePart ? ` (${mPlacePart})` : mPlacePart}`
           : undefined;
       let divText: string | undefined;
-      if (sp.is_divorced || sp.divorce_date) {
+      if (!isUnmarried && (sp.is_divorced || sp.divorce_date)) {
         divText = sp.divorce_date
           ? `⚮ ${formatLocalizedDate(sp.divorce_date, locale, onlyYears)}`
           : `⚮ ${tLocale('genealogy_divorced_abbr', locale)}`;
+      }
+      let separationText: string | undefined;
+      if (isUnmarried && (sp.is_separated || sp.separation_date)) {
+        const sepAbbr = tLocale('genealogy_separated_abbr', locale);
+        separationText = sp.separation_date
+          ? `⚯ ${sepAbbr} ${formatLocalizedDate(sp.separation_date, locale, onlyYears)}`
+          : `⚯ ${sepAbbr}`;
       }
 
       const bDatePart =
@@ -520,8 +528,10 @@ export function resolveGenealogyTree(
           partnerMeta?.henryCode ||
           globalHenryByPerson.get(sp.id) ||
           partner?.proband_data?.[stammahnId]?.henry_code,
+        isUnmarried,
         marriageText: marrText,
         divorceText: divText,
+        separationText,
         birthText,
         deathText,
         implexTargetParentId: impOutgoing ? impOutgoing.activeParentId : impIncoming ? impIncoming.otherParentId : undefined,

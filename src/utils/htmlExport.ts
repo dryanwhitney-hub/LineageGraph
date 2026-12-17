@@ -62,15 +62,19 @@ const HTML_EXPORT_KEYS = [
   'father',
   'mother',
   'spouse',
+  'partner',
   'spouseOf',
   'marriage',
+  'unmarriedPartnership',
   'divorce',
   'divorcedLabel',
+  'separated',
   'yesLabel',
   'inPlace',
   'onDate',
   'marriedWith',
   'divorcedShort',
+  'separatedShort',
   'unknown',
   'mobileDetailsBtn',
   'menuBtn',
@@ -127,6 +131,9 @@ export interface ExportSpouseConnection {
   place: string | null;
   divorce_date: string | null;
   is_divorced: boolean;
+  is_unmarried?: boolean;
+  is_separated?: boolean;
+  separation_date?: string | null;
 }
 
 export interface ExportPersonInput {
@@ -146,6 +153,9 @@ export interface ExportPersonInput {
 export interface ExportSpouseNode {
   order: number;
   name: string;
+  is_unmarried: boolean;
+  is_separated: boolean;
+  separation_date: string;
   marriage_date: string;
   marriage_place: string;
   divorce_date: string;
@@ -508,7 +518,10 @@ export function buildInteractiveExportTree(
 
     // Spouses
     const spousesList: ExportSpouseNode[] = (p.spouses || []).map((spConn, idx) => {
-      marriageCount++;
+      const isUnmarried = Boolean(spConn.is_unmarried);
+      if (!isUnmarried) {
+        marriageCount++;
+      }
       const spPerson = personMap.get(spConn.id);
       const spName = getFullName(spPerson, 'Unbekannt');
       const spCode = henryCodeMap.get(spConn.id)?.code || '';
@@ -522,13 +535,18 @@ export function buildInteractiveExportTree(
       }
 
       const rawDivDate = (spConn.divorce_date || '').trim();
-      const divorceDateVal = rawDivDate || (spConn.is_divorced ? 'Y' : '');
+      const divorceDateVal = isUnmarried ? '' : rawDivDate || (spConn.is_divorced ? 'Y' : '');
+      const rawSepDate = (spConn.separation_date || '').trim();
+      const separationDateVal = isUnmarried ? rawSepDate || (spConn.is_separated ? 'Y' : '') : '';
 
       return {
         order: idx + 1,
         name: spName,
-        marriage_date: spConn.date || '',
-        marriage_place: spConn.place || '',
+        is_unmarried: isUnmarried,
+        is_separated: Boolean(isUnmarried && (spConn.is_separated || rawSepDate)),
+        separation_date: separationDateVal,
+        marriage_date: isUnmarried ? '' : spConn.date || '',
+        marriage_place: isUnmarried ? '' : spConn.place || '',
         divorce_date: divorceDateVal,
         birth_date: spPerson?.birth_date || '',
         birth_place: spPerson?.birth_place || '',
@@ -2781,24 +2799,43 @@ function getSpouseLines(data) {
                     if (!showSpouses || !data.spouses || data.spouses.length === 0) return [];
                     return data.spouses.map((sp, idx) => {
                         let prefix = data.spouses.length > 1 ? \`(\${idx + 1}) \` : "";
-                        let text = \`\${prefix}⚭ \${sp.name}\`;
+                        let sym = sp.is_unmarried ? "⚯" : (sp.divorce_date ? "⚮" : "⚭");
+                        let text = \`\${prefix}\${sym} \${sp.name}\`;
                         let details = [];
-                        if (sp.marriage_date) details.push(\`⚭ \${localizeDateStr(sp.marriage_date)}\`);
-
-                        if (sp.divorce_date) {
-                            let divYear = sp.divorce_date.trim();
-                            if (divYear.toUpperCase() === "Y") {
-                                details.push(\`\${t("divorcedShort").trim()}\`);
-                            } else {
-                                let m = divYear.match(/(1[4-9]\\d{2}|20\\d{2})/);
-                                let divStr = m ? m[1] : localizeDateStr(sp.divorce_date);
-                                details.push(\`\${t("divorcedShort")}\${divStr}\`);
+                        if (sp.is_unmarried) {
+                            if (sp.separation_date) {
+                                let sepYear = sp.separation_date.trim();
+                                if (sepYear.toUpperCase() === "Y") {
+                                    details.push(\`\${t("separatedShort").trim()}\`);
+                                } else {
+                                    let m = sepYear.match(/(1[4-9]\\d{2}|20\\d{2})/);
+                                    let sepStr = m ? m[1] : localizeDateStr(sp.separation_date);
+                                    details.push(\`\${t("separatedShort")}\${sepStr}\`);
+                                }
+                            } else if (sp.death_date) {
+                                let dYear = sp.death_date;
+                                let m = dYear.match(/(1[4-9]\\d{2}|20\\d{2})/);
+                                let dStr = m ? m[1] : localizeDateStr(sp.death_date);
+                                details.push(\`† \${dStr}\`);
                             }
-                        } else if (sp.death_date) {
-                            let dYear = sp.death_date;
-                            let m = dYear.match(/(1[4-9]\\d{2}|20\\d{2})/);
-                            let dStr = m ? m[1] : localizeDateStr(sp.death_date);
-                            details.push(\`† \${dStr}\`);
+                        } else {
+                            if (sp.marriage_date) details.push(\`⚭ \${localizeDateStr(sp.marriage_date)}\`);
+
+                            if (sp.divorce_date) {
+                                let divYear = sp.divorce_date.trim();
+                                if (divYear.toUpperCase() === "Y") {
+                                    details.push(\`\${t("divorcedShort").trim()}\`);
+                                } else {
+                                    let m = divYear.match(/(1[4-9]\\d{2}|20\\d{2})/);
+                                    let divStr = m ? m[1] : localizeDateStr(sp.divorce_date);
+                                    details.push(\`\${t("divorcedShort")}\${divStr}\`);
+                                }
+                            } else if (sp.death_date) {
+                                let dYear = sp.death_date;
+                                let m = dYear.match(/(1[4-9]\\d{2}|20\\d{2})/);
+                                let dStr = m ? m[1] : localizeDateStr(sp.death_date);
+                                details.push(\`† \${dStr}\`);
+                            }
                         }
                         if (details.length > 0) text += \` (\${details.join(", ")})\`;
                         return text;
@@ -3367,21 +3404,29 @@ function renderDetails(p) {
                         html += \`<div class="section-title">\${t("secMarriages")} (\${p.spouses.length})</div>\`;
                         p.spouses.forEach((sp, idx) => {
                             const prefix = p.spouses.length > 1 ? \`(\${sp.order}) \` : "";
-                            const mInfo = [localizeDateStr(sp.marriage_date) ? \`\${t("onDate")} \${localizeDateStr(sp.marriage_date)}\` : "", sp.marriage_place ? \`\${inWord} \${sp.marriage_place}\` : ""].filter(Boolean).join(" ");
+                            const spSym = sp.is_unmarried ? "⚯" : (sp.divorce_date ? "⚮" : "⚭");
+                            const spRoleLabel = sp.is_unmarried ? t("partner") : t("spouse");
+                            const mInfo = sp.is_unmarried
+                                ? t("unmarriedPartnership")
+                                : [localizeDateStr(sp.marriage_date) ? \`\${t("onDate")} \${localizeDateStr(sp.marriage_date)}\` : "", sp.marriage_place ? \`\${inWord} \${sp.marriage_place}\` : ""].filter(Boolean).join(" ");
 
                             let divStr = "";
-                            if (sp.divorce_date) {
+                            if (!sp.is_unmarried && sp.divorce_date) {
                                 divStr = sp.divorce_date.toUpperCase() === "Y" ? t("yesLabel") : localizeDateStr(sp.divorce_date);
+                            }
+                            let sepStr = "";
+                            if (sp.is_unmarried && sp.separation_date) {
+                                sepStr = sp.separation_date.toUpperCase() === "Y" ? t("yesLabel") : localizeDateStr(sp.separation_date);
                             }
 
                             const spB = [localizeDateStr(sp.birth_date), sp.birth_place ? \`\${inWord} \${sp.birth_place}\` : ""].filter(Boolean).join(" ");
                             const spD = [localizeDateStr(sp.death_date), sp.death_place ? \`\${inWord} \${sp.death_place}\` : ""].filter(Boolean).join(" ");
 
                             html += \`<div class="spouse-card" data-spouse-index="\${idx}">
-                                <div class="sp-title">\${prefix}⚭ \${t("spouse")}: \${escapeHtml(sp.name)}</div>
+                                <div class="sp-title">\${prefix}\${spSym} \${spRoleLabel}: \${escapeHtml(sp.name)}</div>
                                 <div class="info-grid">
-                                    \${addInfoRow(t("marriage"), mInfo)}
-                                    \${addInfoRow(t("divorce"), divStr)}
+                                    \${addInfoRow(sp.is_unmarried ? t("partner") : t("marriage"), mInfo)}
+                                    \${sp.is_unmarried ? addInfoRow(t("separated"), sepStr) : addInfoRow(t("divorce"), divStr)}
                                     \${addInfoRow(t("birth"), spB)}
                                     \${addInfoRow(t("death"), spD)}
                                     \${addPersonLinkRow(t("father"), sp.father, null)}

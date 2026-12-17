@@ -431,10 +431,139 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
     }
 
     ensure_design_v3_schema(&conn)?;
+    ensure_gedcom7_schema(&conn)?;
 
     let _ = crate::design_repo::migrate_legacy_design_layouts(&conn);
 
     Ok(conn)
+}
+
+/// Idempotente Migration für GEDCOM 7.0.x Strukturen (Phase 1+2):
+/// Mehrfachnamen, typisierte Ereignisse/Attribute/NO-Aussagen, PEDI/STAT,
+/// Assoziationen (ASSO+ROLE), externe IDs (EXID/REFN) und Datenschutz (RESN).
+pub fn ensure_gedcom7_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS person_names (
+            id TEXT PRIMARY KEY,
+            person_id TEXT NOT NULL,
+            is_primary INTEGER NOT NULL DEFAULT 0,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            full_value TEXT,
+            name_type TEXT,
+            type_phrase TEXT,
+            given_name TEXT,
+            surname TEXT,
+            prefix TEXT,
+            nickname TEXT,
+            surname_prefix TEXT,
+            suffix TEXT,
+            lang TEXT,
+            json_data TEXT NOT NULL DEFAULT '{}',
+            FOREIGN KEY (person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_person_names_person ON person_names(person_id);
+
+        CREATE TABLE IF NOT EXISTS associations (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            owner_type TEXT NOT NULL DEFAULT 'INDI',
+            event_id TEXT,
+            target_person_id TEXT,
+            target_phrase TEXT,
+            role TEXT,
+            role_phrase TEXT,
+            notes TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_associations_owner ON associations(owner_id, owner_type);
+        CREATE INDEX IF NOT EXISTS idx_associations_target ON associations(target_person_id);
+
+        CREATE TABLE IF NOT EXISTS external_ids (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            owner_type TEXT NOT NULL DEFAULT 'INDI',
+            kind TEXT NOT NULL,
+            value TEXT NOT NULL,
+            type_uri TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_external_ids_owner ON external_ids(owner_id, owner_type);
+        CREATE INDEX IF NOT EXISTS idx_events_owner ON events(owner_id, owner_type);
+        ",
+    )?;
+
+    let ind_cols = table_column_names(conn, "individuals")?;
+    if !ind_cols.contains("restriction") {
+        conn.execute("ALTER TABLE individuals ADD COLUMN restriction TEXT", [])?;
+    }
+    if !ind_cols.contains("uid") {
+        conn.execute("ALTER TABLE individuals ADD COLUMN uid TEXT", [])?;
+    }
+
+    let fam_cols = table_column_names(conn, "families")?;
+    if !fam_cols.contains("marriage_place") {
+        conn.execute("ALTER TABLE families ADD COLUMN marriage_place TEXT", [])?;
+    }
+    if !fam_cols.contains("marriage_type") {
+        conn.execute("ALTER TABLE families ADD COLUMN marriage_type TEXT", [])?;
+    }
+    if !fam_cols.contains("restriction") {
+        conn.execute("ALTER TABLE families ADD COLUMN restriction TEXT", [])?;
+    }
+    if !fam_cols.contains("is_unmarried") {
+        conn.execute(
+            "ALTER TABLE families ADD COLUMN is_unmarried INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !fam_cols.contains("is_separated") {
+        conn.execute(
+            "ALTER TABLE families ADD COLUMN is_separated INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !fam_cols.contains("separation_date") {
+        conn.execute("ALTER TABLE families ADD COLUMN separation_date TEXT", [])?;
+    }
+
+    let pc_cols = table_column_names(conn, "parent_child")?;
+    if !pc_cols.contains("pedigree") {
+        conn.execute(
+            "ALTER TABLE parent_child ADD COLUMN pedigree TEXT DEFAULT 'BIRTH'",
+            [],
+        )?;
+    }
+    if !pc_cols.contains("pedigree_phrase") {
+        conn.execute(
+            "ALTER TABLE parent_child ADD COLUMN pedigree_phrase TEXT",
+            [],
+        )?;
+    }
+    if !pc_cols.contains("status") {
+        conn.execute("ALTER TABLE parent_child ADD COLUMN status TEXT", [])?;
+    }
+
+    let ev_cols = table_column_names(conn, "events")?;
+    for (col, ddl) in [
+        ("event_kind", "ALTER TABLE events ADD COLUMN event_kind TEXT NOT NULL DEFAULT 'event'"),
+        ("event_type", "ALTER TABLE events ADD COLUMN event_type TEXT"),
+        ("value_text", "ALTER TABLE events ADD COLUMN value_text TEXT"),
+        ("sort_date", "ALTER TABLE events ADD COLUMN sort_date TEXT"),
+        ("date_time", "ALTER TABLE events ADD COLUMN date_time TEXT"),
+        ("place_lat", "ALTER TABLE events ADD COLUMN place_lat REAL"),
+        ("place_lng", "ALTER TABLE events ADD COLUMN place_lng REAL"),
+        ("cause", "ALTER TABLE events ADD COLUMN cause TEXT"),
+        ("age", "ALTER TABLE events ADD COLUMN age TEXT"),
+        ("agency", "ALTER TABLE events ADD COLUMN agency TEXT"),
+        ("restriction", "ALTER TABLE events ADD COLUMN restriction TEXT"),
+        ("is_primary", "ALTER TABLE events ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0"),
+        ("sort_order", "ALTER TABLE events ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !ev_cols.contains(col) {
+            conn.execute(ddl, [])?;
+        }
+    }
+
+    Ok(())
 }
 
 fn table_column_names(conn: &Connection, table_name: &str) -> Result<HashSet<String>> {

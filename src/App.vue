@@ -1097,7 +1097,7 @@ onUnmounted(() => {
         @sort="sortBy"
         @clear-all-filters="clearAllColumnFilters"
         @clear-save-error="saveErrorAlert = ''"
-        @link-spouses="({ personId, partnerId }) => linkSpouses(partnerId, personId)"
+        @link-spouses="({ personId, partnerId, isUnmarried }) => linkSpouses(partnerId, personId, isUnmarried)"
         @unlink-family="({ personId, familyId }) => unlinkFamily(familyId, personId)"
         @add-child-link="({ parentId, childId }) => addChildLink(childId, parentId)"
         @remove-child-link="({ parentId, childId }) => removeChildLink(childId, parentId)"
@@ -1271,7 +1271,7 @@ onUnmounted(() => {
         @save-parents="savePersonParents"
         @update-spouse="({ familyId, field, value }) => setSpouseAttr(familyId, field, value)"
         @save-marriage="familyId => saveMarriageDetails(familyId)"
-        @link-spouses="partnerId => linkSpouses(partnerId)"
+        @link-spouses="({ partnerId, isUnmarried }) => linkSpouses(partnerId, undefined, isUnmarried)"
         @unlink-family="familyId => unlinkFamily(familyId)"
         @add-child-link="childId => addChildLink(childId)"
         @remove-child-link="childId => removeChildLink(childId)"
@@ -1279,6 +1279,7 @@ onUnmounted(() => {
         @start-shortest-path="startShortestPathTo"
         @delete-person="pid => handleRequestDeletePerson(pid)"
         @merge-person="pid => handleOpenMergeForPerson(pid)"
+        @refresh-details="async () => { await loadPersons(); if (selectedPerson) await loadDetails(selectedPerson.id); }"
       />
       </div>
       </div>

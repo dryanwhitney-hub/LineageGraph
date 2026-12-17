@@ -8,8 +8,8 @@ import {
 } from '../domain/lineage/branchHierarchy';
 
 interface ProbandData { henry_code: string; generation: number; }
-interface SpouseConnection { id: string; date: string | null; place: string | null; divorce_date: string | null; is_divorced: boolean; }
-interface RelationInfo { type: 'spouse' | 'parent'; partner_id?: string | null; date?: string | null; place?: string | null; is_divorced?: boolean; divorce_date?: string | null; }
+interface SpouseConnection { id: string; date: string | null; place: string | null; divorce_date: string | null; is_divorced: boolean; is_unmarried?: boolean; is_separated?: boolean; separation_date?: string | null; }
+interface RelationInfo { type: 'spouse' | 'parent'; partner_id?: string | null; date?: string | null; place?: string | null; is_divorced?: boolean; divorce_date?: string | null; is_unmarried?: boolean; is_separated?: boolean; separation_date?: string | null; }
 
 interface Person {
   id: string; 
@@ -24,6 +24,9 @@ interface Person {
   gedcom_extra: Record<string, any>;
   spouses: SpouseConnection[]; 
   parent_ids: string[];
+  restriction?: string | null;
+  alt_names_summary?: string | null;
+  primary_pedigree?: string | null;
 }
 
 interface TreeNodeData {
@@ -55,7 +58,21 @@ const props = defineProps<{
   branchById?: Map<string, ResolvedLineageBranch>;
 }>();
 
-const { locale } = useI18n();
+const { t, locale } = useI18n();
+
+const restrictionTooltip = computed(() => {
+  const resn = props.node.person.restriction;
+  if (!resn) return '';
+  const tokens = resn
+    .split(',')
+    .map(s => s.trim().toUpperCase())
+    .filter(Boolean);
+  const lines: string[] = [];
+  if (tokens.includes('LOCKED')) lines.push(`🔐 ${t('ged_resn_locked')}: ${t('ged_resn_locked_tooltip')}`);
+  if (tokens.includes('CONFIDENTIAL')) lines.push(`🛡️ ${t('ged_resn_confidential')}: ${t('ged_resn_confidential_tooltip')}`);
+  if (tokens.includes('PRIVACY')) lines.push(`🔒 ${t('ged_resn_privacy')}: ${t('ged_resn_privacy_tooltip')}`);
+  return lines.join('\n') || resn;
+});
 
 const emit = defineEmits<{
   (e: 'select', person: Person): void;
@@ -74,9 +91,14 @@ const parentsListRef = ref<HTMLElement | null>(null);
 const spousesListRef = ref<HTMLElement | null>(null);
 const childrenListRef = ref<HTMLElement | null>(null);
 
+interface StyledSpousePath {
+  d: string;
+  style: 'solid' | 'dashed' | 'dotted';
+}
+
 const mainPaths = ref<string[]>([]);
 const mainArrows = ref<ArrowPoint[]>([]);
-const spousePaths = ref<string[]>([]);
+const spousePaths = ref<StyledSpousePath[]>([]);
 const spouseArrows = ref<ArrowPoint[]>([]);
 const highlightPaths = ref<string[]>([]);
 const highlightArrows = ref<ArrowPoint[]>([]);
@@ -88,17 +110,30 @@ const hasMarriageInfo = computed(() => {
   if (props.node.side_branch_type !== 'spouse') return false;
   const r = props.node.relation_info;
   return Boolean(
+    r?.is_unmarried ||
     r?.date ||
     r?.place ||
     r?.is_divorced ||
     r?.divorce_date ||
+    r?.is_separated ||
+    r?.separation_date ||
     props.node.person.death_date
   );
 });
 
-const marriageDatePlaceText = computed(() => {
+const isUnmarriedRelation = computed(() => Boolean(props.node.relation_info?.is_unmarried));
+
+const separationText = computed(() => {
   const r = props.node.relation_info;
   if (!r) return '';
+  if (r.separation_date) return `${t('genealogy_separated_abbr')} ${formatDisplayDate(r.separation_date)}`;
+  if (r.is_separated) return t('genealogy_separated_abbr');
+  return '';
+});
+
+const marriageDatePlaceText = computed(() => {
+  const r = props.node.relation_info;
+  if (!r || r.is_unmarried) return '';
   const parts: string[] = [];
   if (r.date) parts.push(formatDisplayDate(r.date));
   if (r.place) parts.push(r.place);
@@ -107,7 +142,7 @@ const marriageDatePlaceText = computed(() => {
 
 const divorceText = computed(() => {
   const r = props.node.relation_info;
-  if (!r) return '';
+  if (!r || r.is_unmarried) return '';
   if (r.divorce_date) return `gesch. ${formatDisplayDate(r.divorce_date)}`;
   if (r.is_divorced) return 'gesch.';
   return '';
@@ -203,7 +238,7 @@ function updateConnectors() {
 
   const newMainPaths: string[] = [];
   const newMainArrows: ArrowPoint[] = [];
-  const newSpousePaths: string[] = [];
+  const newSpousePaths: StyledSpousePath[] = [];
   const newSpouseArrows: ArrowPoint[] = [];
   const newHighlightPaths: string[] = [];
   const newHighlightArrows: ArrowPoint[] = [];
@@ -246,10 +281,11 @@ function updateConnectors() {
     }
   }
 
-  // 2. Seitliche Verbindung zu Ehepartnern (rechts neben der Hauptbox, farblich abgesetzt)
+  // 2. Seitliche Verbindung zu Ehepartnern / Partnern (rechts neben der Hauptbox, farblich abgesetzt)
   interface MeasuredSpouse {
     personId: string;
     box: ReturnType<typeof getRelativeBox>;
+    lineStyle: 'solid' | 'dashed' | 'dotted';
   }
   const measuredSpouses: MeasuredSpouse[] = [];
   let maxSpouseBottom = mainBox.bottom;
@@ -262,7 +298,13 @@ function updateConnectors() {
       const spouseNodeData = props.node.spouse_nodes[idx];
       if (sCard && spouseNodeData) {
         const sBox = getRelativeBox(sCard, rootEl, scale);
-        measuredSpouses.push({ personId: spouseNodeData.person.id, box: sBox });
+        const rel = spouseNodeData.relation_info;
+        const lineStyle: 'solid' | 'dashed' | 'dotted' = rel?.is_unmarried
+          ? rel.is_separated || rel.separation_date
+            ? 'dotted'
+            : 'dashed'
+          : 'solid';
+        measuredSpouses.push({ personId: spouseNodeData.person.id, box: sBox, lineStyle });
         if (sBox.bottom > maxSpouseBottom) maxSpouseBottom = sBox.bottom;
         if (sBox.right > maxSpouseRight) maxSpouseRight = sBox.right;
       }
@@ -270,12 +312,22 @@ function updateConnectors() {
 
     if (measuredSpouses.length > 0) {
       const spouseLineY = mainBox.top + 14;
-      const lastSpouseCenterX = Math.max(...measuredSpouses.map(s => s.box.centerX));
-      // Horizontale Linie von der rechten Kante der Hauptbox bis zum letzten Ehepartner
-      newSpousePaths.push(`M ${mainBox.right} ${spouseLineY} L ${lastSpouseCenterX} ${spouseLineY}`);
-      // Vertikale Abzweigung nach unten in jeden Ehepartner mit Pfeilspitze
-      measuredSpouses.forEach(s => {
-        newSpousePaths.push(`M ${s.box.centerX} ${spouseLineY} L ${s.box.centerX} ${s.box.top}`);
+      const sortedByX = [...measuredSpouses].sort((a, b) => a.box.centerX - b.box.centerX);
+      let prevX = mainBox.right;
+      // Horizontale Segmente von der rechten Kante der Hauptbox zu jedem Partner (Linienstil je Partnerstatus)
+      sortedByX.forEach(s => {
+        if (s.box.centerX > prevX) {
+          newSpousePaths.push({
+            d: `M ${prevX} ${spouseLineY} L ${s.box.centerX} ${spouseLineY}`,
+            style: s.lineStyle,
+          });
+          prevX = s.box.centerX;
+        }
+        // Vertikale Abzweigung nach unten in jeden Partner mit Pfeilspitze
+        newSpousePaths.push({
+          d: `M ${s.box.centerX} ${spouseLineY} L ${s.box.centerX} ${s.box.top}`,
+          style: s.lineStyle,
+        });
         newSpouseArrows.push({ x: s.box.centerX, y: s.box.top });
         if (isMainHighlighted && props.highlightedPathIds?.has(s.personId)) {
           newHighlightPaths.push(`M ${mainBox.right} ${spouseLineY} L ${s.box.centerX} ${spouseLineY}`);
@@ -393,16 +445,16 @@ function updateConnectors() {
           const minSX = Math.min(...allSpouseChildX);
           const maxSX = Math.max(...allSpouseChildX);
 
-          // Vertikal von der Mitte der Ehepartner-Unterkante bis zur horizontalen Verteilungslinie
-          newSpousePaths.push(`M ${s.box.centerX} ${s.box.bottom} L ${s.box.centerX} ${barY}`);
+          // Vertikal von der Mitte der Ehepartner-Unterkante bis zur horizontalen Verteilungslinie (Kinderlinien bleiben durchgezogen)
+          newSpousePaths.push({ d: `M ${s.box.centerX} ${s.box.bottom} L ${s.box.centerX} ${barY}`, style: 'solid' });
           // Horizontal zu den zugehörigen Kindern
           if (maxSX > minSX) {
-            newSpousePaths.push(`M ${minSX} ${barY} L ${maxSX} ${barY}`);
+            newSpousePaths.push({ d: `M ${minSX} ${barY} L ${maxSX} ${barY}`, style: 'solid' });
           }
           // Vertikal nach unten auf jedes zugehörige Kind mit Pfeilspitze
           spouseChildren.forEach((c, cIdx) => {
             const tx = childTargetXs[cIdx];
-            newSpousePaths.push(`M ${tx} ${barY} L ${tx} ${c.box.top}`);
+            newSpousePaths.push({ d: `M ${tx} ${barY} L ${tx} ${c.box.top}`, style: 'solid' });
             newSpouseArrows.push({ x: tx, y: c.box.top });
           });
 
@@ -520,10 +572,14 @@ watch(
     >
       <!-- Ehepartner- & Ehepartner-Kind-Linien (farblich abgesetzt im Hintergrund) -->
       <path
-        v-for="(d, idx) in spousePaths"
+        v-for="(spPath, idx) in spousePaths"
         :key="'sp-path-' + idx"
-        :d="d"
+        :d="spPath.d"
         class="connector-line-spouse"
+        :class="{
+          'is-dashed': spPath.style === 'dashed',
+          'is-dotted': spPath.style === 'dotted'
+        }"
       />
       <polygon
         v-for="(pt, idx) in spouseArrows"
@@ -561,18 +617,28 @@ watch(
       />
     </svg>
 
-    <!-- Info-Box für die Ehedaten auf der Verbindungslinie zum Ehepartner (farblich passend zur Ehepartner-Linie) -->
+    <!-- Info-Box für die Partnerschafts-/Ehedaten auf der Verbindungslinie zum Partner -->
     <div v-if="node.side_branch_type === 'spouse'" class="marriage-label-slot">
       <div v-if="hasMarriageInfo" class="marriage-label">
-        <div v-if="marriageDatePlaceText" class="mar-line">
-          ⚭ {{ marriageDatePlaceText }}
-        </div>
-        <div v-if="node.person.death_date" class="mar-line">
-          † {{ formatDisplayDate(node.person.death_date) }}
-        </div>
-        <div v-if="divorceText" class="mar-line">
-          ⚮ {{ divorceText }}
-        </div>
+        <template v-if="isUnmarriedRelation">
+          <div class="mar-line">
+            ⚯<template v-if="separationText"> {{ separationText }}</template>
+          </div>
+          <div v-if="node.person.death_date" class="mar-line">
+            † {{ formatDisplayDate(node.person.death_date) }}
+          </div>
+        </template>
+        <template v-else>
+          <div v-if="marriageDatePlaceText" class="mar-line">
+            ⚭ {{ marriageDatePlaceText }}
+          </div>
+          <div v-if="node.person.death_date" class="mar-line">
+            † {{ formatDisplayDate(node.person.death_date) }}
+          </div>
+          <div v-if="divorceText" class="mar-line">
+            ⚮ {{ divorceText }}
+          </div>
+        </template>
       </div>
     </div>
 
@@ -613,7 +679,9 @@ watch(
               'side-branch-card': node.is_side_branch,
               'spouse-branch-card': node.side_branch_type === 'spouse',
               'path-highlight-card': highlightedPathIds?.has(node.person.id),
-              'branch-anchor-card': isBranchAnchor
+              'branch-anchor-card': isBranchAnchor,
+              'sex-x-card': node.person.sex === 'X',
+              'pedi-non-birth-card': Boolean(node.person.primary_pedigree && node.person.primary_pedigree !== 'BIRTH')
             }"
             :style="branchAccentStyle"
             :title="assignedBranch ? assignedBranchTooltip : undefined"
@@ -656,6 +724,14 @@ watch(
               </div>
             </div>
             <div class="dates">(* {{ formatDisplayDate(node.person.birth_date) || '?' }}<span v-if="node.person.death_date"> - † {{ formatDisplayDate(node.person.death_date) }}</span>)</div>
+            <div v-if="node.person.alt_names_summary || node.person.restriction" class="tree-ged7-meta">
+              <span
+                v-if="node.person.restriction"
+                class="tree-resn-dot"
+                :title="restrictionTooltip"
+              >{{ node.person.restriction.toUpperCase().includes('LOCKED') ? '🔐' : '🔒' }}</span>
+              <span v-if="node.person.alt_names_summary" class="tree-alt-name">{{ node.person.alt_names_summary }}</span>
+            </div>
             
             <div class="side-actions" v-if="!node.is_side_branch && (node.person.spouses.length > 0 || node.spouse_nodes.length > 0)">
               <button @click.stop="emit('toggle-side', node.person.id, 'spouses')" class="side-btn" :class="{ 'active': expandedSideNodes.get(node.person.id)?.spouses }" title="Ehepartner ein-/ausblenden">⚭ {{ Math.max(node.person.spouses.length, node.spouse_nodes.length) }}</button>
@@ -774,6 +850,14 @@ watch(
   stroke-width: 1.6px;
   stroke-linecap: square;
   stroke-linejoin: miter;
+}
+
+.connector-line-spouse.is-dashed {
+  stroke-dasharray: 5 4;
+}
+
+.connector-line-spouse.is-dotted {
+  stroke-dasharray: 2 3;
 }
 
 .connector-arrow-spouse {
@@ -957,6 +1041,25 @@ li.is-side-branch-node {
 .spouse-path-badge:hover { background: #2980b9; }
 
 .dates { font-size: 0.75rem; color: #7f8c8d; margin-bottom: 5px; }
+.tree-ged7-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  color: #64748b;
+  margin-bottom: 4px;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sex-x-card {
+  border-color: #8b5cf6 !important;
+}
+.pedi-non-birth-card {
+  border-style: dashed !important;
+}
 .side-actions { display: flex; justify-content: center; gap: 6px; margin-top: 5px; }
 .side-btn { background: #ecf0f1; border: 1px solid #bdc3c7; border-radius: 4px; font-size: 0.75rem; padding: 2px 8px; cursor: pointer; color: #2c3e50; transition: all 0.2s; }
 .side-btn:hover { background: #dcdde1; }
