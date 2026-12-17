@@ -34,6 +34,30 @@ const tooltip = ref<{ visible: boolean; x: number; y: number; text: string }>({
   text: '',
 });
 
+let tooltipRafId: number | null = null;
+let pendingTooltipX = 0;
+let pendingTooltipY = 0;
+
+function scheduleTooltipMove(x: number, y: number) {
+  pendingTooltipX = x;
+  pendingTooltipY = y;
+  if (tooltipRafId !== null) return;
+  tooltipRafId = requestAnimationFrame(() => {
+    tooltipRafId = null;
+    if (tooltip.value.visible) {
+      tooltip.value.x = pendingTooltipX;
+      tooltip.value.y = pendingTooltipY;
+    }
+  });
+}
+
+function cancelTooltipRaf() {
+  if (tooltipRafId !== null) {
+    cancelAnimationFrame(tooltipRafId);
+    tooltipRafId = null;
+  }
+}
+
 let resizeObserver: ResizeObserver | null = null;
 
 function renderChart() {
@@ -114,11 +138,11 @@ function renderChart() {
         };
       })
       .on('mousemove', (event) => {
-        tooltip.value.x = event.offsetX + 12;
-        tooltip.value.y = event.offsetY - 12;
+        scheduleTooltipMove(event.offsetX + 12, event.offsetY - 12);
       })
       .on('mouseleave', function () {
         d3.select(this).attr('opacity', 1);
+        cancelTooltipRaf();
         tooltip.value.visible = false;
       })
       .on('click', (_, d) => emit('select', d));
@@ -197,11 +221,11 @@ function renderChart() {
         };
       })
       .on('mousemove', (event) => {
-        tooltip.value.x = event.offsetX + 12;
-        tooltip.value.y = event.offsetY - 12;
+        scheduleTooltipMove(event.offsetX + 12, event.offsetY - 12);
       })
       .on('mouseleave', function () {
         d3.select(this).attr('opacity', 1);
+        cancelTooltipRaf();
         tooltip.value.visible = false;
       })
       .on('click', (_, d) => emit('select', d));
@@ -232,6 +256,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelTooltipRaf();
   resizeObserver?.disconnect();
 });
 
@@ -244,7 +269,7 @@ watch(() => [props.data, props.orientation, props.color], renderChart, { deep: t
     <div
       v-if="tooltip.visible"
       class="chart-tooltip"
-      :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"
+      :style="{ transform: `translate3d(${tooltip.x}px, ${tooltip.y}px, 0)` }"
     >
       {{ tooltip.text }}
     </div>
@@ -267,7 +292,10 @@ watch(() => [props.data, props.orientation, props.color], renderChart, { deep: t
 
 .chart-tooltip {
   position: absolute;
+  top: 0;
+  left: 0;
   pointer-events: none;
+  will-change: transform;
   background: #0f172a;
   color: #f8fafc;
   font-size: 0.76rem;

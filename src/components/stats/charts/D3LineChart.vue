@@ -32,6 +32,30 @@ const tooltip = ref<{ visible: boolean; x: number; y: number; text: string }>({
   text: '',
 });
 
+let tooltipRafId: number | null = null;
+let pendingTooltipX = 0;
+let pendingTooltipY = 0;
+
+function scheduleTooltipMove(x: number, y: number) {
+  pendingTooltipX = x;
+  pendingTooltipY = y;
+  if (tooltipRafId !== null) return;
+  tooltipRafId = requestAnimationFrame(() => {
+    tooltipRafId = null;
+    if (tooltip.value.visible) {
+      tooltip.value.x = pendingTooltipX;
+      tooltip.value.y = pendingTooltipY;
+    }
+  });
+}
+
+function cancelTooltipRaf() {
+  if (tooltipRafId !== null) {
+    cancelAnimationFrame(tooltipRafId);
+    tooltipRafId = null;
+  }
+}
+
 const hasPoints = computed(() => props.series.some((s) => s.points.length > 0));
 let resizeObserver: ResizeObserver | null = null;
 
@@ -137,11 +161,11 @@ function renderChart() {
         };
       })
       .on('mousemove', (event) => {
-        tooltip.value.x = event.offsetX + 12;
-        tooltip.value.y = event.offsetY - 12;
+        scheduleTooltipMove(event.offsetX + 12, event.offsetY - 12);
       })
       .on('mouseleave', function () {
         d3.select(this).attr('r', 4.2);
+        cancelTooltipRaf();
         tooltip.value.visible = false;
       })
       .on('click', (_, d) => {
@@ -159,6 +183,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelTooltipRaf();
   resizeObserver?.disconnect();
 });
 
@@ -177,7 +202,7 @@ watch(() => [props.series, props.palette], renderChart, { deep: true });
     <div
       v-if="tooltip.visible"
       class="chart-tooltip"
-      :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"
+      :style="{ transform: `translate3d(${tooltip.x}px, ${tooltip.y}px, 0)` }"
     >
       {{ tooltip.text }}
     </div>
@@ -222,7 +247,10 @@ watch(() => [props.series, props.palette], renderChart, { deep: true });
 
 .chart-tooltip {
   position: absolute;
+  top: 0;
+  left: 0;
   pointer-events: none;
+  will-change: transform;
   background: #0f172a;
   color: #f8fafc;
   font-size: 0.76rem;

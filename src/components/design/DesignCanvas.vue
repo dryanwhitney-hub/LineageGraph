@@ -1832,7 +1832,7 @@ function onMountExistingChange(ev: Event) {
               <button
                 type="button"
                 class="lvl-gap-drag"
-                title="Ebene vertikal ziehen (auch zum Übereinanderschieben von Sub-Ebenen)"
+                :data-tooltip="t('design_tt_level_drag')"
                 @mousedown.stop="startLevelGapDrag(lvl.gapAboveLowerLevel!, $event)"
               >
                 ↕
@@ -1840,7 +1840,7 @@ function onMountExistingChange(ev: Event) {
               <button
                 type="button"
                 class="lvl-gap-btn"
-                title="Abstand zur darüberliegenden Ebene verringern"
+                :data-tooltip="t('design_tt_level_gap_dec')"
                 @click="store.adjustLevelGap(lvl.gapAboveLowerLevel!, -16)"
               >
                 −
@@ -1848,7 +1848,7 @@ function onMountExistingChange(ev: Event) {
               <button
                 type="button"
                 class="lvl-gap-btn"
-                title="Abstand zur darüberliegenden Ebene vergrößern"
+                :data-tooltip="t('design_tt_level_gap_inc')"
                 @click="store.adjustLevelGap(lvl.gapAboveLowerLevel!, 16)"
               >
                 +
@@ -1857,7 +1857,7 @@ function onMountExistingChange(ev: Event) {
                 v-if="lvl.gapAboveDelta"
                 type="button"
                 class="lvl-gap-reset"
-                :title="`Abstand zurücksetzen (${lvl.gapAboveDelta > 0 ? '+' : ''}${Math.round(lvl.gapAboveDelta)} px)`"
+                :data-tooltip="t('design_tt_level_gap_reset', { delta: `${lvl.gapAboveDelta > 0 ? '+' : ''}${Math.round(lvl.gapAboveDelta)}` })"
                 @click="store.resetLevelGap(lvl.gapAboveLowerLevel!)"
               >
                 {{ lvl.gapAboveDelta > 0 ? '+' : '' }}{{ Math.round(lvl.gapAboveDelta) }}px ↺
@@ -2246,7 +2246,7 @@ function onMountExistingChange(ev: Event) {
             type="button"
             class="f-btn floating-details-btn"
             :class="{ 'is-active': isDetailsOpen }"
-            title="Vollständige Personendetails öffnen"
+            :data-tooltip="t('design_tt_open_person_details')"
             @click="emit('open-details', selectedCard.personId)"
           >
             ℹ️ Details
@@ -2363,7 +2363,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Gesamte Gruppe bzw. angedockten Verbund eine Ebene weiter verschieben (Sub-Ebene erstellen)"
+              :data-tooltip="t('design_tt_group_level_fwd')"
               @click="store.shiftGroupLevel(selectedGroup.groupKey, selectedGroup.memberIds, 1)"
             >
               +1
@@ -2371,7 +2371,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Gesamte Gruppe bzw. angedockten Verbund eine Ebene zurücksetzen"
+              :data-tooltip="t('design_tt_group_level_back')"
               :disabled="!canShiftClusterLevelDown"
               @click="store.shiftGroupLevel(selectedGroup.groupKey, selectedGroup.memberIds, -1)"
             >
@@ -2388,7 +2388,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Ebenenabstand verringern (bei Bedarf Sub-Ebenen übereinanderschieben)"
+              :data-tooltip="t('design_tt_band_gap_dec')"
               @click="store.adjustLevelGap(selectedLevelBand.gapAboveLowerLevel!, -16)"
             >
               −
@@ -2396,7 +2396,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Ebenenabstand vergrößern"
+              :data-tooltip="t('design_tt_band_gap_inc')"
               @click="store.adjustLevelGap(selectedLevelBand.gapAboveLowerLevel!, 16)"
             >
               +
@@ -2405,7 +2405,7 @@ function onMountExistingChange(ev: Event) {
               v-if="selectedLevelBand.gapAboveDelta"
               type="button"
               class="f-btn"
-              :title="`Ebenenabstand zurücksetzen (${selectedLevelBand.gapAboveDelta > 0 ? '+' : ''}${Math.round(selectedLevelBand.gapAboveDelta)} px)`"
+              :data-tooltip="t('design_tt_band_gap_reset', { delta: `${selectedLevelBand.gapAboveDelta > 0 ? '+' : ''}${Math.round(selectedLevelBand.gapAboveDelta)}` })"
               @click="store.resetLevelGap(selectedLevelBand.gapAboveLowerLevel!)"
             >
               ↺ {{ selectedLevelBand.gapAboveDelta > 0 ? '+' : '' }}{{ Math.round(selectedLevelBand.gapAboveDelta) }}
@@ -2421,7 +2421,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Links an Nachbargruppe/-Kachel andocken"
+              :data-tooltip="t('design_tt_dock_left')"
               :disabled="!canDockLeftNeighbor"
               @click="store.dockClusterToNeighbor(selectedGroup.groupKey, 'left')"
             >
@@ -2430,7 +2430,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              title="Rechts an Nachbargruppe/-Kachel andocken"
+              :data-tooltip="t('design_tt_dock_right')"
               :disabled="!canDockRightNeighbor"
               @click="store.dockClusterToNeighbor(selectedGroup.groupKey, 'right')"
             >
@@ -2440,7 +2440,7 @@ function onMountExistingChange(ev: Event) {
               v-if="selectedGroup.isDocked"
               type="button"
               class="f-btn"
-              title="Aus dem angedockten Verband lösen"
+              :data-tooltip="t('design_tt_undock')"
               @click="store.undockGroup(selectedGroup.groupKey)"
             >
               🔓 Abdocken
@@ -2457,7 +2457,7 @@ function onMountExistingChange(ev: Event) {
               v-if="selectedMemberIndex > 0"
               type="button"
               class="f-btn"
-              title="Gruppe links vor dieser Kachel auftrennen"
+              :data-tooltip="t('design_tt_split_left')"
               @click="store.splitSiblingGroupAtIndex(selectedGroup.groupKey, selectedMemberIndex - 1)"
             >
               ✂️ | Links
@@ -2466,7 +2466,7 @@ function onMountExistingChange(ev: Event) {
               v-if="selectedMemberIndex >= 0 && selectedMemberIndex < selectedGroup.memberIds.length - 1"
               type="button"
               class="f-btn"
-              title="Gruppe rechts nach dieser Kachel auftrennen"
+              :data-tooltip="t('design_tt_split_right')"
               @click="store.splitSiblingGroupAtIndex(selectedGroup.groupKey, selectedMemberIndex)"
             >
               Rechts | ✂️
@@ -2475,7 +2475,7 @@ function onMountExistingChange(ev: Event) {
               v-if="selectedGroup.memberIds.length > 2"
               type="button"
               class="f-btn"
-              title="Nur diese einzelne Kachel aus der Geschwistergruppe herauslösen"
+              :data-tooltip="t('design_tt_isolate_card')"
               @click="store.detachCardFromSiblingGroup(selectedCard.personId)"
             >
               ✂️ Einzelkachel
@@ -2485,7 +2485,7 @@ function onMountExistingChange(ev: Event) {
             v-if="canMergeSplitSiblings && selectedGroup"
             type="button"
             class="f-btn"
-            title="Alle aufgetrennten Geschwister-Teilgruppen dieses Elternteils wieder zusammenführen"
+            :data-tooltip="t('design_tt_rejoin_siblings')"
             @click="store.mergeSplitSiblingGroups(selectedGroup.groupKey)"
           >
             🔗 Teilgruppen vereinen
@@ -2494,7 +2494,7 @@ function onMountExistingChange(ev: Event) {
             v-else-if="selectedPersonRule?.customGroupKey"
             type="button"
             class="f-btn"
-            title="Einzelkachel wieder in die Geschwistergruppe einfügen"
+            :data-tooltip="t('design_tt_rejoin_card')"
             @click="store.reattachCardToSiblingGroup(selectedCard.personId)"
           >
             🔗 Zurück in Gruppe
@@ -2506,7 +2506,7 @@ function onMountExistingChange(ev: Event) {
             type="button"
             class="f-btn"
             :class="{ active: Boolean(selectedPersonRule?.splitChildrenByMarriage) }"
-            title="Kinder dieser Person getrennt nach Ehepartnern [I] / [II] gruppieren"
+            :data-tooltip="t('design_tt_split_children_marriage')"
             @click="store.toggleSplitChildrenByMarriage(selectedCard.personId)"
           >
             ⚮ Ehen [I]/[II]
@@ -2518,7 +2518,7 @@ function onMountExistingChange(ev: Event) {
             :key="'imp-' + badge.partnerId"
             type="button"
             class="f-btn"
-            :title="`Gemeinsame Kinder mit ${badge.partnerName} (${badge.partnerCode}) an diesen Zweig umhängen`"
+            :data-tooltip="t('design_tt_switch_implex', { partner: badge.partnerName, code: badge.partnerCode })"
             @click="handleSwitchImplex(badge)"
           >
             ⚡ Kinder → {{ badge.partnerCode || badge.partnerName }}
@@ -2574,7 +2574,7 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn is-accent"
-              title="Diesen Zweig als eigenen, verschachtelbaren Sub-Baum auslagern"
+              :data-tooltip="t('design_tt_offload_subtree')"
               @click="
                 store.createAndMountSubtree(selectedCard.personId, undefined, {
                   saveAsCentralBranch: saveNewSubtreeAsBranch,
@@ -2594,7 +2594,7 @@ function onMountExistingChange(ev: Event) {
             <select
               v-if="availableExistingSubtrees.length > 0"
               class="f-select"
-              title="Vorhandenen Sub-Baum an dieser Person einbinden"
+              :data-tooltip="t('design_tt_mount_subtree')"
               @change="onMountExistingChange"
             >
               <option value="">Sub-Baum einbinden…</option>
@@ -2622,7 +2622,7 @@ function onMountExistingChange(ev: Event) {
             v-else
             type="button"
             class="f-btn"
-            title="Eintrag zur erneuten Prüfung markieren"
+            :data-tooltip="t('design_tt_mark_review')"
             @click="store.flagPersonForReview(selectedCard.personId)"
           >
             🚩 Prüfen
@@ -2654,7 +2654,7 @@ function onMountExistingChange(ev: Event) {
             v-if="selectedCard.personId !== activeDoc?.rootPersonId"
             type="button"
             class="f-btn is-danger"
-            title="Diese Kachel im aktuellen Design ausblenden"
+            :data-tooltip="t('design_tt_hide_card')"
             @click="store.togglePersonHidden(selectedCard.personId)"
           >
             👁️ Ausblenden
@@ -2697,17 +2697,17 @@ function onMountExistingChange(ev: Event) {
 
     <!-- Zoom & Navigations-Steuerung unten rechts -->
     <div class="design-zoom-controls" @mousedown.stop @click.stop>
-      <span v-if="scene" class="zoom-stats" title="Aktuell gerenderte Kacheln">
+      <span v-if="scene" class="zoom-stats" :data-tooltip="t('design_tt_zoom_stats')">
         {{ scene.cards.length }} Kacheln ·
         {{ scene.growthDirection === 'bottom_up' ? '↑ Unten→Oben' : '↓ Oben→Unten' }}
       </span>
-      <button type="button" class="z-btn" title="Herauszoomen" @click="zoomStepCenter(0.85)">−</button>
+      <button type="button" class="z-btn" :data-tooltip="t('design_tt_zoom_out')" @click="zoomStepCenter(0.85)">−</button>
       <span class="zoom-pct">{{ Math.round(zoom * 100) }}%</span>
-      <button type="button" class="z-btn" title="Hineinzoomen" @click="zoomStepCenter(1.18)">+</button>
-      <button type="button" class="z-btn" title="Auf Spitzenahn zentrieren" @click="centerOnOrigin">
+      <button type="button" class="z-btn" :data-tooltip="t('design_tt_zoom_in')" @click="zoomStepCenter(1.18)">+</button>
+      <button type="button" class="z-btn" :data-tooltip="t('design_tt_center_root')" @click="centerOnOrigin">
         🎯
       </button>
-      <button type="button" class="z-btn" title="Kompletten Baum einpassen" @click="fitToScreen">
+      <button type="button" class="z-btn" :data-tooltip="t('design_tt_fit_tree')" @click="fitToScreen">
         ⛶ Fit
       </button>
     </div>

@@ -98,6 +98,8 @@ pub struct Person {
     #[serde(default)]
     pub alt_names_summary: Option<String>,
     #[serde(default)]
+    pub alt_names: Vec<PersonNameDto>,
+    #[serde(default)]
     pub events_count: usize,
     #[serde(default)]
     pub primary_pedigree: Option<String>,
@@ -1733,36 +1735,57 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
     }
 
     let mut alt_names_map: HashMap<String, Vec<String>> = HashMap::new();
+    let mut alt_name_dtos_map: HashMap<String, Vec<PersonNameDto>> = HashMap::new();
     if let Ok(mut n_stmt) = conn.prepare(
-        "SELECT person_id, name_type, full_value, nickname FROM person_names ORDER BY is_primary DESC, sort_order ASC",
+        "SELECT id, person_id, is_primary, full_value, name_type, type_phrase, given_name, surname, prefix, nickname, surname_prefix, suffix, lang
+         FROM person_names ORDER BY is_primary DESC, sort_order ASC",
     ) {
         if let Ok(n_rows) = n_stmt.query_map([], |r| {
             Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(1)?,
+                PersonNameDto {
+                    id: r.get(0)?,
+                    is_primary: r.get::<_, i64>(2)? != 0,
+                    full_value: r.get(3)?,
+                    name_type: r.get(4)?,
+                    type_phrase: r.get(5)?,
+                    given_name: r.get(6)?,
+                    surname: r.get(7)?,
+                    prefix: r.get(8)?,
+                    nickname: r.get(9)?,
+                    surname_prefix: r.get(10)?,
+                    suffix: r.get(11)?,
+                    lang: r.get(12)?,
+                },
             ))
         }) {
-            let mut seen_first: HashSet<String> = HashSet::new();
-            for row in n_rows.flatten() {
-                let (pid, ntype, full_v, nick) = row;
-                let is_first = seen_first.insert(pid.clone());
-                if let Some(nk) = nick.filter(|s| !s.trim().is_empty()) {
-                    alt_names_map.entry(pid.clone()).or_default().push(format!("\"{}\"", nk.trim()));
+            for (pid, dto) in n_rows.flatten() {
+                let has_nick = dto.nickname.as_deref().is_some_and(|s| !s.trim().is_empty());
+                let has_spfx = dto.surname_prefix.as_deref().is_some_and(|s| !s.trim().is_empty());
+                let has_type = dto.name_type.as_deref().is_some_and(|s| !s.trim().is_empty());
+                if let Some(ref nk) = dto.nickname {
+                    if !nk.trim().is_empty() {
+                        alt_names_map
+                            .entry(pid.clone())
+                            .or_default()
+                            .push(format!("\"{}\"", nk.trim()));
+                    }
                 }
-                if !is_first {
-                    if let Some(fv) = full_v.filter(|s| !s.trim().is_empty()) {
+                if !dto.is_primary {
+                    if let Some(ref fv) = dto.full_value {
                         let clean = fv.replace('/', "").trim().to_string();
                         if !clean.is_empty() {
-                            let label = match ntype.as_deref() {
+                            let label = match dto.name_type.as_deref() {
                                 Some("MAIDEN") => format!("geb. {}", clean),
                                 Some("AKA") => format!("gen. {}", clean),
                                 _ => clean,
                             };
-                            alt_names_map.entry(pid).or_default().push(label);
+                            alt_names_map.entry(pid.clone()).or_default().push(label);
                         }
                     }
+                }
+                if !dto.is_primary || has_nick || has_spfx || has_type {
+                    alt_name_dtos_map.entry(pid).or_default().push(dto);
                 }
             }
         }
@@ -1798,6 +1821,7 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
                 .remove(&id)
                 .filter(|v| !v.is_empty())
                 .map(|v| v.join("; "));
+            let alt_names = alt_name_dtos_map.remove(&id).unwrap_or_default();
             let events_count = events_count_map.remove(&id).unwrap_or(0);
             let primary_pedigree = pedigree_map.remove(&id);
 
@@ -1819,6 +1843,7 @@ pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String
                 children_ids: children,
                 restriction,
                 alt_names_summary,
+                alt_names,
                 events_count,
                 primary_pedigree,
             })
@@ -3197,6 +3222,14 @@ fn upsert_person_name(
     name: PersonNameDto,
 ) -> Result<String, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
+    upsert_person_name_internal(&conn, &person_id, name)
+}
+
+fn upsert_person_name_internal(
+    conn: &Connection,
+    person_id: &str,
+    name: PersonNameDto,
+) -> Result<String, String> {
     let name_id = if name.id.trim().is_empty() {
         uuid::Uuid::new_v4().to_string()
     } else {
@@ -9907,5 +9940,155 @@ mod tests {
             )
             .unwrap();
         assert_eq!(no_marr_count, 1);
+    }
+
+    #[test]
+    fn test_alt_name_without_primary_row_summary_and_gedcom7_export() {
+        let conn = db::init_in_memory_database().unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
+             VALUES ('I1', 'I1', 'Anna', 'Schmidt', 'F', '{}')",
+            [],
+        )
+        .unwrap();
+
+        // Person hat KEINE is_primary=1-Zeile in person_names und erhält einen Alternativnamen (MAIDEN)
+        upsert_person_name_internal(
+            &conn,
+            "I1",
+            PersonNameDto {
+                id: String::new(),
+                is_primary: false,
+                full_value: None,
+                name_type: Some("MAIDEN".to_string()),
+                type_phrase: None,
+                given_name: Some("Anna".to_string()),
+                surname: Some("Müller".to_string()),
+                prefix: None,
+                nickname: Some("Ännchen".to_string()),
+                surname_prefix: None,
+                suffix: None,
+                lang: None,
+            },
+        )
+        .unwrap();
+
+        // 1. alt_names_summary muss sowohl den Spitznamen als auch den Geburtsnamen enthalten
+        let persons = get_all_persons_internal(&conn).unwrap();
+        let anna = persons.iter().find(|p| p.id == "I1").unwrap();
+        let summary = anna.alt_names_summary.as_deref().unwrap_or("");
+        assert!(
+            summary.contains("geb. Anna Müller"),
+            "alt_names_summary sollte 'geb. Anna Müller' enthalten, war: {}",
+            summary
+        );
+        assert!(
+            summary.contains("\"Ännchen\""),
+            "alt_names_summary sollte '\"Ännchen\"' enthalten, war: {}",
+            summary
+        );
+
+        // 2. GEDCOM-7.0-Export muss ZUERST den Primärnamen aus individuals und DANACH den zweiten 1 NAME + 2 TYPE MAIDEN ausgeben
+        let (exported, _, _) =
+            gedcom_export::generate_gedcom(&conn, &gedcom_export::GedcomExportScope::All).unwrap();
+        let primary_pos = exported
+            .find("1 NAME Anna /Schmidt/")
+            .expect("Primärname aus individuals muss im GEDCOM-7.0-Export enthalten sein");
+        let maiden_pos = exported
+            .find("1 NAME Anna /Müller/")
+            .expect("Alternativname aus person_names muss im GEDCOM-7.0-Export enthalten sein");
+        assert!(
+            primary_pos < maiden_pos,
+            "Primärname muss vor dem Alternativnamen exportiert werden"
+        );
+        assert!(exported[maiden_pos..].contains("2 TYPE MAIDEN"));
+        assert!(exported[maiden_pos..].contains("2 NICK Ännchen"));
+
+        // 3. Person.alt_names DTO-Liste muss den Alternativnamen vollständig enthalten
+        assert_eq!(anna.alt_names.len(), 1);
+        assert!(!anna.alt_names[0].is_primary);
+        assert_eq!(anna.alt_names[0].name_type.as_deref(), Some("MAIDEN"));
+        assert_eq!(anna.alt_names[0].given_name.as_deref(), Some("Anna"));
+        assert_eq!(anna.alt_names[0].surname.as_deref(), Some("Müller"));
+        assert_eq!(anna.alt_names[0].nickname.as_deref(), Some("Ännchen"));
+
+        // Primärname ohne Spitzname darf NICHT in alt_names landen, aber ein OTHER-Name mit type_phrase schon
+        upsert_person_name_internal(
+            &conn,
+            "I1",
+            PersonNameDto {
+                id: String::new(),
+                is_primary: true,
+                full_value: Some("Anna /Schmidt/".to_string()),
+                name_type: None,
+                type_phrase: None,
+                given_name: Some("Anna".to_string()),
+                surname: Some("Schmidt".to_string()),
+                prefix: None,
+                nickname: None,
+                surname_prefix: None,
+                suffix: None,
+                lang: None,
+            },
+        )
+        .unwrap();
+        upsert_person_name_internal(
+            &conn,
+            "I1",
+            PersonNameDto {
+                id: String::new(),
+                is_primary: false,
+                full_value: Some("Anna /Schulte/".to_string()),
+                name_type: Some("OTHER".to_string()),
+                type_phrase: Some("Hofname".to_string()),
+                given_name: Some("Anna".to_string()),
+                surname: Some("Schulte".to_string()),
+                prefix: None,
+                nickname: None,
+                surname_prefix: None,
+                suffix: None,
+                lang: None,
+            },
+        )
+        .unwrap();
+
+        let persons2 = get_all_persons_internal(&conn).unwrap();
+        let anna2 = persons2.iter().find(|p| p.id == "I1").unwrap();
+        assert_eq!(anna2.alt_names.len(), 2);
+        assert!(anna2.alt_names.iter().any(|n| n.name_type.as_deref() == Some("OTHER")
+            && n.type_phrase.as_deref() == Some("Hofname")));
+
+        // Primärname mit SPFX oder TYPE muss in Person.alt_names mitgeliefert werden, ohne alt_names_summary zu verändern
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I2', '@I2@', 'Karl', 'Scharffenstein', 'M', '{}')",
+            [],
+        )
+        .unwrap();
+        upsert_person_name_internal(
+            &conn,
+            "I2",
+            PersonNameDto {
+                id: String::new(),
+                is_primary: true,
+                full_value: Some("Karl /von Scharffenstein/".to_string()),
+                name_type: Some("BIRTH".to_string()),
+                type_phrase: None,
+                given_name: Some("Karl".to_string()),
+                surname: Some("Scharffenstein".to_string()),
+                prefix: None,
+                nickname: None,
+                surname_prefix: Some("von".to_string()),
+                suffix: None,
+                lang: None,
+            },
+        )
+        .unwrap();
+        let persons3 = get_all_persons_internal(&conn).unwrap();
+        let karl = persons3.iter().find(|p| p.id == "I2").unwrap();
+        assert_eq!(karl.alt_names.len(), 1);
+        assert!(karl.alt_names[0].is_primary);
+        assert_eq!(karl.alt_names[0].surname_prefix.as_deref(), Some("von"));
+        assert_eq!(karl.alt_names[0].name_type.as_deref(), Some("BIRTH"));
+        assert!(karl.alt_names_summary.is_none());
     }
 }

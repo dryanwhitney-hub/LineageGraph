@@ -54,6 +54,8 @@ watch(
 );
 
 function syncStandardMasksToTemplate() {
+  props.template.standardOptions.showParentHint =
+    props.template.standardOptions.parentHintMode !== 'none';
   const compiled = compileStandardOptionsToMasks(
     props.template.standardOptions,
     props.template.showGenerationBadge
@@ -164,6 +166,7 @@ const spouseVariablesCategorized = [
     category: 'marriage',
     titleKey: 'export_latex_sec_marriage',
     vars: [
+      { token: '{verbindung_symbol}', descDe: 'Verbindungssymbol (⚭ bei Ehe / ⚯ nicht-ehelich)', descEn: 'Partnership symbol (⚭ married / ⚯ unmarried)' },
       { token: '{hochzeit}', descDe: 'Heiratsangabe komplett (⚭ Datum & Ort)', descEn: 'Complete marriage record (⚭ date & place)' },
       { token: '{hochzeitsdatum}', descDe: 'Exaktes Heiratsdatum', descEn: 'Exact marriage date' },
       { token: '{hochzeitsort}', descDe: 'Heiratsort', descEn: 'Marriage place' },
@@ -175,8 +178,11 @@ const spouseVariablesCategorized = [
     titleKey: 'export_latex_sec_partner',
     vars: [
       { token: '{partner_name}', descDe: 'Vollständiger Name des Partners', descEn: 'Full name of spouse' },
+      { token: '{partner_name_formatiert}', descDe: 'Formatierter Partnername inkl. Ruf-/Hof-/Ehenamen & Vor-Ehe', descEn: 'Formatted spouse name incl. call/farm/married names & prior marriage' },
+      { token: '{partner_namenszusatz}', descDe: 'Geklammerter Namenszusatz des Partners (z. B. verw./gesch./Ehename)', descEn: 'Parenthesized spouse name annotation (e.g. wid./div./married name)' },
       { token: '{partner_lebensdaten}', descDe: 'Lebensdaten des Partners (*, †)', descEn: 'Vital dates of spouse (*, †)' },
       { token: '{partner_beruf}', descDe: 'Beruf des Partners', descEn: 'Occupation of spouse' },
+      { token: '{partner_nichtehelich}', descDe: 'Flag: Nicht-eheliche Verbindung (1 oder leer)', descEn: 'Flag: Unmarried partnership (1 or empty)' },
       { token: '{partner_verweis}', descDe: 'Querverweis auf Hauptstamm (falls vorhanden)', descEn: 'Cross-reference to main lineage (if present)' },
     ],
   },
@@ -184,9 +190,11 @@ const spouseVariablesCategorized = [
     category: 'divorce',
     titleKey: 'export_latex_sec_divorce',
     vars: [
-      { token: '{scheidung}', descDe: 'Scheidungshinweis (⚮ Datum & Ort)', descEn: 'Divorce notice (⚮ date & place)' },
-      { token: '{scheidungsdatum}', descDe: 'Scheidungsdatum', descEn: 'Divorce date' },
+      { token: '{scheidung}', descDe: 'Eheliche Scheidung (⚮ Datum)', descEn: 'Marital divorce notice (⚮ date)' },
+      { token: '{scheidungsdatum}', descDe: 'Scheidungsdatum (nur Ehe)', descEn: 'Divorce date (marriage only)' },
       { token: '{scheidungsort}', descDe: 'Scheidungsort', descEn: 'Divorce place' },
+      { token: '{trennung}', descDe: 'Trennung bei nicht-ehelicher Verbindung (getr. …)', descEn: 'Separation notice for unmarried partnership (sep. …)' },
+      { token: '{trennungsdatum}', descDe: 'Trennungsdatum (bei nicht-ehelicher Verbindung)', descEn: 'Separation date (unmarried partnership only)' },
     ],
   },
 ];
@@ -200,6 +208,7 @@ const entryConditionsCategorized = [
       { label: '{if stamm_verweis}', code: '{if stamm_verweis}\\newline\\emph{\\footnotesize{stamm_verweis}}{endif}', descDe: 'Automatischer Stamm-Fortführungsverweis', descEn: 'Automatic branch continuation reference' },
       { label: '{if implex}', code: '{if implex} \\emph{\\footnotesize{implex}}{endif}', descDe: 'Ahnenschwund / Implex-Verweis mit Seitenzahl', descEn: 'Pedigree collapse / implex reference with page number' },
       { label: '{if eltern_hinweis}', code: '{if eltern_hinweis}({eltern_hinweis}){if lebensdaten}, {endif}{endif}', descDe: 'Eltern-Hinweis bei Mehrfachehe oder unverheirateten Eltern', descEn: 'Parent hint for multiple marriages or unmarried parents' },
+      { label: '{if eltern_unverheiratet}', code: '{if eltern_unverheiratet} (unverheiratet){endif}', descDe: 'Hinweis nur wenn Eltern unverheiratet waren', descEn: 'Notice only if parents were unmarried' },
     ],
   },
   {
@@ -234,13 +243,15 @@ const spouseConditionsCategorized = [
     conds: [
       { label: '{ ?partner_lebensdaten}', code: '{ ?partner_lebensdaten}', descDe: 'Lebensdaten des Partners nur wenn vorhanden', descEn: 'Vital dates of spouse if present' },
       { label: '{, ?partner_beruf}', code: '{, ?partner_beruf}', descDe: 'Beruf des Partners nur wenn vorhanden', descEn: 'Occupation of spouse if present' },
+      { label: '{if partner_nichtehelich}', code: '{if partner_nichtehelich} (nichtehelich){endif}', descDe: 'Hinweis nur bei nicht-ehelicher Verbindung', descEn: 'Render only for unmarried partnerships' },
       { label: '{ ?partner_verweis}', code: '{ ?partner_verweis}', descDe: 'Stamm-Querverweis auf Partner', descEn: 'Lineage cross-reference for spouse' },
     ],
   },
   {
     titleKey: 'export_latex_sec_divorce',
     conds: [
-      { label: '{, ?scheidung}', code: '{, ?scheidung}', descDe: 'Scheidungsangabe nur wenn vorhanden', descEn: 'Divorce details if present' },
+      { label: '{, ?scheidung}', code: '{, ?scheidung}', descDe: 'Eheliche Scheidungsangabe nur wenn vorhanden', descEn: 'Marital divorce details if present' },
+      { label: '{, ?trennung}', code: '{, ?trennung}', descDe: 'Trennungsangabe bei nicht-ehelicher Verbindung nur wenn vorhanden', descEn: 'Separation details for unmarried partnership if present' },
     ],
   },
 ];
@@ -529,15 +540,36 @@ function insertTokenIntoSpouseMask(token: string) {
                   </select>
                 </div>
               </div>
+              <div class="std-toggles-grid mt-xs">
+                <label class="export-checkbox-label compact">
+                  <input type="checkbox" v-model="template.standardOptions.showAlternateNames" />
+                  <span>{{ t('export_latex_std_fld_alt_names') }}</span>
+                </label>
+                <label
+                  class="export-checkbox-label compact"
+                  :class="{ disabled: !template.standardOptions.showAlternateNames }"
+                >
+                  <input
+                    type="checkbox"
+                    v-model="template.standardOptions.explicitNameMode"
+                    :disabled="!template.standardOptions.showAlternateNames"
+                  />
+                  <span>{{ t('export_latex_std_fld_explicit_names') }}</span>
+                </label>
+              </div>
             </div>
 
             <div class="config-modal-section">
               <h4 class="config-sec-title">👤 {{ t('export_latex_std_person_fields_title') }}</h4>
+              <div class="param-col mb-xs">
+                <label class="mini-lbl">{{ t('export_latex_std_parent_hint_mode_lbl') }}</label>
+                <select v-model="template.standardOptions.parentHintMode" class="export-dropdown compact">
+                  <option value="none">{{ t('export_latex_std_parent_hint_none') }}</option>
+                  <option value="disambiguate">{{ t('export_latex_std_parent_hint_disambiguate') }}</option>
+                  <option value="all">{{ t('export_latex_std_parent_hint_all') }}</option>
+                </select>
+              </div>
               <div class="std-toggles-grid">
-                <label class="export-checkbox-label compact">
-                  <input type="checkbox" v-model="template.standardOptions.showParentHint" />
-                  <span>{{ t('export_latex_std_fld_parent_hint') }}</span>
-                </label>
                 <label class="export-checkbox-label compact">
                   <input type="checkbox" v-model="template.standardOptions.showLifeDates" />
                   <span>{{ t('export_latex_std_fld_lifedates') }}</span>
@@ -590,7 +622,10 @@ function insertTokenIntoSpouseMask(token: string) {
             </div>
 
             <div class="config-modal-section">
-              <h4 class="config-sec-title">⚭ {{ t('export_latex_std_spouse_fields_title') }}</h4>
+              <div class="mask-section-header">
+                <h4 class="config-sec-title">⚭ / ⚯ {{ t('export_latex_std_spouse_fields_title') }}</h4>
+                <span class="mask-hint">{{ t('export_latex_std_spouse_fields_hint') }}</span>
+              </div>
               <div class="std-toggles-grid">
                 <label class="export-checkbox-label compact">
                   <input type="checkbox" v-model="template.standardOptions.showSpouseLifeDates" />
@@ -609,8 +644,16 @@ function insertTokenIntoSpouseMask(token: string) {
                   <span>{{ t('export_latex_std_fld_sp_divorce') }}</span>
                 </label>
                 <label class="export-checkbox-label compact">
+                  <input type="checkbox" v-model="template.standardOptions.showSeparationDetails" />
+                  <span>{{ t('export_latex_std_fld_sp_separation') }}</span>
+                </label>
+                <label class="export-checkbox-label compact">
                   <input type="checkbox" v-model="template.standardOptions.showSpouseCrossRef" />
                   <span>{{ t('export_latex_std_fld_sp_ref') }}</span>
+                </label>
+                <label class="export-checkbox-label compact">
+                  <input type="checkbox" v-model="template.standardOptions.useDivorceLeadingSymbol" />
+                  <span>{{ t('export_latex_std_fld_sp_divorce_leading_sym') }}</span>
                 </label>
               </div>
             </div>
@@ -639,6 +682,7 @@ function insertTokenIntoSpouseMask(token: string) {
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoEntryMask('≈ ')" :title="t('export_latex_sym_baptism')">≈</button>
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoEntryMask('⚭ ')" :title="t('export_latex_sym_marriage')">⚭</button>
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoEntryMask('⚮ ')" :title="t('export_latex_sym_divorce')">⚮</button>
+                <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoEntryMask('⚯ ')" :title="t('export_latex_sym_partner')">⚯</button>
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoEntryMask('† ')" :title="t('export_latex_sym_death')">†</button>
 
                 <div class="floating-triggers-group">
@@ -783,16 +827,17 @@ function insertTokenIntoSpouseMask(token: string) {
               </div>
             </div>
 
-            <!-- Ehepartner-Maske -->
+            <!-- Partner- & Ehepartner-Maske -->
             <div class="config-modal-section mask-editor-block relative-anchor">
               <div class="mask-section-header">
-                <h4 class="config-sec-title">⚭ {{ t('export_latex_spouse_mask_label') }}</h4>
+                <h4 class="config-sec-title">⚭ / ⚯ {{ t('export_latex_spouse_mask_label') }}</h4>
                 <span class="mask-hint">{{ t('export_latex_spouse_mask_hint') }}</span>
               </div>
 
               <div class="latex-format-toolbar">
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoSpouseMask('⚭ ')" :title="t('export_latex_sym_marriage')">⚭</button>
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoSpouseMask('⚮ ')" :title="t('export_latex_sym_divorce')">⚮</button>
+                <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoSpouseMask('⚯ ')" :title="t('export_latex_sym_partner')">⚯</button>
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoSpouseMask('* ')" :title="t('export_latex_sym_birth')">*</button>
                 <button type="button" class="fmt-btn symbol-btn" @click="insertTokenIntoSpouseMask('† ')" :title="t('export_latex_sym_death')">†</button>
 
@@ -1517,8 +1562,15 @@ function insertTokenIntoSpouseMask(token: string) {
   color: #475569;
 }
 
-.latex-modal-visual-scroll :deep(.preview-sc) {
+.latex-modal-visual-scroll :deep(.preview-sc),
+.latex-modal-visual-scroll :deep(.preview-smallcaps) {
   font-variant: small-caps;
+  font-weight: 400;
+}
+
+.latex-modal-visual-scroll :deep(.preview-spfx),
+.latex-modal-visual-scroll :deep(.preview-alt-name) {
+  font-weight: 400;
 }
 
 .latex-modal-visual-scroll :deep(.preview-sf) {

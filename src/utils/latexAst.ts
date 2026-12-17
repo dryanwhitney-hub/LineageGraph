@@ -12,6 +12,11 @@ export const KNOWN_LATEX_VAR_NAMES = new Set<string>([
   'nachname',
   'vorname',
   'vollname',
+  'name_formatiert',
+  'rufname',
+  'genannt_name',
+  'adelszusatz',
+  'ehenamen_zusatz',
   'sohn_tochter',
   'geschlecht',
   'generation',
@@ -42,6 +47,10 @@ export const KNOWN_LATEX_VAR_NAMES = new Set<string>([
   'scheidung',
   'scheidungsdatum',
   'scheidungsort',
+  'trennung',
+  'trennungsdatum',
+  'partner_nichtehelich',
+  'verbindung_symbol',
   'ehepartner',
   'beruf',
   'religion',
@@ -57,6 +66,8 @@ export const KNOWN_LATEX_VAR_NAMES = new Set<string>([
   'unbekannter_elternteil',
   'ehe_nummer',
   'partner_name',
+  'partner_name_formatiert',
+  'partner_namenszusatz',
   'partner_vorname',
   'partner_nachname',
   'partner_lebensdaten',
@@ -600,13 +611,13 @@ export function evaluateMaskAst(
 export function cleanupRenderedMaskOutput(latex: string, html: string): { latex: string; html: string } {
   const cleanLatex = latex
     .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\s+([,;:.!?])/g, '$1')
+    .replace(/\s+([,;:.!])/g, '$1')
     .replace(/^\s*[,;]\s*/, '')
     .trim();
 
   const cleanHtml = html
     .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\s+([,;:.!?])/g, '$1')
+    .replace(/\s+([,;:.!])/g, '$1')
     .replace(/^\s*[,;]\s*/, '')
     .replace(/(<br\/>\s*){3,}/g, '<br/><br/>')
     .trim();

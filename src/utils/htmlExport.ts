@@ -14,6 +14,7 @@ import {
   type SupportedLocale,
 } from '../locales/registry';
 import type { LineageBranchIndex } from '../domain/lineage/branchHierarchy';
+import type { PersonNameDto } from '../composables/usePersons';
 
 function sanitizeOptionalCssColor(raw?: string | null): string | undefined {
   const trimmed = (raw || '').trim();
@@ -148,6 +149,7 @@ export interface ExportPersonInput {
   gedcom_extra: Record<string, any>;
   spouses: ExportSpouseConnection[];
   parent_ids: string[];
+  alt_names?: PersonNameDto[];
 }
 
 export interface ExportSpouseNode {

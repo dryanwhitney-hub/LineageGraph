@@ -195,7 +195,7 @@ async function toggleRestrictionFlag(flag: 'LOCKED' | 'CONFIDENTIAL' | 'PRIVACY'
 
 const alternativeNames = computed(() => {
   const list = props.personDetails?.names || [];
-  return list.filter((n, idx) => idx > 0 || Boolean(n.nickname));
+  return list.filter(n => !n.is_primary || Boolean(n.nickname));
 });
 
 const overviewNonEvents = computed(() => {
@@ -233,11 +233,36 @@ function getNonEventLabel(tag: string): string {
   return tr && tr !== key ? tr : `NO ${tag}`;
 }
 
+function getNameTypeTooltip(nameType?: string | null): string {
+  if (!nameType) return '';
+  const key = `ged_name_type_${nameType.toLowerCase()}_tooltip`;
+  const tr = t(key);
+  return tr && tr !== key ? tr : '';
+}
+
+function getAltNameChipTooltip(nm: {
+  name_type?: string | null;
+  type_phrase?: string | null;
+  nickname?: string | null;
+  is_primary?: boolean;
+}): string {
+  const parts: string[] = [];
+  if (nm.name_type) {
+    const label = getNameTypeLabel(nm.name_type, nm.type_phrase);
+    const tip = getNameTypeTooltip(nm.name_type);
+    parts.push(tip ? `${label}: ${tip}` : label);
+  } else if (nm.nickname && nm.is_primary) {
+    parts.push(t('ged7_nickname_placeholder'));
+  }
+  return parts.join('\n');
+}
+
 const isAltNameFormOpen = ref(false);
 const altNameGiven = ref('');
 const altNameSurname = ref('');
 const altNameNick = ref('');
 const altNameType = ref('MAIDEN');
+const altNameTypePhrase = ref('');
 
 async function saveAltName() {
   if (!props.selectedPerson) return;
@@ -250,7 +275,7 @@ async function saveAltName() {
         is_primary: false,
         full_value: `${altNameGiven.value.trim()} /${altNameSurname.value.trim()}/`.trim(),
         name_type: altNameType.value,
-        type_phrase: null,
+        type_phrase: altNameType.value === 'OTHER' ? altNameTypePhrase.value.trim() || null : null,
         given_name: altNameGiven.value.trim() || null,
         surname: altNameSurname.value.trim() || null,
         prefix: null,
@@ -264,6 +289,7 @@ async function saveAltName() {
     altNameGiven.value = '';
     altNameSurname.value = '';
     altNameNick.value = '';
+    altNameTypePhrase.value = '';
     emit('refresh-details');
   } catch (e) {
     console.error('Fehler beim Speichern des Namens:', e);
@@ -783,7 +809,7 @@ function handleRemoveChild(childId: string) {
       v-if="selectedPerson"
       class="details-toggle-btn"
       @click.stop="emit('update:isDetailsOpen', !isDetailsOpen)"
-      :title="isDetailsOpen ? t('details_collapse_tooltip') : t('details_expand_tooltip')"
+      :data-tooltip="isDetailsOpen ? t('details_collapse_tooltip') : t('details_expand_tooltip')"
     >
       <span class="icon">{{ isDetailsOpen ? '▶' : '◀' }}</span>
       <span class="toggle-text" v-if="!isDetailsOpen">{{ t('details_title') }}</span>
@@ -807,27 +833,32 @@ function handleRemoveChild(childId: string) {
             <span
               v-if="restrictionTokens.includes('LOCKED')"
               class="meta-badge resn-locked-badge"
-              :title="t('ged_resn_locked_tooltip')"
+              :data-tooltip="t('ged_resn_locked_tooltip')"
             >
               🔐 {{ t('ged_resn_locked') }}
             </span>
             <span
               v-if="restrictionTokens.includes('CONFIDENTIAL')"
               class="meta-badge resn-conf-badge"
-              :title="t('ged_resn_confidential_tooltip')"
+              :data-tooltip="t('ged_resn_confidential_tooltip')"
             >
               🛡️ {{ t('ged_resn_confidential') }}
             </span>
             <span
               v-if="restrictionTokens.includes('PRIVACY')"
               class="meta-badge resn-priv-badge"
-              :title="t('ged_resn_privacy_tooltip')"
+              :data-tooltip="t('ged_resn_privacy_tooltip')"
             >
               🔒 {{ t('ged_resn_privacy') }}
             </span>
           </div>
           <div v-if="alternativeNames.length > 0" class="alt-names-header-chips">
-            <span v-for="nm in alternativeNames" :key="nm.id" class="alt-name-chip">
+            <span
+              v-for="nm in alternativeNames"
+              :key="nm.id"
+              class="alt-name-chip"
+              :data-tooltip="getAltNameChipTooltip(nm)"
+            >
               <strong v-if="nm.name_type">{{ getNameTypeLabel(nm.name_type, nm.type_phrase) }}:</strong>
               {{ (nm.full_value || `${nm.given_name || ''} ${nm.surname || ''}`).replace(/\//g, '').trim() }}
               <em v-if="nm.nickname"> „{{ nm.nickname }}“</em>
@@ -845,7 +876,7 @@ function handleRemoveChild(childId: string) {
         <button
           type="button"
           class="btn-drawer-close"
-          :title="t('details_collapse_tooltip')"
+          :data-tooltip="t('details_collapse_tooltip')"
           @click="emit('update:isDetailsOpen', false)"
         >
           ✕
@@ -856,13 +887,13 @@ function handleRemoveChild(childId: string) {
       <div
         v-if="isEditing && isPersonLocked && !effectiveIsEditing"
         class="drawer-locked-banner"
-        :title="t('ged_resn_locked_tooltip')"
+        :data-tooltip="t('ged_resn_locked_tooltip')"
       >
         <span>🔐 {{ t('ged7_locked_banner') }}</span>
         <button
           type="button"
           class="btn-unlock-person"
-          :title="t('ged7_unlock_btn_tooltip')"
+          :data-tooltip="t('ged7_unlock_btn_tooltip')"
           @click="unlockCurrentPerson"
         >
           🔓 {{ t('ged7_unlock_btn') }}
@@ -905,7 +936,7 @@ function handleRemoveChild(childId: string) {
           type="button"
           class="drawer-action-btn btn-action-merge"
           @click="emit('merge-person', selectedPerson.id)"
-          :title="t('merge_person_tooltip', 'Diese Person mit einem anderen Eintrag zusammenführen')"
+          :data-tooltip="t('merge_person_tooltip', 'Diese Person mit einem anderen Eintrag zusammenführen')"
         >
           🔀 {{ t('merge_btn', 'Zusammenführen...') }}
         </button>
@@ -913,7 +944,7 @@ function handleRemoveChild(childId: string) {
           type="button"
           class="drawer-action-btn btn-action-delete"
           @click="emit('delete-person', selectedPerson.id)"
-          :title="t('delete_person_tooltip', 'Diese Person aus der Datenbank entfernen')"
+          :data-tooltip="t('delete_person_tooltip', 'Diese Person aus der Datenbank entfernen')"
         >
           🗑️ {{ t('delete_person_btn', 'Löschen') }}
         </button>
@@ -1348,6 +1379,69 @@ function handleRemoveChild(childId: string) {
             </tbody>
           </table>
 
+          <!-- Weitere Namen (Alternativnamen direkt im Stammdaten-/Namensbereich) -->
+          <div v-if="alternativeNames.length > 0 || effectiveIsEditing" class="alt-names-section-box">
+            <div class="alt-names-section-header">
+              <span class="alt-names-section-title">🏷️ {{ t('ged7_alt_names_section') }}</span>
+              <button
+                v-if="effectiveIsEditing"
+                type="button"
+                class="btn-alt-name-toggle"
+                @click="isAltNameFormOpen = !isAltNameFormOpen"
+              >
+                {{ isAltNameFormOpen ? '✕' : '+ ' + t('ged7_add_alt_name_btn') }}
+              </button>
+            </div>
+            <div v-if="alternativeNames.length > 0" class="alt-names-section-list">
+              <span
+                v-for="nm in alternativeNames"
+                :key="'sec-' + nm.id"
+                class="alt-name-chip"
+                :data-tooltip="getAltNameChipTooltip(nm)"
+              >
+                <strong v-if="nm.name_type">{{ getNameTypeLabel(nm.name_type, nm.type_phrase) }}:</strong>
+                <strong v-else-if="nm.nickname && nm.is_primary">{{ t('ged7_nickname_placeholder') }}:</strong>
+                <template v-if="!nm.is_primary">
+                  {{ (nm.full_value || `${nm.given_name || ''} ${nm.surname || ''}`).replace(/\//g, '').trim() }}
+                </template>
+                <em v-if="nm.nickname"> „{{ nm.nickname }}“</em>
+                <button
+                  v-if="effectiveIsEditing && !nm.is_primary"
+                  type="button"
+                  class="alt-name-del"
+                  :data-tooltip="t('delete_btn')"
+                  @click.stop="deleteAltName(nm.id)"
+                >
+                  ✕
+                </button>
+              </span>
+            </div>
+            <div v-if="effectiveIsEditing && isAltNameFormOpen" class="alt-name-inline-form">
+              <select v-model="altNameType" class="w-100" :data-tooltip="getNameTypeTooltip(altNameType)">
+                <option value="MAIDEN">{{ getNameTypeLabel('MAIDEN') }}</option>
+                <option value="MARRIED">{{ getNameTypeLabel('MARRIED') }}</option>
+                <option value="BIRTH">{{ getNameTypeLabel('BIRTH') }}</option>
+                <option value="AKA">{{ getNameTypeLabel('AKA') }}</option>
+                <option value="PROFESSIONAL">{{ getNameTypeLabel('PROFESSIONAL') }}</option>
+                <option value="IMMIGRANT">{{ getNameTypeLabel('IMMIGRANT') }}</option>
+                <option value="OTHER">{{ getNameTypeLabel('OTHER') }}</option>
+              </select>
+              <div v-if="getNameTypeTooltip(altNameType)" class="alt-name-type-hint">
+                ℹ️ {{ getNameTypeTooltip(altNameType) }}
+              </div>
+              <input
+                v-if="altNameType === 'OTHER'"
+                v-model="altNameTypePhrase"
+                :placeholder="t('ged7_name_type_phrase_placeholder')"
+                class="w-100"
+              />
+              <input v-model="altNameGiven" :placeholder="t('col_given')" class="w-100" />
+              <input v-model="altNameSurname" :placeholder="t('col_surname')" class="w-100" />
+              <input v-model="altNameNick" :placeholder="t('ged7_nickname_placeholder')" class="w-100" />
+              <button type="button" class="btn-alt-name-save" @click="saveAltName">💾 {{ t('save_btn') }}</button>
+            </div>
+          </div>
+
           <!-- Negativ-Fakten (NO) kompakt in Übersicht -->
           <div v-if="overviewNonEvents.length > 0" class="overview-no-row">
             <span v-for="ne in overviewNonEvents" :key="ne.id" class="overview-no-chip">
@@ -1355,11 +1449,11 @@ function handleRemoveChild(childId: string) {
             </span>
           </div>
 
-          <!-- Edit-Modus: Datenschutz/Schreibschutz (RESN) & Alternativnamen -->
+          <!-- Edit-Modus: Datenschutz & Schreibschutz (RESN) -->
           <div v-if="effectiveIsEditing" class="resn-edit-box">
             <div class="resn-edit-title">🔐 {{ t('ged7_resn_section_title') }}</div>
             <div class="resn-checks-row">
-              <label class="checkbox-label" :title="t('ged_resn_locked_tooltip')">
+              <label class="checkbox-label" :data-tooltip="t('ged_resn_locked_tooltip')">
                 <input
                   type="checkbox"
                   :checked="restrictionTokens.includes('LOCKED')"
@@ -1367,7 +1461,7 @@ function handleRemoveChild(childId: string) {
                 />
                 <span>🔐 {{ t('ged_resn_locked') }}</span>
               </label>
-              <label class="checkbox-label" :title="t('ged_resn_confidential_tooltip')">
+              <label class="checkbox-label" :data-tooltip="t('ged_resn_confidential_tooltip')">
                 <input
                   type="checkbox"
                   :checked="restrictionTokens.includes('CONFIDENTIAL')"
@@ -1375,7 +1469,7 @@ function handleRemoveChild(childId: string) {
                 />
                 <span>🛡️ {{ t('ged_resn_confidential') }}</span>
               </label>
-              <label class="checkbox-label" :title="t('ged_resn_privacy_tooltip')">
+              <label class="checkbox-label" :data-tooltip="t('ged_resn_privacy_tooltip')">
                 <input
                   type="checkbox"
                   :checked="restrictionTokens.includes('PRIVACY')"
@@ -1383,25 +1477,6 @@ function handleRemoveChild(childId: string) {
                 />
                 <span>🔒 {{ t('ged_resn_privacy') }}</span>
               </label>
-            </div>
-            <div class="alt-name-add-row">
-              <button type="button" class="btn-alt-name-toggle" @click="isAltNameFormOpen = !isAltNameFormOpen">
-                {{ isAltNameFormOpen ? '✕' : '+ ' + t('ged7_add_alt_name_btn') }}
-              </button>
-            </div>
-            <div v-if="isAltNameFormOpen" class="alt-name-inline-form">
-              <select v-model="altNameType" class="w-100">
-                <option value="MAIDEN">{{ getNameTypeLabel('MAIDEN') }}</option>
-                <option value="MARRIED">{{ getNameTypeLabel('MARRIED') }}</option>
-                <option value="BIRTH">{{ getNameTypeLabel('BIRTH') }}</option>
-                <option value="AKA">{{ getNameTypeLabel('AKA') }}</option>
-                <option value="PROFESSIONAL">{{ getNameTypeLabel('PROFESSIONAL') }}</option>
-                <option value="IMMIGRANT">{{ getNameTypeLabel('IMMIGRANT') }}</option>
-              </select>
-              <input v-model="altNameGiven" :placeholder="t('col_given')" class="w-100" />
-              <input v-model="altNameSurname" :placeholder="t('col_surname')" class="w-100" />
-              <input v-model="altNameNick" :placeholder="t('ged7_nickname_placeholder')" class="w-100" />
-              <button type="button" class="btn-alt-name-save" @click="saveAltName">💾 {{ t('save_btn') }}</button>
             </div>
           </div>
         </div>
@@ -1603,7 +1678,7 @@ function handleRemoveChild(childId: string) {
                 <span
                   v-if="sp.partner_id"
                   class="badge clickable-henry"
-                  :title="t('jump_to_spouse_tooltip')"
+                  :data-tooltip="t('jump_to_spouse_tooltip')"
                 >
                   {{ getRelCode(sp.partner_id) || sp.partner_henry || '' }} ↪
                 </span>
@@ -1614,7 +1689,7 @@ function handleRemoveChild(childId: string) {
 
               <!-- Edit-Modus: Partnerschafts-/Eheeintrag bearbeiten (wird zentral über den Footer-Speichern-Button gespeichert) -->
               <div v-if="effectiveIsEditing" class="edit-spouse-box">
-                <label class="checkbox-label unmarried-toggle" :title="t('unmarried_partnership_tooltip')">
+                <label class="checkbox-label unmarried-toggle" :data-tooltip="t('unmarried_partnership_tooltip')">
                   <input
                     type="checkbox"
                     :checked="isSpouseUnmarried(sp)"
@@ -1820,7 +1895,7 @@ function handleRemoveChild(childId: string) {
                     v-if="effectiveIsEditing"
                     type="button"
                     class="btn-unlink-child"
-                    :title="t('unlink_child_btn')"
+                    :data-tooltip="t('unlink_child_btn')"
                     @click.stop="handleRemoveChild(c.id)"
                     :disabled="isLoading"
                   >
@@ -1838,7 +1913,7 @@ function handleRemoveChild(childId: string) {
                     :key="'op-' + c.id + '-' + op.id"
                     type="button"
                     class="btn-other-parent-link"
-                    :title="t('select_prompt')"
+                    :data-tooltip="t('table_jump_to_person_tooltip')"
                     @click.stop="emit('jump-to', op.id)"
                   >
                     {{ getParentRoleLabel(op) }}: {{ op.surname || 'N.N.' }}, {{ op.given_name || 'N.N.' }} ↪
@@ -2155,6 +2230,36 @@ function handleRemoveChild(childId: string) {
   font-size: 0.76rem;
 }
 
+.alt-names-section-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.alt-names-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alt-names-section-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.alt-names-section-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .alt-name-add-row {
   margin-top: 4px;
 }
@@ -2175,6 +2280,15 @@ function handleRemoveChild(childId: string) {
   flex-direction: column;
   gap: 5px;
   margin-top: 4px;
+}
+
+.alt-name-type-hint {
+  font-size: 0.71rem;
+  line-height: 1.3;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 3px 6px;
 }
 
 .btn-alt-name-save {

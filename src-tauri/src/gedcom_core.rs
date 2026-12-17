@@ -1314,6 +1314,8 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                         let mut surname_prefix: Option<String> = None;
                         let mut suffix: Option<String> = None;
                         let mut lang: Option<String> = None;
+                        let mut extra_marnm: Vec<String> = Vec::new();
+                        let mut extra_aka: Vec<String> = Vec::new();
 
                         for (l2_tag, l2_val, deep_lines) in &l2_entries {
                             let v = l2_val.trim();
@@ -1337,6 +1339,8 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                                 "SPFX" => surname_prefix = Some(v.to_string()),
                                 "NSFX" => suffix = Some(v.to_string()),
                                 "LANG" => lang = Some(v.to_string()),
+                                "_MARNM" => extra_marnm.push(v.to_string()),
+                                "_AKA" => extra_aka.push(v.to_string()),
                                 _ => {}
                             }
                         }
@@ -1355,14 +1359,83 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                             full_value: node.value.trim().to_string(),
                             name_type,
                             type_phrase,
-                            given_name: p_given,
+                            given_name: p_given.clone(),
                             surname: p_surname,
                             prefix,
                             nickname,
                             surname_prefix,
                             suffix,
-                            lang,
+                            lang: lang.clone(),
                         });
+
+                        for marnm in extra_marnm {
+                            let (m_given, m_surn, m_full) = if marnm.contains('/') {
+                                let parts: Vec<&str> = marnm.split('/').collect();
+                                let g = parts
+                                    .first()
+                                    .map(|s| s.trim())
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_string)
+                                    .or_else(|| p_given.clone());
+                                let s = parts
+                                    .get(1)
+                                    .map(|s| s.trim())
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_string);
+                                (g, s, marnm)
+                            } else {
+                                let full = match p_given.as_deref() {
+                                    Some(g) if !g.is_empty() => format!("{} /{}/", g, marnm),
+                                    _ => format!("/{}/", marnm),
+                                };
+                                (p_given.clone(), Some(marnm), full)
+                            };
+                            names.push(ParsedName {
+                                is_primary: false,
+                                full_value: m_full,
+                                name_type: Some("MARRIED".to_string()),
+                                type_phrase: None,
+                                given_name: m_given,
+                                surname: m_surn,
+                                prefix: None,
+                                nickname: None,
+                                surname_prefix: None,
+                                suffix: None,
+                                lang: lang.clone(),
+                            });
+                        }
+
+                        for aka in extra_aka {
+                            let (a_given, a_surn, a_full) = if aka.contains('/') {
+                                let parts: Vec<&str> = aka.split('/').collect();
+                                let g = parts
+                                    .first()
+                                    .map(|s| s.trim())
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_string);
+                                let s = parts
+                                    .get(1)
+                                    .map(|s| s.trim())
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_string);
+                                (g, s, aka)
+                            } else {
+                                (None, Some(aka.clone()), aka)
+                            };
+                            names.push(ParsedName {
+                                is_primary: false,
+                                full_value: a_full,
+                                name_type: Some("AKA".to_string()),
+                                type_phrase: None,
+                                given_name: a_given,
+                                surname: a_surn,
+                                prefix: None,
+                                nickname: None,
+                                surname_prefix: None,
+                                suffix: None,
+                                lang: lang.clone(),
+                            });
+                        }
                     }
                     "ASSO" => {
                         let target_xref = extract_xref(&node.value);
@@ -1570,7 +1643,7 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                             l1_map.insert("DATE".to_string(), serde_json::Value::String(combined.clone()));
                             if node.tag == "MARR" && marriage_date.is_none() {
                                 marriage_date = Some(combined);
-                            } else if node.tag == "DIV" && divorce_date.is_none() {
+                            } else if (node.tag == "DIV" || node.tag == "ANUL") && divorce_date.is_none() {
                                 divorce_date = Some(combined);
                                 is_divorced = true;
                             }
@@ -1680,7 +1753,7 @@ pub fn parse_gedcom_file(path: &Path) -> Result<ParsedGedcom, String> {
                             }
                         }
                     }
-                    "DIV" => {
+                    "DIV" | "ANUL" => {
                         is_divorced = true;
                     }
                     "RESN" => {
@@ -1917,5 +1990,53 @@ mod tests {
         assert!(parsed.is_gedzip);
         assert_eq!(parsed.version, GedcomVersion::V7_0);
         assert_eq!(parsed.individuals[0].given_name.as_deref(), Some("Marie"));
+    }
+
+    #[test]
+    fn test_parse_gedcom_551_marnm_aka_anul_and_div_y() {
+        let ged = "\
+0 HEAD
+1 GEDC
+2 VERS 5.5.1
+0 @I1@ INDI
+1 NAME Anna Maria /Meyer/
+2 _MARNM Froning
+2 _AKA Hofname Schulte
+0 @I2@ INDI
+1 NAME Johann /Froning/
+0 @F1@ FAM
+1 HUSB @I2@
+1 WIFE @I1@
+1 MARR
+2 DATE 18 MAY 1845
+1 DIV Y
+0 @F2@ FAM
+1 HUSB @I2@
+1 WIFE @I1@
+1 ANUL
+2 DATE 1852
+0 TRLR
+";
+        let path = std::env::temp_dir().join("test_core_marnm_aka_anul.ged");
+        std::fs::write(&path, ged).unwrap();
+        let parsed = parse_gedcom_file(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        let anna = parsed.individuals.iter().find(|i| i.xref == "I1").unwrap();
+        assert_eq!(anna.names.len(), 3);
+        assert!(anna.names[0].is_primary);
+        assert_eq!(anna.names[1].name_type.as_deref(), Some("MARRIED"));
+        assert_eq!(anna.names[1].surname.as_deref(), Some("Froning"));
+        assert_eq!(anna.names[1].given_name.as_deref(), Some("Anna Maria"));
+        assert_eq!(anna.names[2].name_type.as_deref(), Some("AKA"));
+        assert_eq!(anna.names[2].surname.as_deref(), Some("Hofname Schulte"));
+
+        let f1 = parsed.families.iter().find(|f| f.xref == "F1").unwrap();
+        assert!(f1.is_divorced);
+        assert_eq!(f1.divorce_date, None);
+
+        let f2 = parsed.families.iter().find(|f| f.xref == "F2").unwrap();
+        assert!(f2.is_divorced);
+        assert_eq!(f2.divorce_date.as_deref(), Some("1852"));
     }
 }

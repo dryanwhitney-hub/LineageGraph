@@ -452,7 +452,7 @@ async function executeCryptoAction() {
           class="tb-select proband-select"
           :value="effectiveRootId"
           :disabled="isInSubtreeMode"
-          :title="isInSubtreeMode ? 'Spitzenahn nur im Master-Stamm wechselbar' : 'Ausgangspunkt der Nachkommentafel'"
+          :data-tooltip="isInSubtreeMode ? t('design_tt_root_master_only') : t('design_tt_root_select')"
           @change="onProbandChange"
         >
           <option v-if="rootAncestors.length === 0" value="">– Bitte wählen –</option>
@@ -467,7 +467,7 @@ async function executeCryptoAction() {
         <button
           type="button"
           class="tb-btn icon-only"
-          title="Spitzenahn & Stammdaten verwalten"
+          :data-tooltip="t('design_tt_manage_roots')"
           @click="emit('open-settings')"
         >
           ⚙️
@@ -478,7 +478,7 @@ async function executeCryptoAction() {
 
       <!-- Layout-Policies: Wuchsrichtung, Linie, Routing, Brücken, Raster -->
       <div v-if="activeDoc" class="tb-group">
-        <div class="tb-segmented" title="Wuchsrichtung des Stammbaums">
+        <div class="tb-segmented" :data-tooltip="t('design_tt_growth_dir')">
           <button
             type="button"
             class="seg-btn"
@@ -500,7 +500,7 @@ async function executeCryptoAction() {
         <select
           class="tb-select"
           :value="activeDoc.lineagePolicy"
-          title="Globale Implex-/Ahnenlinien-Priorität"
+          :data-tooltip="t('design_tt_implex_priority')"
           @change="e => store.setLineagePolicy((e.target as HTMLSelectElement).value as LineagePolicy)"
         >
           <option value="patrilinear">Linie: Patrilinear</option>
@@ -522,7 +522,7 @@ async function executeCryptoAction() {
           type="button"
           class="tb-btn"
           :class="{ active: showLevelGrid }"
-          title="Horizontales Generationen-Hilfsraster ein-/ausblenden"
+          :data-tooltip="t('design_tt_grid_toggle')"
           @click="store.showLevelGrid.value = !showLevelGrid"
         >
           ▤ Ebenen
@@ -532,7 +532,7 @@ async function executeCryptoAction() {
           type="button"
           class="tb-btn is-tool-split"
           :class="{ active: isSplitToolActive }"
-          title="Gruppen-Trennwerkzeug: Zielstellen zwischen Kacheln und angedockten Gruppen zum Auftrennen einblenden"
+          :data-tooltip="t('design_tt_split_tool')"
           @click="store.toggleSplitTool()"
         >
           ✂️ Trennen
@@ -578,11 +578,11 @@ async function executeCryptoAction() {
 
       <!-- Undo / Redo / Reset / Ansicht -->
       <div class="tb-group">
-        <button type="button" class="tb-btn icon-only" :disabled="!canUndo" title="Rückgängig (Strg+Z)" @click="store.undo()">↩</button>
-        <button type="button" class="tb-btn icon-only" :disabled="!canRedo" title="Wiederholen (Strg+Y)" @click="store.redo()">↪</button>
-        <button type="button" class="tb-btn" title="Layout auf Standardregeln zurücksetzen" @click="store.resetToDefaultLayout()">⟲ Reset</button>
-        <button type="button" class="tb-btn" title="Auf Spitzenahn zentrieren" @click="centerOnOrigin">🎯</button>
-        <button type="button" class="tb-btn" title="Kompletten Stammbaum einpassen" @click="fitToScreen">⛶ Fit</button>
+        <button type="button" class="tb-btn icon-only" :disabled="!canUndo" :data-tooltip="t('design_tt_undo')" @click="store.undo()">↩</button>
+        <button type="button" class="tb-btn icon-only" :disabled="!canRedo" :data-tooltip="t('design_tt_redo')" @click="store.redo()">↪</button>
+        <button type="button" class="tb-btn" :data-tooltip="t('design_tt_reset_layout')" @click="store.resetToDefaultLayout()">⟲ Reset</button>
+        <button type="button" class="tb-btn" :data-tooltip="t('design_tt_center_root')" @click="centerOnOrigin">🎯</button>
+        <button type="button" class="tb-btn" :data-tooltip="t('design_tt_fit_screen')" @click="fitToScreen">⛶ Fit</button>
       </div>
 
       <div class="tb-spacer"></div>
@@ -592,15 +592,15 @@ async function executeCryptoAction() {
         <button
           type="button"
           class="tb-btn is-primary"
-          :title="isDirty ? 'Änderungen in SQLite speichern' : 'Arbeitsstand speichern'"
+          :data-tooltip="isDirty ? t('design_tt_save_dirty') : t('design_tt_save_clean')"
           @click="onQuickSave"
         >
           💾 {{ isDirty ? 'Speichern*' : 'Speichern' }}
         </button>
-        <button type="button" class="tb-btn" title="Unter neuem Namen speichern" @click="openSaveAsModal">
+        <button type="button" class="tb-btn" :data-tooltip="t('design_tt_save_as')" @click="openSaveAsModal">
           Speichern als…
         </button>
-        <button type="button" class="tb-btn" title="Arbeitsstände & Sub-Bäume laden / verwalten" @click="openLoadModal">
+        <button type="button" class="tb-btn" :data-tooltip="t('design_tt_load_manage')" @click="openLoadModal">
           📂 Laden
         </button>
         <button
@@ -617,7 +617,7 @@ async function executeCryptoAction() {
         <button
           type="button"
           class="tb-btn is-secure"
-          title="Vollständiges Projekt verschlüsselt teilen oder importieren (.lgproj AES-256)"
+          :data-tooltip="t('design_tt_crypto_project')"
           @click="openCryptoModal('export')"
         >
           🔒 .lgproj

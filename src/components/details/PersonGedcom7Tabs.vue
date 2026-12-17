@@ -396,7 +396,7 @@ const renderedNotesHtml = computed(() => {
               <span
                 v-if="ev.restriction"
                 class="ged7-resn-mini"
-                :title="formatRestrictionTooltip(ev.restriction)"
+                :data-tooltip="formatRestrictionTooltip(ev.restriction)"
               >
                 🔒 {{ ev.restriction }}
               </span>
@@ -406,7 +406,7 @@ const renderedNotesHtml = computed(() => {
               type="button"
               class="btn-ged7-del"
               @click="removeEvent(ev.id)"
-              :title="t('delete_person_btn')"
+              :data-tooltip="t('delete_person_btn')"
             >
               ✕
             </button>
@@ -421,7 +421,7 @@ const renderedNotesHtml = computed(() => {
               target="_blank"
               rel="noopener noreferrer"
               class="ged7-map-link"
-              :title="`${ev.place_lat.toFixed(4)}, ${ev.place_lng.toFixed(4)}`"
+              :data-tooltip="`${ev.place_lat.toFixed(4)}, ${ev.place_lng.toFixed(4)}`"
             >
               🗺️ Karte ↗
             </a>

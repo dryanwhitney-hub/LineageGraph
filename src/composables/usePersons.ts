@@ -58,6 +58,7 @@ export interface Person {
   children_ids?: string[];
   restriction?: string | null;
   alt_names_summary?: string | null;
+  alt_names?: PersonNameDto[];
   events_count?: number;
   primary_pedigree?: string | null;
 }
@@ -711,7 +712,7 @@ export function usePersons(
     { key: 'resi', labelKey: 'col_resi', visible: false, detailVisible: true, editable: true },
     { key: 'note', labelKey: 'col_note', visible: false, detailVisible: true, editable: true },
     { key: 'sour', labelKey: 'col_sour', visible: false, detailVisible: true, editable: true },
-    { key: 'alt_names_summary', labelKey: 'col_alt_names', visible: false, detailVisible: false, editable: false },
+    { key: 'alt_names_summary', labelKey: 'col_alt_names', visible: false, detailVisible: false, editable: true },
     { key: 'restriction', labelKey: 'col_restriction', visible: false, detailVisible: false, editable: false },
     { key: 'events_count', labelKey: 'col_events_count', visible: false, detailVisible: false, editable: false },
     { key: 'chan', labelKey: 'col_chan', visible: false, detailVisible: true, editable: false },
@@ -875,7 +876,13 @@ export function usePersons(
   }
 
   function getColLabel(col: ColumnConfig): string {
-    return col.customLabel ? col.customLabel : t(col.labelKey);
+    if (col.labelKey) {
+      const tr = t(col.labelKey);
+      if (tr && tr !== col.labelKey) {
+        return tr;
+      }
+    }
+    return col.customLabel || col.labelKey;
   }
 
   function syncDynamicColumns(personList: Person[]) {
@@ -901,9 +908,11 @@ export function usePersons(
           rawTag.toUpperCase() === 'CHAN';
         const pref = savedColumnPrefs.get(colKey);
         if (pref) addedWithSavedOrder = true;
+        const normalizedTag = rawTag.toLowerCase();
+        const tagLabelKey = normalizedTag === 'uid' ? 'ged_tag__uid' : `ged_tag_${normalizedTag}`;
         columns.value.push({
           key: colKey,
-          labelKey: colKey,
+          labelKey: tagLabelKey,
           customLabel: `GEDCOM: ${rawTag}`,
           visible: pref ? pref.visible : false,
           detailVisible: pref ? pref.detailVisible : true,
@@ -1703,6 +1712,38 @@ export function usePersons(
     }
   }
 
+  async function upsertPersonName(personId: string, name: PersonNameDto) {
+    if (!personId) return;
+    try {
+      isLoading.value = true;
+      await invoke('upsert_person_name', { personId, name });
+      await loadPersons();
+      if (selectedPerson.value) {
+        await loadDetails(selectedPerson.value.id);
+      }
+    } catch (err: any) {
+      statusMessage.value = `Fehler: ${err}`;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  async function deletePersonName(nameId: string) {
+    if (!nameId) return;
+    try {
+      isLoading.value = true;
+      await invoke('delete_person_name', { nameId });
+      await loadPersons();
+      if (selectedPerson.value) {
+        await loadDetails(selectedPerson.value.id);
+      }
+    } catch (err: any) {
+      statusMessage.value = `Fehler: ${err}`;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   async function linkSpouses(partnerId: string, personId?: string, isUnmarried?: boolean) {
     const targetId = personId || selectedPerson.value?.id;
     if (!targetId || !partnerId) return;
@@ -2077,6 +2118,25 @@ export function usePersons(
     columns.value.splice(toIndex, 0, moved);
   }
 
+  function reorderColumnByKey(
+    sourceKey: string,
+    targetKey: string,
+    position: 'before' | 'after'
+  ) {
+    if (sourceKey === targetKey) return;
+    const fromIdx = columns.value.findIndex(c => c.key === sourceKey);
+    if (fromIdx === -1 || !columns.value.some(c => c.key === targetKey)) return;
+
+    const [moved] = columns.value.splice(fromIdx, 1);
+    const targetIdx = columns.value.findIndex(c => c.key === targetKey);
+    if (targetIdx === -1) {
+      columns.value.splice(fromIdx, 0, moved);
+      return;
+    }
+    const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+    columns.value.splice(insertIdx, 0, moved);
+  }
+
   function resetPersonViewState() {
     selectedPerson.value = null;
     personDetails.value = null;
@@ -2415,12 +2475,15 @@ export function usePersons(
     setSpouseAttr,
     saveMarriageDetails,
     linkSpouses,
+    upsertPersonName,
+    deletePersonName,
     unlinkFamily,
     addChildLink,
     removeChildLink,
     calculateNextIdFromPersons,
     moveColumn,
     reorderColumn,
+    reorderColumnByKey,
     handleTreeSwitch,
     createNewTree,
     startDeleteTree,

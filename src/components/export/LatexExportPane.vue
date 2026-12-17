@@ -2254,8 +2254,15 @@ onUnmounted(() => {
   color: #475569;
 }
 
-.latex-sheet-paper :deep(.preview-sc) {
+.latex-sheet-paper :deep(.preview-sc),
+.latex-sheet-paper :deep(.preview-smallcaps) {
   font-variant: small-caps;
+  font-weight: 400;
+}
+
+.latex-sheet-paper :deep(.preview-spfx),
+.latex-sheet-paper :deep(.preview-alt-name) {
+  font-weight: 400;
 }
 
 .latex-sheet-paper :deep(.preview-sf) {

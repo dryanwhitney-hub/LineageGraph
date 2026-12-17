@@ -18,6 +18,12 @@ import {
   type LineageBranch,
 } from '../domain/lineage/branchHierarchy';
 import {
+  buildDin5007PersonIndexCommands,
+  formatMainPersonName,
+  formatParentNameForHint,
+  formatSpousePartnerName,
+} from '../domain/lineage/nameNormalization';
+import {
   cleanupRenderedMaskOutput,
   escapeHtmlText,
   escapeLatexText,
@@ -30,6 +36,7 @@ import {
 export type LatexEditorMode = 'standard' | 'expert';
 export type LatexCodeStyle = 'brackets' | 'dot' | 'none';
 export type LatexNameStyle = 'surname_first' | 'given_first' | 'surname_smallcaps';
+export type LatexParentHintMode = 'none' | 'disambiguate' | 'all';
 export type LatexStarterEngine = 'pdflatex' | 'lualatex';
 export type LatexIntroBreakStyle = 'flow' | 'page_break';
 
@@ -37,6 +44,10 @@ export interface LatexStandardStyleOptions {
   codeStyle: LatexCodeStyle;
   nameStyle: LatexNameStyle;
   showParentHint: boolean;
+  parentHintMode: LatexParentHintMode;
+  showAlternateNames: boolean;
+  explicitNameMode: boolean;
+  useDivorceLeadingSymbol: boolean;
   showLifeDates: boolean;
   showBaptism: boolean;
   showBurial: boolean;
@@ -53,6 +64,7 @@ export interface LatexStandardStyleOptions {
   showSpouseOccupation: boolean;
   showMarriageDetails: boolean;
   showDivorceDetails: boolean;
+  showSeparationDetails: boolean;
   showSpouseCrossRef: boolean;
 }
 
@@ -265,6 +277,46 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     category: 'identity',
   },
   {
+    token: '{name_formatiert}',
+    labelKey: 'var_name_formatiert',
+    labelDe: 'Formatierter Name (inkl. Rufname, SPFX, Hof-/Ehename)',
+    labelEn: 'Formatted Name (incl. call name, SPFX, farm/married name)',
+    example: 'von SCHARFFENSTEIN, Johann Henrich',
+    category: 'identity',
+  },
+  {
+    token: '{rufname}',
+    labelKey: 'var_rufname',
+    labelDe: 'Rufname / Spitzname (NICK)',
+    labelEn: 'Call name / Nickname (NICK)',
+    example: 'Henrich',
+    category: 'identity',
+  },
+  {
+    token: '{genannt_name}',
+    labelKey: 'var_genannt_name',
+    labelDe: 'Hofname / Genanntname (AKA / Hofname)',
+    labelEn: 'Farm name / AKA',
+    example: 'Schulte',
+    category: 'identity',
+  },
+  {
+    token: '{adelszusatz}',
+    labelKey: 'var_adelszusatz',
+    labelDe: 'Namensvorsatz / Adelsprädikat (SPFX)',
+    labelEn: 'Surname Prefix (SPFX)',
+    example: 'von',
+    category: 'identity',
+  },
+  {
+    token: '{ehenamen_zusatz}',
+    labelKey: 'var_ehenamen_zusatz',
+    labelDe: 'Ehenamen-Zusatz der Stammperson',
+    labelEn: 'Married name suffix of main person',
+    example: '(Ehename: Froning)',
+    category: 'identity',
+  },
+  {
     token: '{generation}',
     labelKey: 'var_generation',
     labelDe: 'Generation (z.B. Gen. 3)',
@@ -417,6 +469,38 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     category: 'family',
   },
   {
+    token: '{trennung}',
+    labelKey: 'var_trennung',
+    labelDe: 'Trennung bei nicht-ehelicher Verbindung (getr. …)',
+    labelEn: 'Separation notice for unmarried partnership (sep. …)',
+    example: 'getr. 1889',
+    category: 'family',
+  },
+  {
+    token: '{trennungsdatum}',
+    labelKey: 'var_trennungsdatum',
+    labelDe: 'Trennungsdatum (bei nicht-ehelicher Verbindung)',
+    labelEn: 'Separation Date (for unmarried partnership)',
+    example: '1889',
+    category: 'family',
+  },
+  {
+    token: '{partner_nichtehelich}',
+    labelKey: 'var_partner_nichtehelich',
+    labelDe: 'Flag: Nicht-eheliche Verbindung (1 oder leer)',
+    labelEn: 'Flag: Unmarried partnership (1 or empty)',
+    example: '1',
+    category: 'family',
+  },
+  {
+    token: '{verbindung_symbol}',
+    labelKey: 'var_verbindung_symbol',
+    labelDe: 'Verbindungssymbol (⚭ bei Ehe / ⚯ nicht-ehelich)',
+    labelEn: 'Partnership symbol (⚭ married / ⚯ unmarried)',
+    example: '⚯',
+    category: 'family',
+  },
+  {
     token: '{kinder_anzahl}',
     labelKey: 'var_kinder_anzahl',
     labelDe: 'Anzahl Kinder',
@@ -430,6 +514,14 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelDe: 'Eltern-Hinweis (bei Mehrfachehe / unverheirateten Eltern)',
     labelEn: 'Parent Hint (multi-marriage / unmarried parents)',
     example: 'Sohn von Johann Henrich Froning und Anna Maria Meyer',
+    category: 'family',
+  },
+  {
+    token: '{eltern_unverheiratet}',
+    labelKey: 'var_eltern_unverheiratet',
+    labelDe: 'Flag: Unverheiratete Eltern (1 oder leer)',
+    labelEn: 'Flag: Unmarried parents (1 or empty)',
+    example: '1',
     category: 'family',
   },
   {
@@ -497,6 +589,10 @@ export const DEFAULT_STANDARD_STYLE_OPTIONS: LatexStandardStyleOptions = {
   codeStyle: 'brackets',
   nameStyle: 'surname_first',
   showParentHint: true,
+  parentHintMode: 'disambiguate',
+  showAlternateNames: false,
+  explicitNameMode: false,
+  useDivorceLeadingSymbol: false,
   showLifeDates: true,
   showBaptism: false,
   showBurial: false,
@@ -513,6 +609,7 @@ export const DEFAULT_STANDARD_STYLE_OPTIONS: LatexStandardStyleOptions = {
   showSpouseOccupation: true,
   showMarriageDetails: true,
   showDivorceDetails: true,
+  showSeparationDetails: true,
   showSpouseCrossRef: true,
 };
 
@@ -540,7 +637,9 @@ export function compileStandardOptionsToMasks(
   codeMask = codeMask.trim();
 
   let nameMask = '{nachname}{, ?vorname}';
-  if (opts.nameStyle === 'given_first') {
+  if (opts.showAlternateNames) {
+    nameMask = '{name_formatiert}';
+  } else if (opts.nameStyle === 'given_first') {
     nameMask = '{vollname}';
   } else if (opts.nameStyle === 'surname_smallcaps') {
     nameMask = '\\textmd{\\textsc{{nachname}}}{, ?vorname}';
@@ -553,7 +652,9 @@ export function compileStandardOptionsToMasks(
   if (opts.showBranchShortCode) {
     entryParts.push('{if stamm_kuerzel}\\textsf{\\footnotesize [{stamm_kuerzel}]} {endif}');
   }
-  if (opts.showParentHint) {
+  const effectiveParentMode: LatexParentHintMode =
+    opts.parentHintMode || (opts.showParentHint ? 'disambiguate' : 'none');
+  if (effectiveParentMode !== 'none') {
     if (opts.showLifeDates) {
       entryParts.push('{if eltern_hinweis}({eltern_hinweis}){if lebensdaten}, {endif}{endif}');
     } else {
@@ -591,18 +692,40 @@ export function compileStandardOptionsToMasks(
     entryParts.push('{if notizen}\\newline\\footnotesize{Anm.: {notizen}}{endif}');
   }
 
-  const spouseParts: string[] = ['\\textbf{{partner_name}}'];
+  const spouseParts: string[] = [
+    opts.showAlternateNames ? '{partner_name_formatiert}' : '\\textbf{{partner_name}}',
+  ];
   if (opts.showSpouseLifeDates) {
     spouseParts.push('{ ?partner_lebensdaten}');
   }
   if (opts.showSpouseOccupation) {
     spouseParts.push('{, ?partner_beruf}');
   }
-  if (opts.showMarriageDetails) {
-    spouseParts.push('{, ?hochzeit}');
-  }
-  if (opts.showDivorceDetails) {
-    spouseParts.push('{, ?scheidung}');
+  if (opts.useDivorceLeadingSymbol) {
+    const sharedSep = opts.showSpouseLifeDates || opts.showSpouseOccupation ? '; ' : ', ';
+    if (opts.showMarriageDetails) {
+      spouseParts.push(`{${sharedSep}?hochzeit}`);
+    }
+    if (opts.showDivorceDetails) {
+      if (opts.showMarriageDetails) {
+        spouseParts.push(`{if scheidung}{if hochzeit}, {else}${sharedSep}{endif}{scheidung}{endif}`);
+      } else {
+        spouseParts.push(`{${sharedSep}?scheidung}`);
+      }
+    }
+    if (opts.showSeparationDetails) {
+      spouseParts.push(`{${sharedSep}?trennung}`);
+    }
+  } else {
+    if (opts.showMarriageDetails) {
+      spouseParts.push('{, ?hochzeit}');
+    }
+    if (opts.showDivorceDetails) {
+      spouseParts.push('{, ?scheidung}');
+    }
+    if (opts.showSeparationDetails) {
+      spouseParts.push('{, ?trennung}');
+    }
   }
   if (opts.showSpouseCrossRef) {
     spouseParts.push('{ ?partner_verweis}');
@@ -661,6 +784,25 @@ export const DEFAULT_LATEX_TEMPLATES: LatexTemplateConfig[] = [
     enableBranchOverviewTable: true,
   }),
   makeBuiltinTemplate({
+    id: 'builtin_genealogy_book_din',
+    name: 'Familienbuch (Alternativnamen & DIN-Register)',
+    description: 'Genealogischer Buchsatz mit Kapitälchen, Hof-/Ehenamen, Rufnamen-Kursivierung, Elternhinweisen und DIN-5007-Personenregister.',
+    standardOptions: {
+      ...DEFAULT_STANDARD_STYLE_OPTIONS,
+      nameStyle: 'surname_smallcaps',
+      showParentHint: true,
+      parentHintMode: 'all',
+      showAlternateNames: true,
+      explicitNameMode: false,
+      useDivorceLeadingSymbol: true,
+    },
+    entrySpacingEm: 0.45,
+    indentStepEm: 1.15,
+    showGenerationBadge: true,
+    enableIndexGeneration: true,
+    enableBranchOverviewTable: true,
+  }),
+  makeBuiltinTemplate({
     id: 'builtin_chronicle_narrative',
     name: 'Chronik & Familienbuch (Ausführlich)',
     description: 'Vollständige Lebensläufe inkl. Taufe, Beerdigung, Wohnort und abgesetzten Anmerkungen.',
@@ -690,6 +832,7 @@ export const DEFAULT_LATEX_TEMPLATES: LatexTemplateConfig[] = [
       showNotes: false,
       showSpouseOccupation: false,
       showDivorceDetails: false,
+      showSeparationDetails: false,
     },
     entrySpacingEm: 0.35,
     indentStepEm: 1.0,
@@ -723,6 +866,7 @@ export const DEFAULT_LATEX_TEMPLATES: LatexTemplateConfig[] = [
       codeStyle: 'dot',
       nameStyle: 'given_first',
       showParentHint: false,
+      parentHintMode: 'none',
       showOccupation: false,
       showResidence: false,
       showReligion: false,
@@ -731,6 +875,7 @@ export const DEFAULT_LATEX_TEMPLATES: LatexTemplateConfig[] = [
       showSpouseLifeDates: false,
       showSpouseOccupation: false,
       showDivorceDetails: false,
+      showSeparationDetails: false,
       showSpouseCrossRef: false,
     },
     entrySpacingEm: 0.25,
@@ -745,13 +890,44 @@ export function normalizeLatexTemplateConfig(
   raw: Partial<LatexTemplateConfig> & { id?: string; name?: string }
 ): LatexTemplateConfig {
   const fallback = DEFAULT_LATEX_TEMPLATES[0];
+  const resolvedParentHintMode: LatexParentHintMode =
+    raw.standardOptions?.parentHintMode === 'none' ||
+    raw.standardOptions?.parentHintMode === 'disambiguate' ||
+    raw.standardOptions?.parentHintMode === 'all'
+      ? raw.standardOptions.parentHintMode
+      : typeof raw.standardOptions?.showParentHint === 'boolean'
+        ? raw.standardOptions.showParentHint
+          ? 'disambiguate'
+          : 'none'
+        : DEFAULT_STANDARD_STYLE_OPTIONS.parentHintMode;
+
   const mergedStandard: LatexStandardStyleOptions = {
     ...DEFAULT_STANDARD_STYLE_OPTIONS,
     ...(raw.standardOptions || {}),
+    parentHintMode: resolvedParentHintMode,
+    showParentHint: resolvedParentHintMode !== 'none',
+    showAlternateNames:
+      typeof raw.standardOptions?.showAlternateNames === 'boolean'
+        ? raw.standardOptions.showAlternateNames
+        : DEFAULT_STANDARD_STYLE_OPTIONS.showAlternateNames,
+    explicitNameMode:
+      typeof raw.standardOptions?.explicitNameMode === 'boolean'
+        ? raw.standardOptions.explicitNameMode
+        : DEFAULT_STANDARD_STYLE_OPTIONS.explicitNameMode,
+    useDivorceLeadingSymbol:
+      typeof raw.standardOptions?.useDivorceLeadingSymbol === 'boolean'
+        ? raw.standardOptions.useDivorceLeadingSymbol
+        : DEFAULT_STANDARD_STYLE_OPTIONS.useDivorceLeadingSymbol,
     showBranchShortCode:
       typeof raw.standardOptions?.showBranchShortCode === 'boolean'
         ? raw.standardOptions.showBranchShortCode
         : DEFAULT_STANDARD_STYLE_OPTIONS.showBranchShortCode,
+    showSeparationDetails:
+      typeof raw.standardOptions?.showSeparationDetails === 'boolean'
+        ? raw.standardOptions.showSeparationDetails
+        : typeof raw.standardOptions?.showDivorceDetails === 'boolean'
+          ? raw.standardOptions.showDivorceDetails
+          : DEFAULT_STANDARD_STYLE_OPTIONS.showSeparationDetails,
   };
 
   const hasExplicitEditorMode = raw.editorMode === 'standard' || raw.editorMode === 'expert';
@@ -1031,6 +1207,7 @@ function toDomainPersons(persons: ExportPersonInput[]): Person[] {
     gedcom_extra: p.gedcom_extra || {},
     spouses: p.spouses || [],
     parent_ids: p.parent_ids || [],
+    alt_names: p.alt_names || [],
     children_ids: (p as unknown as Person).children_ids || childrenByParent.get(p.id) || [],
     proband_data: (p as unknown as Person).proband_data || {},
   }));
@@ -1420,12 +1597,19 @@ function buildPersonEvalContext(
   renderedSpousesLatex: string[];
   renderedSpousesHtml: string[];
   renderedSpousesUnmarried: boolean[];
+  renderedSpousesDivorced: boolean[];
   indexCommandsLatex: string;
 } {
   const p = node.person;
-  const surname = (p.surname || '').trim();
-  const givenName = (p.given_name || '').trim();
-  const fullName = [givenName, surname].filter(Boolean).join(' ') || 'N.N.';
+  const stdOpts = options.template.standardOptions || DEFAULT_STANDARD_STYLE_OPTIONS;
+  const mainNameFmt = formatMainPersonName(p, {
+    nameStyle: stdOpts.nameStyle,
+    showAlternateNames: Boolean(stdOpts.showAlternateNames),
+    locale: options.locale,
+  });
+  const surname = mainNameFmt.normalized.birthSurname || '';
+  const givenName = mainNameFmt.normalized.birthGiven || '';
+  const fullName = [givenName, mainNameFmt.normalized.surnamePrefix, surname].filter(Boolean).join(' ') || '?';
   const inWord = getInWord(options.locale);
 
   const birthDate = (p.birth_date || '').trim();
@@ -1505,32 +1689,24 @@ function buildPersonEvalContext(
   const renderedSpousesLatex: string[] = [];
   const renderedSpousesHtml: string[] = [];
   const renderedSpousesUnmarried: boolean[] = [];
+  const renderedSpousesDivorced: boolean[] = [];
   const spouseIndexPlaces = new Set<string>();
-  const spouseIndexNames = new Set<string>();
+  const spouseIndexPersons: Person[] = [];
 
-  const spouses = p.spouses || [];
-  spouses.forEach((sp, idx) => {
-    const spPerson = allPersonMap.get(sp.id);
-    const spSurname = (spPerson?.surname || '').trim();
-    const spGiven = (spPerson?.given_name || '').trim();
-    const spName = [spGiven, spSurname].filter(Boolean).join(' ') || 'N.N.';
-    const spLife = formatLifeDatesText(
-      spPerson?.birth_date,
-      spPerson?.birth_place,
-      spPerson?.death_date,
-      spPerson?.death_place,
-      options.locale
-    );
-    const spOccu = spPerson ? readPersonOccupation(spPerson) : '';
-    const sepAbbr =
-      options.locale === 'en'
-        ? 'sep.'
-        : options.locale === 'fr'
-          ? 'sép.'
-          : options.locale === 'pt'
-            ? 'sep.'
-            : 'getr.';
+  const sepAbbr =
+    options.locale === 'en'
+      ? 'sep.'
+      : options.locale === 'fr'
+        ? 'sép.'
+        : options.locale === 'pt'
+          ? 'sep.'
+          : 'getr.';
+
+  const useDivorceLeadingSym = Boolean(stdOpts.useDivorceLeadingSymbol);
+
+  const resolveSpouseEventFields = (sp: Person['spouses'][number]) => {
     const isUnmarried = Boolean(sp.is_unmarried);
+    const isDivorced = !isUnmarried && Boolean(sp.is_divorced || (sp.divorce_date || '').trim());
     const mDate = isUnmarried ? '' : (sp.date || '').trim();
     const mPlace = isUnmarried ? '' : (sp.place || '').trim();
     const hochzeit = isUnmarried
@@ -1539,21 +1715,66 @@ function buildPersonEvalContext(
         ? `⚭ ${[mDate, mPlace ? `${inWord} ${mPlace}` : ''].filter(Boolean).join(' ')}`
         : '';
     const dDate = isUnmarried ? '' : (sp.divorce_date || '').trim();
-    const sDate = isUnmarried ? (sp.separation_date || '').trim() : '';
-    const scheidung = isUnmarried
-      ? sDate
-        ? `⚯ ${sepAbbr} ${sDate}`
-        : sp.is_separated
-          ? `⚯ ${sepAbbr}`
-          : ''
-      : dDate
+    const scheidung = !isUnmarried
+      ? dDate
         ? `⚮ ${dDate}`
-        : sp.is_divorced
+        : sp.is_divorced && !useDivorceLeadingSym
           ? '⚮'
-          : '';
+          : ''
+      : '';
+    const sDate = isUnmarried ? (sp.separation_date || '').trim() : '';
+    const trennung = isUnmarried
+      ? sDate
+        ? `${sepAbbr} ${sDate}`
+        : sp.is_separated
+          ? sepAbbr
+          : ''
+      : '';
+    const verbindungSymbol = isUnmarried
+      ? '⚯'
+      : useDivorceLeadingSym && isDivorced
+        ? '⚮'
+        : '⚭';
+    return {
+      isUnmarried,
+      isDivorced,
+      mDate,
+      mPlace,
+      hochzeit,
+      dDate,
+      scheidung,
+      sDate,
+      trennung,
+      partnerNichtehelich: isUnmarried ? '1' : '',
+      verbindungSymbol,
+    };
+  };
 
-    if (spSurname) spouseIndexNames.add(`${spSurname}, ${spGiven || 'N.N.'}`);
-    if (mPlace) spouseIndexPlaces.add(mPlace);
+  const spouses = p.spouses || [];
+  spouses.forEach((sp, idx) => {
+    const spPerson = allPersonMap.get(sp.id);
+    const spNameFmt = formatSpousePartnerName(spPerson, p, sp, allPersonMap, {
+      nameStyle: stdOpts.nameStyle,
+      showAlternateNames: Boolean(stdOpts.showAlternateNames),
+      explicitNameMode: Boolean(stdOpts.explicitNameMode),
+      locale: options.locale,
+    });
+    const spSurname = spNameFmt.normalized?.birthSurname || '';
+    const spGiven = spNameFmt.normalized?.birthGiven || '';
+    const spName =
+      [spGiven, spNameFmt.normalized?.surnamePrefix, spSurname].filter(Boolean).join(' ') || '?';
+    const spLife = formatLifeDatesText(
+      spPerson?.birth_date,
+      spPerson?.birth_place,
+      spPerson?.death_date,
+      spPerson?.death_place,
+      options.locale
+    );
+    const spOccu = spPerson ? readPersonOccupation(spPerson) : '';
+    const spEvents = resolveSpouseEventFields(sp);
+
+    if (spPerson) spouseIndexPersons.push(spPerson);
+    if (spEvents.mPlace) spouseIndexPlaces.add(spEvents.mPlace);
     if (spPerson?.birth_place) spouseIndexPlaces.add(spPerson.birth_place);
     if (spPerson?.death_place) spouseIndexPlaces.add(spPerson.death_place);
 
@@ -1568,6 +1789,8 @@ function buildPersonEvalContext(
     const spRaw: Record<string, string> = {
       ehe_nummer: spouses.length > 1 ? `${idx + 1}.` : '',
       partner_name: spName,
+      partner_name_formatiert: spNameFmt.full.plain,
+      partner_namenszusatz: spNameFmt.altNote.plain,
       partner_vorname: spGiven,
       partner_nachname: spSurname,
       partner_lebensdaten: spLife,
@@ -1576,12 +1799,16 @@ function buildPersonEvalContext(
       partner_sterbedatum: spPerson?.death_date || '',
       partner_sterbeort: spPerson?.death_place || '',
       partner_beruf: spOccu,
-      hochzeit,
-      hochzeitsdatum: mDate,
-      hochzeitsort: mPlace,
-      scheidung,
-      scheidungsdatum: dDate,
+      hochzeit: spEvents.hochzeit,
+      hochzeitsdatum: spEvents.mDate,
+      hochzeitsort: spEvents.mPlace,
+      scheidung: spEvents.scheidung,
+      scheidungsdatum: spEvents.dDate,
       scheidungsort: '',
+      trennung: spEvents.trennung,
+      trennungsdatum: spEvents.sDate,
+      partner_nichtehelich: spEvents.partnerNichtehelich,
+      verbindung_symbol: spEvents.verbindungSymbol,
       partner_verweis: partnerVerweisLatex ? '1' : '',
     };
     const spLatex: Record<string, string> = {};
@@ -1590,6 +1817,10 @@ function buildPersonEvalContext(
       spLatex[k] = escapeLatexText(v);
       spHtml[k] = escapeHtmlText(v);
     }
+    spLatex.partner_name_formatiert = spNameFmt.full.latex;
+    spHtml.partner_name_formatiert = spNameFmt.full.html;
+    spLatex.partner_namenszusatz = spNameFmt.altNote.latex;
+    spHtml.partner_namenszusatz = spNameFmt.altNote.html;
     spLatex.partner_verweis = partnerVerweisLatex;
     spHtml.partner_verweis = partnerVerweisHtml;
 
@@ -1602,14 +1833,15 @@ function buildPersonEvalContext(
     if (cleaned.latex) {
       renderedSpousesLatex.push(cleaned.latex);
       renderedSpousesHtml.push(cleaned.html);
-      renderedSpousesUnmarried.push(isUnmarried);
+      renderedSpousesUnmarried.push(spEvents.isUnmarried);
+      renderedSpousesDivorced.push(spEvents.isDivorced);
     }
   });
 
-  // Eltern-Hinweis (Mehrfachehe oder unverheiratete Eltern) für Nachkommen mit node.parentId
+  // Eltern-Hinweis (Kontext C: immer Geburtsnamen, keine Ehenamen, keine Index-Tags)
   const { father: parentFather, mother: parentMother } = getParentRefs(p, allPersonMap);
   const formatParentFullName = (personObj: Person | undefined): string =>
-    personObj ? [personObj.given_name, personObj.surname].filter(Boolean).join(' ').trim() || 'N.N.' : '';
+    personObj ? formatParentNameForHint(personObj) : '';
 
   const fatherName = formatParentFullName(parentFather);
   const motherName = formatParentFullName(parentMother);
@@ -1653,7 +1885,9 @@ function buildPersonEvalContext(
   let isMultiMarriage = false;
   let isUnmarriedParents = false;
   let parentHint = '';
-  let unmarriedOtherParentForIndex: Person | undefined;
+
+  const effectiveParentHintMode: LatexParentHintMode =
+    stdOpts.parentHintMode || (stdOpts.showParentHint ? 'disambiguate' : 'none');
 
   if (node.parentId) {
     const lineageParent = allPersonMap.get(node.parentId);
@@ -1671,11 +1905,12 @@ function buildPersonEvalContext(
       ((Boolean(otherParent) && (!otherParentInSpouses || Boolean(otherParentSpouseEntry?.is_unmarried))) ||
         (lineageSpouses.length >= 1 && !otherParent));
 
-    if (isUnmarriedParents && otherParent && !otherParentInSpouses) {
-      unmarriedOtherParentForIndex = otherParent;
-    }
+    const shouldEmitParentHint =
+      Boolean(elternNamen) &&
+      (effectiveParentHintMode === 'all' ||
+        (effectiveParentHintMode === 'disambiguate' && (isMultiMarriage || isUnmarriedParents)));
 
-    if ((isMultiMarriage || isUnmarriedParents) && elternNamen) {
+    if (shouldEmitParentHint) {
       if (p.sex === 'M') {
         parentHint =
           options.locale === 'en'
@@ -1709,14 +1944,42 @@ function buildPersonEvalContext(
 
   const { branchShortCode, branchName } = resolveInheritedBranchMeta(node, nodesById, options);
 
+  const primarySpEvents = spouses[0] ? resolveSpouseEventFields(spouses[0]) : null;
+  const spouseMaskHasExplicitSym = options.template.spouseMask.includes('{verbindung_symbol}');
+  const inlineSpousesLatex = renderedSpousesLatex.map((spTex, sIdx) => {
+    if (spouseMaskHasExplicitSym) return spTex;
+    const baseSym = renderedSpousesUnmarried[sIdx]
+      ? '\\genPartnerSym{}'
+      : useDivorceLeadingSym && renderedSpousesDivorced[sIdx]
+        ? '\\genScheidSym{}'
+        : '\\genEheSym{}';
+    const prefix = renderedSpousesLatex.length > 1 ? `${baseSym}~${sIdx + 1}. ` : `${baseSym} `;
+    return `${prefix}${spTex}`;
+  });
+  const inlineSpousesHtml = renderedSpousesHtml.map((spHtml, sIdx) => {
+    if (spouseMaskHasExplicitSym) return spHtml;
+    const baseSym = renderedSpousesUnmarried[sIdx]
+      ? '⚯'
+      : useDivorceLeadingSym && renderedSpousesDivorced[sIdx]
+        ? '⚮'
+        : '⚭';
+    const prefix = renderedSpousesHtml.length > 1 ? `${baseSym} ${sIdx + 1}. ` : `${baseSym} `;
+    return `${prefix}${spHtml}`;
+  });
+
   const rawVars: Record<string, string> = {
     henry_id: node.henryCode,
     kekule_id: node.kekuleCode,
     ordnungs_id: node.orderCode,
     zweig_id: node.zweigCode,
-    nachname: surname,
+    nachname: surname || '?',
     vorname: givenName,
     vollname: fullName,
+    name_formatiert: mainNameFmt.full.plain,
+    rufname: mainNameFmt.normalized.nickname || '',
+    genannt_name: mainNameFmt.normalized.genanntName || '',
+    adelszusatz: mainNameFmt.normalized.surnamePrefix || '',
+    ehenamen_zusatz: mainNameFmt.marriedNote.plain,
     sohn_tochter: sonDaughter,
     geschlecht: p.sex || '',
     generation: genLabel,
@@ -1741,21 +2004,17 @@ function buildPersonEvalContext(
     beerdigungsdatum: bur.date,
     beerdigungsort: bur.place,
     beerdigung: burialBlock,
-    hochzeit: spouses[0] && !spouses[0].is_unmarried && spouses[0].date ? `⚭ ${spouses[0].date}` : '',
-    hochzeitsdatum: spouses[0] && !spouses[0].is_unmarried ? spouses[0].date || '' : '',
-    hochzeitsort: spouses[0] && !spouses[0].is_unmarried ? spouses[0].place || '' : '',
-    scheidung: spouses[0]?.is_unmarried
-      ? spouses[0].separation_date
-        ? `⚯ ${options.locale === 'fr' ? 'sép.' : options.locale === 'de' ? 'getr.' : 'sep.'} ${spouses[0].separation_date}`
-        : spouses[0].is_separated
-          ? `⚯ ${options.locale === 'fr' ? 'sép.' : options.locale === 'de' ? 'getr.' : 'sep.'}`
-          : ''
-      : spouses[0]?.divorce_date
-        ? `⚮ ${spouses[0].divorce_date}`
-        : '',
-    scheidungsdatum: spouses[0]?.is_unmarried ? spouses[0].separation_date || '' : spouses[0]?.divorce_date || '',
+    hochzeit: primarySpEvents?.hochzeit || '',
+    hochzeitsdatum: primarySpEvents?.mDate || '',
+    hochzeitsort: primarySpEvents?.mPlace || '',
+    scheidung: primarySpEvents?.scheidung || '',
+    scheidungsdatum: primarySpEvents?.dDate || '',
     scheidungsort: '',
-    ehepartner: renderedSpousesLatex.join('; '),
+    trennung: primarySpEvents?.trennung || '',
+    trennungsdatum: primarySpEvents?.sDate || '',
+    partner_nichtehelich: primarySpEvents?.partnerNichtehelich || '',
+    verbindung_symbol: primarySpEvents?.verbindungSymbol || '',
+    ehepartner: inlineSpousesLatex.join('; '),
     beruf: occu,
     religion: reli,
     wohnort: residence,
@@ -1777,27 +2036,33 @@ function buildPersonEvalContext(
     latexVars[k] = escapeLatexText(v);
     previewVars[k] = escapeHtmlText(v);
   }
+  latexVars.name_formatiert = mainNameFmt.full.latex;
+  previewVars.name_formatiert = mainNameFmt.full.html;
+  latexVars.ehenamen_zusatz = mainNameFmt.marriedNote.latex;
+  previewVars.ehenamen_zusatz = mainNameFmt.marriedNote.html;
   latexVars.implex = node.implexNoticeLatex;
   previewVars.implex = node.implexNoticeHtml;
   latexVars.stamm_verweis = stammVerweisLatex;
   previewVars.stamm_verweis = stammVerweisHtml;
-  latexVars.ehepartner = renderedSpousesLatex.join('; ');
-  previewVars.ehepartner = renderedSpousesHtml.join('; ');
+  latexVars.ehepartner = inlineSpousesLatex.join('; ');
+  previewVars.ehepartner = inlineSpousesHtml.join('; ');
 
   let indexCommandsLatex = '';
   if (emitIndex) {
     const idxCmds: string[] = [];
-    if (surname) {
-      idxCmds.push(`\\lgIndexPerson{${escapeMakeIndexArg(`${surname}, ${givenName || 'N.N.'}`)}}`);
+    const seenPersonIdx = new Set<string>();
+    const pushPersonIdx = (cmd: string) => {
+      if (!seenPersonIdx.has(cmd)) {
+        seenPersonIdx.add(cmd);
+        idxCmds.push(cmd);
+      }
+    };
+    for (const cmd of buildDin5007PersonIndexCommands(p, options.locale)) {
+      pushPersonIdx(cmd);
     }
-    for (const spN of spouseIndexNames) {
-      idxCmds.push(`\\lgIndexPerson{${escapeMakeIndexArg(spN)}}`);
-    }
-    if (unmarriedOtherParentForIndex) {
-      const otherSn = (unmarriedOtherParentForIndex.surname || '').trim();
-      const otherGn = (unmarriedOtherParentForIndex.given_name || '').trim();
-      if (otherSn) {
-        idxCmds.push(`\\lgIndexPerson{${escapeMakeIndexArg(`${otherSn}, ${otherGn || 'N.N.'}`)}}`);
+    for (const spP of spouseIndexPersons) {
+      for (const cmd of buildDin5007PersonIndexCommands(spP, options.locale)) {
+        pushPersonIdx(cmd);
       }
     }
     const places = new Set<string>([
@@ -1824,6 +2089,7 @@ function buildPersonEvalContext(
     renderedSpousesLatex,
     renderedSpousesHtml,
     renderedSpousesUnmarried,
+    renderedSpousesDivorced,
     indexCommandsLatex,
   };
 }
@@ -2466,9 +2732,14 @@ function renderBranchDataFile(
       `\\genealogieEintrag{${indentLevel}}{${entryLabelKey}}{${codeEval.latex}}{${nameWithIndex}}{${entryEval.latex}}`
     );
 
+    const useDivorceLeadingSym = Boolean(options.template.standardOptions?.useDivorceLeadingSymbol);
     if (!emitInlineSpouses && ctx.renderedSpousesLatex.length > 0) {
       ctx.renderedSpousesLatex.forEach((spTex, sIdx) => {
-        const baseSym = ctx.renderedSpousesUnmarried[sIdx] ? `\\genPartnerSym` : `\\genEheSym`;
+        const baseSym = ctx.renderedSpousesUnmarried[sIdx]
+          ? `\\genPartnerSym`
+          : useDivorceLeadingSym && ctx.renderedSpousesDivorced[sIdx]
+            ? `\\genScheidSym`
+            : `\\genEheSym`;
         const marriageSym =
           ctx.renderedSpousesLatex.length > 1 ? `${baseSym}~${sIdx + 1}.` : baseSym;
         texLines.push(`\\genealogieEhe{${indentLevel}}{${marriageSym}}{${spTex}}`);
@@ -2479,7 +2750,11 @@ function renderBranchDataFile(
       !emitInlineSpouses && ctx.renderedSpousesHtml.length > 0
         ? ctx.renderedSpousesHtml
             .map((spH, sIdx) => {
-              const baseSym = ctx.renderedSpousesUnmarried[sIdx] ? `⚯` : `⚭`;
+              const baseSym = ctx.renderedSpousesUnmarried[sIdx]
+                ? `⚯`
+                : useDivorceLeadingSym && ctx.renderedSpousesDivorced[sIdx]
+                  ? `⚮`
+                  : `⚭`;
               const sym = ctx.renderedSpousesHtml.length > 1 ? `${baseSym} ${sIdx + 1}.` : baseSym;
               return `<div class="preview-spouse-row"><span class="preview-marriage-sym">${sym}</span> ${spH}</div>`;
             })
@@ -2904,13 +3179,33 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
       },
       {
         id: 'I_SAMPLE_SP2',
-        date: '12.06.1889',
-        place: 'Coesfeld',
+        date: null,
+        place: null,
+        is_unmarried: true,
+        is_separated: true,
+        separation_date: '1889',
         divorce_date: null,
         is_divorced: false,
       },
     ],
     parent_ids: [],
+    alt_names: [
+      {
+        id: 'sn1',
+        is_primary: true,
+        name_type: 'BIRTH',
+        given_name: 'Johann Henrich',
+        surname: 'Froning',
+        nickname: 'Henrich',
+      },
+      {
+        id: 'sn2',
+        is_primary: false,
+        name_type: 'OTHER',
+        type_phrase: 'Hofname',
+        surname: 'Schulte',
+      },
+    ],
     gedcom_extra: {
       OCCU: 'Ackersmann',
       RELI: 'kath.',
@@ -2931,6 +3226,22 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
     death_place: 'Coesfeld',
     spouses: [],
     parent_ids: [],
+    alt_names: [
+      {
+        id: 'sn_sp1_b',
+        is_primary: false,
+        name_type: 'BIRTH',
+        given_name: 'Anna Maria',
+        surname: 'Meyer',
+      },
+      {
+        id: 'sn_sp1_m',
+        is_primary: false,
+        name_type: 'MARRIED',
+        given_name: 'Anna Maria',
+        surname: 'Froning-Meyer',
+      },
+    ],
     gedcom_extra: {},
   },
   {
@@ -2944,6 +3255,15 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
     death_place: 'Coesfeld',
     spouses: [],
     parent_ids: [],
+    alt_names: [
+      {
+        id: 'sn_sp2_n',
+        is_primary: true,
+        given_name: 'Elisabeth',
+        surname: 'Becker',
+        nickname: 'Lisbeth',
+      },
+    ],
     gedcom_extra: {},
   },
   {

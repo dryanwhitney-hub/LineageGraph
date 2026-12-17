@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import LanguageSelector from './components/common/LanguageSelector.vue';
+import GlobalTooltip from './components/common/GlobalTooltip.vue';
 import { formatDisplayDate } from './composables/useDateFormat';
 import { invoke } from '@tauri-apps/api/core';
 import DesignTree from './components/DesignTree.vue';
@@ -172,12 +173,15 @@ const {
   setSpouseAttr,
   saveMarriageDetails,
   linkSpouses,
+  upsertPersonName,
+  deletePersonName,
   unlinkFamily,
   addChildLink,
   removeChildLink,
   calculateNextIdFromPersons,
   moveColumn,
   reorderColumn,
+  reorderColumnByKey,
   handleTreeSwitch,
   createNewTree,
   startDeleteTree,
@@ -1097,9 +1101,12 @@ onUnmounted(() => {
           if (found) selectedPerson = found;
         }"
         @sort="sortBy"
+        @reorder-column="({ sourceKey, targetKey, position }) => reorderColumnByKey(sourceKey, targetKey, position)"
         @clear-all-filters="clearAllColumnFilters"
         @clear-save-error="saveErrorAlert = ''"
         @link-spouses="({ personId, partnerId, isUnmarried }) => linkSpouses(partnerId, personId, isUnmarried)"
+        @upsert-alt-name="({ personId, name }) => upsertPersonName(personId, name)"
+        @delete-alt-name="({ nameId }) => deletePersonName(nameId)"
         @unlink-family="({ personId, familyId }) => unlinkFamily(familyId, personId)"
         @add-child-link="({ parentId, childId }) => addChildLink(childId, parentId)"
         @remove-child-link="({ parentId, childId }) => removeChildLink(childId, parentId)"
@@ -1286,6 +1293,7 @@ onUnmounted(() => {
       </div>
       </div>
     </div>
+    <GlobalTooltip />
   </main>
 </template>
 

@@ -315,11 +315,11 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   2. Set Birth Place filter to `"Münster"`.
   3. With an active proband, narrow via the Branch filter (including the *"incl. sub-branches"* / *"Direct line only"* toggle) and select multiple generations (e.g., Generation 2 and Generation 4) in the Generation multi-select popover.
   4. Enable sorting by Birth Date and Branch columns.
-  5. Open `SettingsModal.vue` -> **Table View** and drag an attribute row by its grip handle to a new position, then press `Escape` during a second drag to verify cancellation.
+  5. Drag a column header directly in `PersonTableView.vue` to a new position, then open `SettingsModal.vue` -> **Table View** to verify the synced order; drag an attribute row by its grip handle in Settings and press `Escape` during a second drag to verify cancellation.
 - **Expected Result:**
   * Table displays only individuals matching the combined Surname, Birth Place, Branch, and selected Generations criteria, and `activeFilterCount` reflects the active Generation multi-select.
-  * Rows sort chronologically in ascending birth-date order.
-  * The dragged attribute moves to the drop indicator position, persists across reload, and immediately updates the table and detail drawer order; cancelling with `Escape` leaves the order unchanged without closing the modal.
+  * Rows sort chronologically in ascending birth-date order; clicking a header without dragging still toggles sort.
+  * Dragging a column header reorders the column without triggering a sort toggle, immediately updates the Settings matrix order and detail drawer, persists across reload, and preserves hidden columns; cancelling with `Escape` leaves the order unchanged.
 
 #### TC-UI-002: Infinite-Canvas Panning, Zooming & Node Exploration
 - **Traceability:** [REQ-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-002-infinite-canvas-family-tree-visualization) -> [SPEC-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)

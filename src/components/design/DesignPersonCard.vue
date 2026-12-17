@@ -107,7 +107,7 @@ function onDoubleClick(e: MouseEvent) {
       'density-narrow': card.densityProfile === 'narrow',
       'density-detail': card.densityProfile === 'detail',
     }"
-    :title="isLockedInParent && !card.isCapsule ? t('design_tt_card_locked_in_master') : undefined"
+    :data-tooltip="isLockedInParent && !card.isCapsule ? t('design_tt_card_locked_in_master') : undefined"
     :style="{
       left: card.x + 'px',
       top: card.y + 'px',
@@ -123,13 +123,13 @@ function onDoubleClick(e: MouseEvent) {
   >
     <!-- Suspect / Review-Badge für inkrementelle Neuzugänge (bleibt bis Bestätigung aktiv) -->
     <div v-if="card.needsReview && !card.isCapsule" class="d-review-ribbon" @mousedown.stop @click.stop>
-      <span class="d-review-badge" :title="t('design_tt_card_review_badge')">
+      <span class="d-review-badge" :data-tooltip="t('design_tt_card_review_badge')">
         ⚠️ Neu / Prüfen
       </span>
       <button
         type="button"
         class="d-review-resolve-btn"
-        :title="t('design_tt_review_resolve_one')"
+        :data-tooltip="t('design_tt_review_resolve_one')"
         @click.stop="emit('resolve-review', card.personId)"
       >
         ✓
@@ -148,7 +148,7 @@ function onDoubleClick(e: MouseEvent) {
       <button
         type="button"
         class="capsule-open-btn"
-        :title="t('design_tt_card_capsule_open')"
+        :data-tooltip="t('design_tt_card_capsule_open')"
         @mousedown.stop
         @click.stop="emit('enter-subtree', card.capsuleMeta.subDocumentId)"
       >
@@ -184,14 +184,14 @@ function onDoubleClick(e: MouseEvent) {
           v-if="branchAnchor"
           class="d-branch-pill"
           :style="branchAnchor.color ? { backgroundColor: branchAnchor.color } : undefined"
-          :title="branchTooltip"
+          :data-tooltip="branchTooltip"
         >
           🌿 {{ branchBadgeLabel }}
         </span>
-        <span v-if="card.isSubtreeMember" class="d-subtree-pill" :title="t('design_tt_card_subtree_pill')">
+        <span v-if="card.isSubtreeMember" class="d-subtree-pill" :data-tooltip="t('design_tt_card_subtree_pill')">
           🌿
         </span>
-        <span v-if="card.isPinned" class="d-pin-pill" :title="t('design_tt_card_pin_pill')">
+        <span v-if="card.isPinned" class="d-pin-pill" :data-tooltip="t('design_tt_card_pin_pill')">
           📌
         </span>
       </div>

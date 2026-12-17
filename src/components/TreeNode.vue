@@ -684,7 +684,6 @@ watch(
               'pedi-non-birth-card': Boolean(node.person.primary_pedigree && node.person.primary_pedigree !== 'BIRTH')
             }"
             :style="branchAccentStyle"
-            :title="assignedBranch ? assignedBranchTooltip : undefined"
             @click.stop="emit('select', node.person)"
           >
             <!-- Top-Button: Bei aktuellem Wurzelknoten Elterngeneration ausklappen (▲), bei ausgeklappten Vorfahren alle Vorfahrengenerationen zu diesem Eintrag einklappen (▼) -->
@@ -692,13 +691,13 @@ watch(
               v-if="!node.is_side_branch && isRoot && (node.active_henry.length > 1 || node.person.parent_ids.length > 0)"
               class="expand-btn expand-parent-btn"
               @click.stop="emit('load-parent', node)"
-              title="Elterngeneration ausklappen"
+              :data-tooltip="t('tree_tt_expand_parents')"
             >▲</button>
             <button
               v-else-if="!node.is_side_branch && !isRoot"
               class="expand-btn expand-parent-btn"
               @click.stop="emit('collapse-ancestors', node.person.id)"
-              title="Alle Vorfahrengenerationen zu diesem Eintrag einklappen"
+              :data-tooltip="t('tree_tt_collapse_ancestors')"
             >▼</button>
             
             <div class="node-header">
@@ -708,7 +707,7 @@ watch(
                   class="badge" 
                   :class="{ 'clickable-badge': node.is_side_branch, 'spouse-path-badge': node.side_branch_type === 'spouse' }"
                   @click.stop="handleBadgeClick"
-                  :title="node.is_side_branch ? 'Eintrag und zugehörige Generationen im Stammbaum öffnen' : ''"
+                  :data-tooltip="node.is_side_branch ? t('tree_tt_open_side_branch') : undefined"
                   v-if="node.active_henry"
                 >
                   [{{ node.active_henry }}] <template v-if="node.side_branch_type === 'spouse'">🔗</template>
@@ -717,7 +716,7 @@ watch(
                   v-if="isBranchAnchor && assignedBranch"
                   class="branch-anchor-pill"
                   :style="assignedBranch.color ? { backgroundColor: assignedBranch.color } : undefined"
-                  :title="assignedBranchTooltip"
+                  :data-tooltip="assignedBranchTooltip"
                 >
                   🌿 {{ anchorBadgeLabel }}
                 </span>
@@ -728,18 +727,18 @@ watch(
               <span
                 v-if="node.person.restriction"
                 class="tree-resn-dot"
-                :title="restrictionTooltip"
+                :data-tooltip="restrictionTooltip"
               >{{ node.person.restriction.toUpperCase().includes('LOCKED') ? '🔐' : '🔒' }}</span>
               <span v-if="node.person.alt_names_summary" class="tree-alt-name">{{ node.person.alt_names_summary }}</span>
             </div>
             
             <div class="side-actions" v-if="!node.is_side_branch && (node.person.spouses.length > 0 || node.spouse_nodes.length > 0)">
-              <button @click.stop="emit('toggle-side', node.person.id, 'spouses')" class="side-btn" :class="{ 'active': expandedSideNodes.get(node.person.id)?.spouses }" title="Ehepartner ein-/ausblenden">⚭ {{ Math.max(node.person.spouses.length, node.spouse_nodes.length) }}</button>
+              <button @click.stop="emit('toggle-side', node.person.id, 'spouses')" class="side-btn" :class="{ 'active': expandedSideNodes.get(node.person.id)?.spouses }" :data-tooltip="t('tree_tt_toggle_spouses')">⚭ {{ Math.max(node.person.spouses.length, node.spouse_nodes.length) }}</button>
               <button
                 v-if="isFreeView && (node.spouse_nodes.length > 0 || node.person.spouses.length > 0)"
                 @click.stop="handleSwitchFromMain"
                 class="side-btn switch-lead-btn"
-                title="Führenden Elterneintrag wechseln (schließt expandierte Knoten dieses Elternteils)"
+                :data-tooltip="t('tree_tt_switch_lead_parent')"
               >⇄</button>
             </div>
 
@@ -747,7 +746,7 @@ watch(
               <button
                 @click.stop="emit('switch-leading-parent', node.relation_info.partner_id, node.person.id)"
                 class="side-btn switch-lead-btn"
-                title="Als führenden Elterneintrag wechseln (schließt expandierte Knoten des anderen Elternteils)"
+                :data-tooltip="t('tree_tt_switch_as_lead_parent')"
               >⇄ Als führend</button>
             </div>
             
@@ -755,7 +754,7 @@ watch(
               v-if="!node.is_side_branch && node.children.length > 0"
               class="expand-btn expand-child-btn"
               @click.stop="emit('toggle', node.person.id)"
-              :title="expandedNodes.get(node.person.id) ? 'Alle Nachkommengenerationen zu diesem Eintrag einklappen' : 'Nachkommen ausklappen'"
+              :data-tooltip="expandedNodes.get(node.person.id) ? t('tree_tt_collapse_descendants') : t('tree_tt_expand_descendants')"
             >
               {{ expandedNodes.get(node.person.id) ? '▲' : '▼' }}
             </button>

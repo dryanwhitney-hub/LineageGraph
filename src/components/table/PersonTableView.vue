@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   isValidGedcomXref,
   sortSpousesByDate,
   sortChildIdsByBirth,
   type Person,
+  type PersonNameDto,
   type SpouseConnection,
   type ColumnConfig,
   type ColumnFilter,
@@ -62,12 +63,15 @@ const emit = defineEmits<{
   select: [person: Person];
   'select-by-id': [personId: string];
   sort: [key: string];
+  'reorder-column': [payload: { sourceKey: string; targetKey: string; position: 'before' | 'after' }];
   'update:quickSearch': [val: string];
   'update:branchFilter': [val: string];
   'update:branchIncludeSubBranches': [val: boolean];
   'clear-all-filters': [];
   'clear-save-error': [];
   'link-spouses': [payload: { personId: string; partnerId: string; isUnmarried: boolean }];
+  'upsert-alt-name': [payload: { personId: string; name: PersonNameDto }];
+  'delete-alt-name': [payload: { nameId: string }];
   'unlink-family': [payload: { personId: string; familyId: string }];
   'add-child-link': [payload: { parentId: string; childId: string }];
   'remove-child-link': [payload: { parentId: string; childId: string }];
@@ -78,6 +82,225 @@ const activeIdField = ref<string | null>(null);
 const activeDateFilterCol = ref<string | null>(null);
 const showGenFilterPopover = ref<boolean>(false);
 const showBranchFilterMenu = ref<boolean>(false);
+
+// --- Column Header Drag & Drop Reordering (Pointer Events) ---
+const tableScrollRef = ref<HTMLDivElement | null>(null);
+const theadRowRef = ref<HTMLTableRowElement | null>(null);
+const colDragState = ref<{
+  active: boolean;
+  fromIndex: number;
+  sourceKey: string;
+  overIndex: number;
+  dropPosition: 'before' | 'after';
+  label: string;
+  pointerX: number;
+  pointerY: number;
+} | null>(null);
+
+let pendingColDrag: {
+  fromIndex: number;
+  sourceKey: string;
+  label: string;
+  startX: number;
+  startY: number;
+} | null = null;
+let colDragAutoScrollRaf: number | null = null;
+let colDragLastClientX = 0;
+let suppressNextSortClick = false;
+
+function updateColDropTarget(clientX: number) {
+  const state = colDragState.value;
+  const row = theadRowRef.value;
+  if (!state || !row) return;
+
+  const ths = Array.from(row.querySelectorAll('th'));
+  if (ths.length === 0) return;
+
+  const firstRect = ths[0].getBoundingClientRect();
+  if (clientX <= firstRect.left) {
+    state.overIndex = 0;
+    state.dropPosition = 'before';
+    return;
+  }
+
+  const lastRect = ths[ths.length - 1].getBoundingClientRect();
+  if (clientX >= lastRect.right) {
+    state.overIndex = ths.length - 1;
+    state.dropPosition = 'after';
+    return;
+  }
+
+  for (let i = 0; i < ths.length; i++) {
+    const rect = ths[i].getBoundingClientRect();
+    if (clientX >= rect.left && clientX <= rect.right) {
+      state.overIndex = i;
+      state.dropPosition = clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+      return;
+    }
+  }
+}
+
+function startColAutoScroll() {
+  if (colDragAutoScrollRaf !== null) return;
+  const step = () => {
+    if (!colDragState.value?.active) {
+      colDragAutoScrollRaf = null;
+      return;
+    }
+    const scrollEl = tableScrollRef.value;
+    if (scrollEl) {
+      const rect = scrollEl.getBoundingClientRect();
+      const edgeZone = 48;
+      let delta = 0;
+      if (colDragLastClientX < rect.left + edgeZone) {
+        const ratio = Math.min(1, (rect.left + edgeZone - colDragLastClientX) / edgeZone);
+        delta = -Math.ceil(ratio * 12);
+      } else if (colDragLastClientX > rect.right - edgeZone) {
+        const ratio = Math.min(1, (colDragLastClientX - (rect.right - edgeZone)) / edgeZone);
+        delta = Math.ceil(ratio * 12);
+      }
+      if (delta !== 0) {
+        const prev = scrollEl.scrollLeft;
+        scrollEl.scrollLeft += delta;
+        if (scrollEl.scrollLeft !== prev) {
+          updateColDropTarget(colDragLastClientX);
+        }
+      }
+    }
+    colDragAutoScrollRaf = window.requestAnimationFrame(step);
+  };
+  colDragAutoScrollRaf = window.requestAnimationFrame(step);
+}
+
+function onColDragKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && (colDragState.value?.active || pendingColDrag)) {
+    event.preventDefault();
+    event.stopPropagation();
+    cancelColDrag();
+  }
+}
+
+function cancelColDrag() {
+  pendingColDrag = null;
+  colDragState.value = null;
+  if (colDragAutoScrollRaf !== null) {
+    window.cancelAnimationFrame(colDragAutoScrollRaf);
+    colDragAutoScrollRaf = null;
+  }
+  window.removeEventListener('pointermove', onColPointerMove);
+  window.removeEventListener('pointerup', onColPointerUp);
+  window.removeEventListener('pointercancel', cancelColDrag);
+  window.removeEventListener('keydown', onColDragKeydown, true);
+  document.body.style.userSelect = '';
+  document.body.style.cursor = '';
+}
+
+function onHeaderPointerDown(index: number, col: ColumnConfig, event: PointerEvent) {
+  if (event.button !== 0 || props.activeTableColumns.length < 2) return;
+
+  pendingColDrag = {
+    fromIndex: index,
+    sourceKey: col.key,
+    label: props.getColLabel(col),
+    startX: event.clientX,
+    startY: event.clientY,
+  };
+  colDragLastClientX = event.clientX;
+  window.addEventListener('pointermove', onColPointerMove);
+  window.addEventListener('pointerup', onColPointerUp);
+  window.addEventListener('pointercancel', cancelColDrag);
+  window.addEventListener('keydown', onColDragKeydown, true);
+}
+
+function onColPointerMove(event: PointerEvent) {
+  if (!pendingColDrag && !colDragState.value) return;
+
+  if (pendingColDrag && !colDragState.value) {
+    const dist = Math.hypot(
+      event.clientX - pendingColDrag.startX,
+      event.clientY - pendingColDrag.startY
+    );
+    if (dist < 6) return;
+
+    activeDateFilterCol.value = null;
+    showGenFilterPopover.value = false;
+    showBranchFilterMenu.value = false;
+    suppressNextSortClick = true;
+
+    colDragState.value = {
+      active: true,
+      fromIndex: pendingColDrag.fromIndex,
+      sourceKey: pendingColDrag.sourceKey,
+      overIndex: pendingColDrag.fromIndex,
+      dropPosition: 'before',
+      label: pendingColDrag.label,
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+    };
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'grabbing';
+    startColAutoScroll();
+  }
+
+  if (colDragState.value?.active) {
+    colDragState.value.pointerX = event.clientX;
+    colDragState.value.pointerY = event.clientY;
+    colDragLastClientX = event.clientX;
+    updateColDropTarget(event.clientX);
+  }
+}
+
+function onColPointerUp() {
+  const state = colDragState.value;
+  if (state?.active) {
+    const { fromIndex, sourceKey, overIndex, dropPosition } = state;
+    const isNoOp =
+      overIndex === fromIndex ||
+      (dropPosition === 'before' && overIndex === fromIndex + 1) ||
+      (dropPosition === 'after' && overIndex === fromIndex - 1);
+
+    if (!isNoOp) {
+      const targetCol = props.activeTableColumns[overIndex];
+      if (targetCol && targetCol.key !== sourceKey) {
+        emit('reorder-column', {
+          sourceKey,
+          targetKey: targetCol.key,
+          position: dropPosition,
+        });
+      }
+    }
+    window.setTimeout(() => {
+      suppressNextSortClick = false;
+    }, 0);
+  }
+  cancelColDrag();
+}
+
+function onHeaderClick(colKey: string) {
+  if (suppressNextSortClick) {
+    suppressNextSortClick = false;
+    return;
+  }
+  emit('sort', colKey);
+}
+
+function isColDropBefore(index: number): boolean {
+  const s = colDragState.value;
+  if (!s?.active || s.dropPosition !== 'before') return false;
+  if (s.overIndex !== index) return false;
+  return index !== s.fromIndex && index !== s.fromIndex + 1;
+}
+
+function isColDropAfter(index: number): boolean {
+  const s = colDragState.value;
+  if (!s?.active || s.dropPosition !== 'after') return false;
+  if (s.overIndex !== index) return false;
+  return index !== s.fromIndex && index !== s.fromIndex - 1;
+}
+
+onBeforeUnmount(() => {
+  cancelColDrag();
+});
 
 const availableBranches = computed<ResolvedLineageBranch[]>(() => {
   if (!props.activeProbandTab || !props.branchIndex) return [];
@@ -308,14 +531,123 @@ function getSpouseTooltip(sp: SpouseConnection): string {
   return parts.join(' · ');
 }
 
-// On-Demand Popover-Zustand für Relationen
+// On-Demand Popover-Zustand für Relationen & Alternativnamen
 const activePopover = ref<{
-  type: 'father' | 'mother' | 'spouse' | 'child';
+  type: 'father' | 'mother' | 'spouse' | 'child' | 'alt_name';
   personId: string;
 } | null>(null);
 const popoverCandidateId = ref<string>('');
 const popoverSearch = ref<string>('');
 const popoverIsUnmarried = ref<boolean>(false);
+
+const altNameEditId = ref<string>('');
+const altNameEditIsPrimary = ref<boolean>(false);
+const altNameEditType = ref<string>('MAIDEN');
+const altNameEditTypePhrase = ref<string>('');
+const altNameEditGiven = ref<string>('');
+const altNameEditSurname = ref<string>('');
+const altNameEditNick = ref<string>('');
+
+function getNameTypeLabel(nameType?: string | null, phrase?: string | null): string {
+  if (!nameType) return '';
+  if (nameType === 'OTHER' && phrase) return phrase;
+  const key = `ged_name_type_${nameType.toLowerCase()}`;
+  const tr = t(key);
+  return tr && tr !== key ? tr : nameType;
+}
+
+function getNameTypeTooltip(nameType?: string | null): string {
+  if (!nameType) return '';
+  const key = `ged_name_type_${nameType.toLowerCase()}_tooltip`;
+  const tr = t(key);
+  return tr && tr !== key ? tr : '';
+}
+
+function getAltNameChipTooltip(nm: PersonNameDto): string {
+  const parts: string[] = [];
+  if (nm.name_type) {
+    const label = getNameTypeLabel(nm.name_type, nm.type_phrase);
+    const tip = getNameTypeTooltip(nm.name_type);
+    parts.push(tip ? `${label}: ${tip}` : label);
+  } else if (nm.nickname && nm.is_primary) {
+    parts.push(t('ged7_nickname_placeholder'));
+  }
+  return parts.join('\n');
+}
+
+function formatAltNameChipText(nm: PersonNameDto): string {
+  const namePart = !nm.is_primary
+    ? (nm.full_value || `${nm.given_name || ''} ${nm.surname || ''}`).replace(/\//g, '').trim()
+    : '';
+  const nickPart = nm.nickname?.trim() ? `„${nm.nickname.trim()}“` : '';
+  const prefix = nm.name_type
+    ? `${getNameTypeLabel(nm.name_type, nm.type_phrase)}: `
+    : nm.is_primary && nickPart
+      ? ''
+      : '';
+  return `${prefix}${[namePart, nickPart].filter(Boolean).join(' ')}`.trim();
+}
+
+function openAltNamePopover(personId: string, existing?: PersonNameDto) {
+  if (
+    !existing &&
+    activePopover.value?.type === 'alt_name' &&
+    activePopover.value?.personId === personId &&
+    !altNameEditId.value
+  ) {
+    activePopover.value = null;
+    return;
+  }
+  if (existing) {
+    altNameEditId.value = existing.id;
+    altNameEditIsPrimary.value = Boolean(existing.is_primary);
+    altNameEditType.value = existing.name_type || 'MAIDEN';
+    altNameEditTypePhrase.value = existing.type_phrase || '';
+    altNameEditGiven.value = existing.given_name || '';
+    altNameEditSurname.value = existing.surname || '';
+    altNameEditNick.value = existing.nickname || '';
+  } else {
+    altNameEditId.value = '';
+    altNameEditIsPrimary.value = false;
+    altNameEditType.value = 'MAIDEN';
+    altNameEditTypePhrase.value = '';
+    altNameEditGiven.value = '';
+    altNameEditSurname.value = '';
+    altNameEditNick.value = '';
+  }
+  activePopover.value = { type: 'alt_name', personId };
+}
+
+function confirmSaveAltName(personId: string) {
+  const g = altNameEditGiven.value.trim();
+  const s = altNameEditSurname.value.trim();
+  const nk = altNameEditNick.value.trim();
+  if (!g && !s && !nk) return;
+  emit('upsert-alt-name', {
+    personId,
+    name: {
+      id: altNameEditId.value,
+      is_primary: altNameEditIsPrimary.value,
+      full_value: g || s ? `${g} /${s}/`.trim() : null,
+      name_type: altNameEditType.value || null,
+      type_phrase: altNameEditType.value === 'OTHER' ? altNameEditTypePhrase.value.trim() || null : null,
+      given_name: g || null,
+      surname: s || null,
+      prefix: null,
+      nickname: nk || null,
+      surname_prefix: null,
+      suffix: null,
+      lang: null,
+    },
+  });
+  activePopover.value = null;
+  altNameEditId.value = '';
+}
+
+function handleDeleteAltName(nm: PersonNameDto) {
+  if (!nm.id || nm.is_primary) return;
+  emit('delete-alt-name', { nameId: nm.id });
+}
 
 function toggleAddPopover(
   type: 'father' | 'mother' | 'spouse' | 'child',
@@ -601,12 +933,25 @@ watch(
       </div>
     </div>
 
-    <div class="table-scroll-area">
+    <div ref="tableScrollRef" class="table-scroll-area">
       <table>
         <thead>
-          <tr>
-            <th v-for="col in activeTableColumns" :key="col.key">
-              <div class="th-header" @click="emit('sort', col.key)">
+          <tr ref="theadRowRef">
+            <th
+              v-for="(col, colIndex) in activeTableColumns"
+              :key="col.key"
+              :class="{
+                'is-col-dragging': colDragState?.active && colDragState.fromIndex === colIndex,
+                'col-drop-before': isColDropBefore(colIndex),
+                'col-drop-after': isColDropAfter(colIndex),
+              }"
+            >
+              <div
+                class="th-header"
+                :title="t('table_col_drag_hint')"
+                @pointerdown="onHeaderPointerDown(colIndex, col, $event)"
+                @click="onHeaderClick(col.key)"
+              >
                 <span>{{ getColLabel(col) }}<span v-if="col.key === 'id'" style="color: #dc2626;"> *</span></span>
                 <span class="sort-icon" :class="{ active: sortKey === col.key }">
                   {{ sortKey === col.key ? (sortAsc ? '▲' : '▼') : '↕' }}
@@ -779,7 +1124,7 @@ watch(
                   <template v-if="getAssignedBranch(person)">
                     <span
                       class="table-branch-badge"
-                      :title="getBranchTooltip(getAssignedBranch(person)!)"
+                      :data-tooltip="getBranchTooltip(getAssignedBranch(person)!)"
                     >
                       <span
                         v-if="getAssignedBranch(person)!.color"
@@ -805,7 +1150,7 @@ watch(
                     type="button"
                     class="btn-relation-link"
                     @click.stop="emit('select-by-id', person.father_id!)"
-                    :title="t('select_prompt')"
+                    :data-tooltip="t('table_jump_to_person_tooltip')"
                   >
                     {{ getPersonDisplayName(person.father_id) }}
                   </button>
@@ -817,7 +1162,7 @@ watch(
                     type="button"
                     class="btn-relation-link"
                     @click.stop="emit('select-by-id', person.mother_id!)"
-                    :title="t('select_prompt')"
+                    :data-tooltip="t('table_jump_to_person_tooltip')"
                   >
                     {{ getPersonDisplayName(person.mother_id) }}
                   </button>
@@ -830,7 +1175,7 @@ watch(
                       :key="sp.id"
                       class="table-chip spouse-chip"
                       @click.stop="emit('select-by-id', sp.id)"
-                      :title="getSpouseTooltip(sp)"
+                      :data-tooltip="getSpouseTooltip(sp)"
                     >
                       {{ getSpouseSymbol(sp) }} {{ getPersonShortName(sp.id) }}
                     </span>
@@ -853,15 +1198,29 @@ watch(
                 <span v-else-if="col.key === 'surname'">
                   <span
                     v-if="person.restriction?.toUpperCase().includes('LOCKED')"
-                    :title="formatRestrictionTooltip(person.restriction)"
+                    :data-tooltip="formatRestrictionTooltip(person.restriction)"
                   >🔐 </span>
                   <span
                     v-else-if="person.restriction"
-                    :title="formatRestrictionTooltip(person.restriction)"
+                    :data-tooltip="formatRestrictionTooltip(person.restriction)"
                   >🔒 </span>
                   {{ getPersonAttr(person, col.key) || '-' }}
                 </span>
-                <span v-else-if="col.key === 'restriction'" :title="formatRestrictionTooltip(person.restriction)">
+                <div v-else-if="col.key === 'alt_names_summary'" class="chips-container">
+                  <template v-if="person.alt_names && person.alt_names.length > 0">
+                    <span
+                      v-for="nm in person.alt_names"
+                      :key="nm.id"
+                      class="table-chip alt-name-table-chip"
+                      :data-tooltip="getAltNameChipTooltip(nm)"
+                    >
+                      {{ formatAltNameChipText(nm) }}
+                    </span>
+                  </template>
+                  <span v-else-if="person.alt_names_summary">{{ person.alt_names_summary }}</span>
+                  <span v-else class="text-muted">-</span>
+                </div>
+                <span v-else-if="col.key === 'restriction'" :data-tooltip="formatRestrictionTooltip(person.restriction)">
                   {{ person.restriction || '-' }}
                 </span>
                 <span v-else-if="col.isDate || col.key.includes('date') || col.key === 'chan'">
@@ -902,7 +1261,7 @@ watch(
                   <button
                     type="button"
                     class="btn-edit-rel-cell"
-                    :title="t('edit_father_btn')"
+                    :data-tooltip="t('edit_father_btn')"
                     @click.stop="toggleAddPopover('father', person.id)"
                   >
                     ✏️
@@ -966,7 +1325,7 @@ watch(
                   <button
                     type="button"
                     class="btn-edit-rel-cell"
-                    :title="t('edit_mother_btn')"
+                    :data-tooltip="t('edit_mother_btn')"
                     @click.stop="toggleAddPopover('mother', person.id)"
                   >
                     ✏️
@@ -1026,13 +1385,13 @@ watch(
                       :key="sp.id"
                       class="table-chip spouse-chip"
                     >
-                      <span class="chip-label" @click.stop="emit('select-by-id', sp.id)" :title="getSpouseTooltip(sp)">
+                      <span class="chip-label" @click.stop="emit('select-by-id', sp.id)" :data-tooltip="getSpouseTooltip(sp)">
                         {{ getSpouseSymbol(sp) }} {{ getPersonShortName(sp.id) }}
                       </span>
                       <button
                         type="button"
                         class="chip-remove-btn"
-                        :title="t('unlink_spouse_btn')"
+                        :data-tooltip="t('unlink_spouse_btn')"
                         @click.stop="handleUnlinkSpouse(person, sp)"
                       >
                         ✕
@@ -1041,7 +1400,7 @@ watch(
                     <button
                       type="button"
                       class="btn-chip-add"
-                      :title="t('btn_add_spouse')"
+                      :data-tooltip="t('btn_add_spouse')"
                       @click.stop="toggleAddPopover('spouse', person.id)"
                     >
                       ➕
@@ -1120,7 +1479,7 @@ watch(
                       <button
                         type="button"
                         class="chip-remove-btn"
-                        :title="t('unlink_child_btn')"
+                        :data-tooltip="t('unlink_child_btn')"
                         @click.stop="handleUnlinkChild(person, cid)"
                       >
                         ✕
@@ -1129,7 +1488,7 @@ watch(
                     <button
                       type="button"
                       class="btn-chip-add"
-                      :title="t('btn_add_child')"
+                      :data-tooltip="t('btn_add_child')"
                       @click.stop="toggleAddPopover('child', person.id)"
                     >
                       ➕
@@ -1171,6 +1530,100 @@ watch(
                         @click="confirmAddChild(person.id)"
                       >
                         {{ t('btn_add_child') }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Alternativnamen Bearbeitung (Inline-Popover) -->
+                <div v-else-if="col.key === 'alt_names_summary'" class="chips-edit-container" @click.stop>
+                  <div class="chips-container">
+                    <span
+                      v-for="nm in person.alt_names || []"
+                      :key="nm.id"
+                      class="table-chip alt-name-table-chip"
+                      :data-tooltip="getAltNameChipTooltip(nm)"
+                    >
+                      <span class="chip-label" @click.stop="openAltNamePopover(person.id, nm)">
+                        {{ formatAltNameChipText(nm) }}
+                      </span>
+                      <button
+                        v-if="!nm.is_primary"
+                        type="button"
+                        class="chip-remove-btn"
+                        :data-tooltip="t('delete_btn')"
+                        @click.stop="handleDeleteAltName(nm)"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                    <button
+                      type="button"
+                      class="btn-chip-add"
+                      :data-tooltip="t('ged7_add_alt_name_btn')"
+                      @click.stop="openAltNamePopover(person.id)"
+                    >
+                      ➕
+                    </button>
+                  </div>
+                  <div
+                    v-if="activePopover?.type === 'alt_name' && activePopover?.personId === person.id"
+                    class="relation-popover alt-name-popover"
+                    @click.stop
+                  >
+                    <div class="popover-header">
+                      <span>🏷️ {{ altNameEditId ? t('ged7_edit_alt_name_title') : t('ged7_add_alt_name_btn') }}</span>
+                      <button type="button" class="btn-popover-close" @click="activePopover = null">✕</button>
+                    </div>
+                    <div class="popover-body alt-name-popover-body">
+                      <select
+                        v-model="altNameEditType"
+                        class="popover-search-input"
+                        :data-tooltip="getNameTypeTooltip(altNameEditType)"
+                      >
+                        <option value="MAIDEN">{{ getNameTypeLabel('MAIDEN') }}</option>
+                        <option value="MARRIED">{{ getNameTypeLabel('MARRIED') }}</option>
+                        <option value="BIRTH">{{ getNameTypeLabel('BIRTH') }}</option>
+                        <option value="AKA">{{ getNameTypeLabel('AKA') }}</option>
+                        <option value="PROFESSIONAL">{{ getNameTypeLabel('PROFESSIONAL') }}</option>
+                        <option value="IMMIGRANT">{{ getNameTypeLabel('IMMIGRANT') }}</option>
+                        <option value="OTHER">{{ getNameTypeLabel('OTHER') }}</option>
+                      </select>
+                      <div v-if="getNameTypeTooltip(altNameEditType)" class="alt-name-type-hint">
+                        ℹ️ {{ getNameTypeTooltip(altNameEditType) }}
+                      </div>
+                      <input
+                        v-if="altNameEditType === 'OTHER'"
+                        v-model="altNameEditTypePhrase"
+                        type="text"
+                        class="popover-search-input"
+                        :placeholder="t('ged7_name_type_phrase_placeholder')"
+                      />
+                      <input
+                        v-model="altNameEditGiven"
+                        type="text"
+                        class="popover-search-input"
+                        :placeholder="t('col_given')"
+                      />
+                      <input
+                        v-model="altNameEditSurname"
+                        type="text"
+                        class="popover-search-input"
+                        :placeholder="t('col_surname')"
+                      />
+                      <input
+                        v-model="altNameEditNick"
+                        type="text"
+                        class="popover-search-input"
+                        :placeholder="t('ged7_nickname_placeholder')"
+                      />
+                      <button
+                        type="button"
+                        class="btn-popover-confirm"
+                        :disabled="!altNameEditGiven.trim() && !altNameEditSurname.trim() && !altNameEditNick.trim()"
+                        @click="confirmSaveAltName(person.id)"
+                      >
+                        💾 {{ t('save_btn') }}
                       </button>
                     </div>
                   </div>
@@ -1238,7 +1691,7 @@ watch(
                 />
               </template>
               <template v-else>
-                <span :title="t('ged7_locked_table_hint')">
+                <span :data-tooltip="t('ged7_locked_table_hint')">
                   <template v-if="col.key === 'surname'">🔐 </template>
                   {{ getPersonAttr(person, col.key) || '-' }}
                 </span>
@@ -1253,6 +1706,22 @@ watch(
         </tr>
       </tbody>
     </table>
+    </div>
+
+    <div
+      v-if="colDragState?.active"
+      class="table-col-drag-ghost"
+      :style="{ left: colDragState.pointerX + 14 + 'px', top: colDragState.pointerY - 18 + 'px' }"
+    >
+      <svg viewBox="0 0 12 16" width="11" height="14" aria-hidden="true">
+        <circle cx="3.5" cy="3.5" r="1.25" />
+        <circle cx="8.5" cy="3.5" r="1.25" />
+        <circle cx="3.5" cy="8" r="1.25" />
+        <circle cx="8.5" cy="8" r="1.25" />
+        <circle cx="3.5" cy="12.5" r="1.25" />
+        <circle cx="8.5" cy="12.5" r="1.25" />
+      </svg>
+      <span>{{ colDragState.label }}</span>
     </div>
 
     <!-- Paginierungs-Leiste -->
@@ -1272,7 +1741,7 @@ watch(
           class="btn-page"
           :disabled="currentPage <= 1"
           @click="currentPage = 1"
-          title="««"
+          :data-tooltip="t('table_page_first')"
         >
           ««
         </button>
@@ -1281,7 +1750,7 @@ watch(
           class="btn-page"
           :disabled="currentPage <= 1"
           @click="currentPage--"
-          title="‹"
+          :data-tooltip="t('table_page_prev')"
         >
           ‹
         </button>
@@ -1293,7 +1762,7 @@ watch(
           class="btn-page"
           :disabled="currentPage >= totalPages"
           @click="currentPage++"
-          title="›"
+          :data-tooltip="t('table_page_next')"
         >
           ›
         </button>
@@ -1302,7 +1771,7 @@ watch(
           class="btn-page"
           :disabled="currentPage >= totalPages"
           @click="currentPage = totalPages"
-          title="»»"
+          :data-tooltip="t('table_page_last')"
         >
           »»
         </button>
@@ -1646,6 +2115,46 @@ th {
 
 .th-header:hover {
   color: #0f172a;
+}
+
+.th-header:active {
+  cursor: grabbing;
+}
+
+th.is-col-dragging {
+  opacity: 0.45;
+  background: #eff6ff;
+}
+
+th.col-drop-before {
+  box-shadow: inset 3px 0 0 0 #2563eb;
+}
+
+th.col-drop-after {
+  box-shadow: inset -3px 0 0 0 #2563eb;
+}
+
+.table-col-drag-ghost {
+  position: fixed;
+  z-index: 10050;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #2563eb;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.table-col-drag-ghost svg {
+  fill: #2563eb;
+  flex-shrink: 0;
 }
 
 .sort-icon {
@@ -2000,6 +2509,27 @@ tbody tr.active td:first-child {
   background: #e0f2fe;
   color: #0369a1;
   border-color: #7dd3fc;
+}
+.alt-name-table-chip {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+  color: #0369a1;
+}
+.alt-name-popover {
+  min-width: 240px;
+}
+.alt-name-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.alt-name-type-hint {
+  font-size: 0.71rem;
+  line-height: 1.3;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 3px 6px;
 }
 .table-chip {
   display: inline-flex;

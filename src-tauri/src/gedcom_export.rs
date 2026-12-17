@@ -68,6 +68,7 @@ struct FamRecord {
 
 struct NameRow {
     person_id: String,
+    is_primary: bool,
     full_value: Option<String>,
     name_type: Option<String>,
     type_phrase: Option<String>,
@@ -206,22 +207,23 @@ pub fn generate_gedcom(
     // Strukturierte GEDCOM-7.0-Tabellen vorladen
     let mut names_by_person: HashMap<String, Vec<NameRow>> = HashMap::new();
     if let Ok(mut stmt) = conn.prepare(
-        "SELECT person_id, full_value, name_type, type_phrase, given_name, surname, prefix, nickname, surname_prefix, suffix, lang
+        "SELECT person_id, is_primary, full_value, name_type, type_phrase, given_name, surname, prefix, nickname, surname_prefix, suffix, lang
          FROM person_names ORDER BY is_primary DESC, sort_order ASC",
     ) {
         if let Ok(rows) = stmt.query_map([], |r| {
             Ok(NameRow {
                 person_id: r.get(0)?,
-                full_value: r.get(1)?,
-                name_type: r.get(2)?,
-                type_phrase: r.get(3)?,
-                given_name: r.get(4)?,
-                surname: r.get(5)?,
-                prefix: r.get(6)?,
-                nickname: r.get(7)?,
-                surname_prefix: r.get(8)?,
-                suffix: r.get(9)?,
-                lang: r.get(10)?,
+                is_primary: r.get::<_, i64>(1)? != 0,
+                full_value: r.get(2)?,
+                name_type: r.get(3)?,
+                type_phrase: r.get(4)?,
+                given_name: r.get(5)?,
+                surname: r.get(6)?,
+                prefix: r.get(7)?,
+                nickname: r.get(8)?,
+                surname_prefix: r.get(9)?,
+                suffix: r.get(10)?,
+                lang: r.get(11)?,
             })
         }) {
             for row in rows.flatten() {
@@ -437,7 +439,25 @@ pub fn generate_gedcom(
         }
 
         // Namen: aus person_names (mehrfach + TYPE/Teile) oder Fallback aus Spalten
+        let emit_primary_from_columns = |out: &mut String, ind: &IndRecord| {
+            let given = ind.given_name.as_deref().unwrap_or("").trim();
+            let surname = ind.surname.as_deref().unwrap_or("").trim();
+            if !given.is_empty() || !surname.is_empty() {
+                let full_name = format!("{} /{}/", given, surname);
+                push_gedcom7_line(out, 1, "NAME", &full_name);
+                if !given.is_empty() {
+                    push_gedcom7_line(out, 2, "GIVN", given);
+                }
+                if !surname.is_empty() {
+                    push_gedcom7_line(out, 2, "SURN", surname);
+                }
+            }
+        };
+
         if let Some(p_names) = names_by_person.get(&ind.id) {
+            if !p_names.iter().any(|nm| nm.is_primary) {
+                emit_primary_from_columns(&mut out, ind);
+            }
             for nm in p_names {
                 let g = nm.given_name.as_deref().unwrap_or("").trim();
                 let s = nm.surname.as_deref().unwrap_or("").trim();
@@ -478,18 +498,7 @@ pub fn generate_gedcom(
                 }
             }
         } else {
-            let given = ind.given_name.as_deref().unwrap_or("").trim();
-            let surname = ind.surname.as_deref().unwrap_or("").trim();
-            if !given.is_empty() || !surname.is_empty() {
-                let full_name = format!("{} /{}/", given, surname);
-                push_gedcom7_line(&mut out, 1, "NAME", &full_name);
-                if !given.is_empty() {
-                    push_gedcom7_line(&mut out, 2, "GIVN", given);
-                }
-                if !surname.is_empty() {
-                    push_gedcom7_line(&mut out, 2, "SURN", surname);
-                }
-            }
+            emit_primary_from_columns(&mut out, ind);
         }
 
         if let Some(ref sex) = ind.sex {
