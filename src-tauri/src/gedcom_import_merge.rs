@@ -1,8 +1,6 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -37,6 +35,14 @@ pub struct StagedFamily {
 pub struct StagedGedcomData {
     pub individuals: Vec<StagedPerson>,
     pub families: Vec<StagedFamily>,
+    #[serde(default)]
+    pub detected_version: String,
+    #[serde(default)]
+    pub detected_encoding: String,
+    #[serde(default)]
+    pub is_gedzip: bool,
+    #[serde(default)]
+    pub import_warnings: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -79,6 +85,14 @@ pub struct GedcomMergePlan {
     pub total_staged_families: usize,
     pub mapped_persons: Vec<PersonDiffItem>,
     pub new_persons: Vec<NewPersonItem>,
+    #[serde(default)]
+    pub detected_version: String,
+    #[serde(default)]
+    pub detected_encoding: String,
+    #[serde(default)]
+    pub is_gedzip: bool,
+    #[serde(default)]
+    pub import_warnings: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -108,263 +122,51 @@ pub struct MergeResultStats {
     pub preserved_parents_count: usize,
 }
 
-struct RawLine {
-    level: u8,
-    tag: String,
-    value: Option<String>,
-}
-
-struct RawRecord {
-    xref: String,
-    tag: String,
-    lines: Vec<RawLine>,
-}
-
-/// Parst eine GEDCOM-Datei vollständig in den Arbeitsspeicher
+/// Parst eine GEDCOM-/GEDZIP-Datei (Versionen 5.5 – 7.0.x) vollständig in den Arbeitsspeicher
 pub fn parse_gedcom_in_memory(path: &Path) -> Result<StagedGedcomData, String> {
-    let file = File::open(path).map_err(|e| format!("Fehler beim Öffnen: {}", e))?;
-    let reader = BufReader::new(file);
+    let parsed = crate::gedcom_core::parse_gedcom_file(path)?;
 
-    let mut records: Vec<RawRecord> = Vec::new();
-    let mut current_record: Option<RawRecord> = None;
+    let individuals = parsed
+        .individuals
+        .into_iter()
+        .map(|ind| StagedPerson {
+            xref: ind.xref,
+            given_name: ind.given_name,
+            surname: ind.surname,
+            sex: ind.sex,
+            birth_date: ind.birth_date,
+            birth_place: ind.birth_place,
+            death_date: ind.death_date,
+            death_place: ind.death_place,
+            uid: ind.uid,
+            json_data: ind.json_data,
+            famc: ind.famc.into_iter().next(),
+            fams: ind.fams,
+        })
+        .collect();
 
-    for line_result in reader.lines() {
-        let line = match line_result {
-            Ok(l) => l,
-            Err(_) => continue,
-        };
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        let parts: Vec<&str> = trimmed.splitn(3, ' ').collect();
-        if parts.is_empty() {
-            continue;
-        }
-
-        let level = parts[0].parse::<u8>().unwrap_or(0);
-
-        if level == 0 {
-            if let Some(rec) = current_record.take() {
-                records.push(rec);
-            }
-            if parts.len() >= 3 && parts[1].starts_with('@') && parts[1].ends_with('@') {
-                current_record = Some(RawRecord {
-                    xref: parts[1].replace('@', ""),
-                    tag: parts[2].to_string(),
-                    lines: vec![],
-                });
-            } else if parts.len() >= 2 {
-                current_record = Some(RawRecord {
-                    xref: "".to_string(),
-                    tag: parts[1].to_string(),
-                    lines: vec![],
-                });
-            }
-        } else if let Some(ref mut rec) = current_record {
-            let tag = parts.get(1).unwrap_or(&"").to_string();
-            let value = if parts.len() > 2 {
-                Some(parts[2..].join(" "))
-            } else {
-                None
-            };
-            rec.lines.push(RawLine { level, tag, value });
-        }
-    }
-    if let Some(rec) = current_record {
-        records.push(rec);
-    }
-
-    let mut individuals = Vec::new();
-    let mut families = Vec::new();
-
-    for rec in records {
-        if rec.tag == "INDI" && !rec.xref.is_empty() {
-            let xref = rec.xref.clone();
-            let mut given_name = None;
-            let mut surname = None;
-            let mut sex = "U".to_string();
-            let mut birth_date = None;
-            let mut birth_place = None;
-            let mut death_date = None;
-            let mut death_place = None;
-            let mut famc = None;
-            let mut fams = Vec::new();
-
-            let mut root_obj = serde_json::Map::new();
-            let mut active_l1_tag = String::new();
-            let mut active_l1_map = serde_json::Map::new();
-
-            for line in &rec.lines {
-                if line.level == 1 {
-                    if !active_l1_tag.is_empty() {
-                        root_obj.insert(
-                            active_l1_tag.clone(),
-                            serde_json::Value::Object(active_l1_map),
-                        );
-                        active_l1_map = serde_json::Map::new();
-                    }
-                    active_l1_tag = line.tag.clone();
-
-                    if line.tag == "SEX" {
-                        if let Some(v) = &line.value {
-                            sex = v.trim().to_string();
-                        }
-                    } else if line.tag == "FAMC" {
-                        if let Some(v) = &line.value {
-                            famc = Some(v.replace('@', "").trim().to_string());
-                        }
-                    } else if line.tag == "FAMS" {
-                        if let Some(v) = &line.value {
-                            fams.push(v.replace('@', "").trim().to_string());
-                        }
-                    } else if line.tag == "NAME" {
-                        if let Some(v) = &line.value {
-                            let n_parts: Vec<&str> = v.split('/').collect();
-                            if !n_parts.is_empty() && !n_parts[0].trim().is_empty() {
-                                given_name = Some(n_parts[0].trim().to_string());
-                            }
-                            if n_parts.len() > 1 && !n_parts[1].trim().is_empty() {
-                                surname = Some(n_parts[1].trim().to_string());
-                            }
-                        }
-                    }
-
-                    if let Some(v) = &line.value {
-                        active_l1_map
-                            .insert("_val".to_string(), serde_json::Value::String(v.clone()));
-                    }
-                } else if line.level >= 2 {
-                    if let Some(v) = &line.value {
-                        active_l1_map.insert(line.tag.clone(), serde_json::Value::String(v.clone()));
-                    }
-                    if active_l1_tag == "NAME" {
-                        if line.tag == "GIVN" && given_name.is_none() {
-                            given_name = line.value.clone();
-                        }
-                        if line.tag == "SURN" && surname.is_none() {
-                            surname = line.value.clone();
-                        }
-                    } else if active_l1_tag == "BIRT" {
-                        if line.tag == "DATE" {
-                            birth_date = line.value.clone();
-                        }
-                        if line.tag == "PLAC" {
-                            birth_place = line.value.clone();
-                        }
-                    } else if active_l1_tag == "DEAT" {
-                        if line.tag == "DATE" {
-                            death_date = line.value.clone();
-                        }
-                        if line.tag == "PLAC" {
-                            death_place = line.value.clone();
-                        }
-                    }
-                }
-            }
-            if !active_l1_tag.is_empty() {
-                root_obj.insert(active_l1_tag, serde_json::Value::Object(active_l1_map));
-            }
-
-            let uid = root_obj
-                .get("_UID")
-                .and_then(|v| v.get("_val"))
-                .and_then(|s| s.as_str())
-                .map(|s| s.trim().to_string());
-
-            individuals.push(StagedPerson {
-                xref,
-                given_name,
-                surname,
-                sex,
-                birth_date,
-                birth_place,
-                death_date,
-                death_place,
-                uid,
-                json_data: serde_json::Value::Object(root_obj),
-                famc,
-                fams,
-            });
-        } else if rec.tag == "FAM" && !rec.xref.is_empty() {
-            let xref = rec.xref.clone();
-            let mut husband_xref = None;
-            let mut wife_xref = None;
-            let mut marriage_date = None;
-            let mut divorce_date = None;
-            let mut is_divorced = false;
-            let mut children_xrefs = Vec::new();
-
-            let mut root_obj = serde_json::Map::new();
-            let mut active_l1_tag = String::new();
-            let mut active_l1_map = serde_json::Map::new();
-
-            for line in &rec.lines {
-                if line.level == 1 {
-                    if !active_l1_tag.is_empty() {
-                        root_obj.insert(
-                            active_l1_tag.clone(),
-                            serde_json::Value::Object(active_l1_map),
-                        );
-                        active_l1_map = serde_json::Map::new();
-                    }
-                    active_l1_tag = line.tag.clone();
-
-                    if line.tag == "HUSB" {
-                        husband_xref =
-                            line.value.as_ref().map(|s| s.replace('@', "").trim().to_string());
-                    } else if line.tag == "WIFE" {
-                        wife_xref =
-                            line.value.as_ref().map(|s| s.replace('@', "").trim().to_string());
-                    } else if line.tag == "CHIL" {
-                        if let Some(v) = &line.value {
-                            let cid = v.replace('@', "").trim().to_string();
-                            if !cid.is_empty() {
-                                children_xrefs.push(cid);
-                            }
-                        }
-                    } else if line.tag == "DIV" {
-                        is_divorced = true;
-                    }
-
-                    if let Some(v) = &line.value {
-                        active_l1_map
-                            .insert("_val".to_string(), serde_json::Value::String(v.clone()));
-                    }
-                } else if line.level >= 2 {
-                    if let Some(v) = &line.value {
-                        active_l1_map.insert(line.tag.clone(), serde_json::Value::String(v.clone()));
-                    }
-                    if active_l1_tag == "MARR" && line.tag == "DATE" {
-                        marriage_date = line.value.clone();
-                    }
-                    if active_l1_tag == "DIV" && line.tag == "DATE" {
-                        divorce_date = line.value.clone();
-                        is_divorced = true;
-                    }
-                }
-            }
-            if !active_l1_tag.is_empty() {
-                root_obj.insert(active_l1_tag, serde_json::Value::Object(active_l1_map));
-            }
-
-            families.push(StagedFamily {
-                xref,
-                husband_xref,
-                wife_xref,
-                marriage_date,
-                divorce_date,
-                is_divorced,
-                json_data: serde_json::Value::Object(root_obj),
-                children_xrefs,
-            });
-        }
-    }
+    let families = parsed
+        .families
+        .into_iter()
+        .map(|fam| StagedFamily {
+            xref: fam.xref,
+            husband_xref: fam.husband_xref,
+            wife_xref: fam.wife_xref,
+            marriage_date: fam.marriage_date,
+            divorce_date: fam.divorce_date,
+            is_divorced: fam.is_divorced,
+            json_data: fam.json_data,
+            children_xrefs: fam.children_xrefs,
+        })
+        .collect();
 
     Ok(StagedGedcomData {
         individuals,
         families,
+        detected_version: parsed.version_label,
+        detected_encoding: parsed.encoding_label,
+        is_gedzip: parsed.is_gedzip,
+        import_warnings: parsed.warnings,
     })
 }
 
@@ -396,7 +198,8 @@ fn load_db_persons(conn: &Connection) -> Result<Vec<DbPersonSnapshot>, String> {
             let json_val: serde_json::Value =
                 serde_json::from_str(&json_str).unwrap_or(serde_json::json!({}));
             let uid = json_val
-                .get("_UID")
+                .get("UID")
+                .or_else(|| json_val.get("_UID"))
                 .and_then(|v| v.get("_val"))
                 .and_then(|s| s.as_str())
                 .map(|s| s.trim().to_string());
@@ -655,6 +458,10 @@ pub fn analyze_gedcom_merge(
         total_staged_families: staged.families.len(),
         mapped_persons,
         new_persons,
+        detected_version: staged.detected_version.clone(),
+        detected_encoding: staged.detected_encoding.clone(),
+        is_gedzip: staged.is_gedzip,
+        import_warnings: staged.import_warnings.clone(),
     })
 }
 
@@ -768,18 +575,19 @@ pub fn execute_gedcom_merge(
         // Zusatzdaten aktualisieren
         match m.extra_action.as_str() {
             "overwrite" => {
-                let existing_uid = db_json.get("_UID").cloned();
+                let existing_uid = db_json.get("UID").cloned().or_else(|| db_json.get("_UID").cloned());
+                let uid_key = if db_json.get("UID").is_some() { "UID" } else { "_UID" };
                 db_json = staged_p.json_data.clone();
                 if let Some(uid_val) = existing_uid {
                     if let Some(obj) = db_json.as_object_mut() {
-                        obj.insert("_UID".to_string(), uid_val);
+                        obj.insert(uid_key.to_string(), uid_val);
                     }
                 }
             }
             "append" => {
                 if let (Some(db_obj), Some(st_obj)) = (db_json.as_object_mut(), staged_p.json_data.as_object()) {
                     for (k, v) in st_obj {
-                        if k == "_UID" || k == "CHAN" {
+                        if k == "_UID" || k == "UID" || k == "CHAN" {
                             continue;
                         }
                         if !db_obj.contains_key(k) {
@@ -862,9 +670,9 @@ pub fn execute_gedcom_merge(
         let mut json_val = staged_p.json_data.clone();
         if let Some(obj) = json_val.as_object_mut() {
             obj.insert("CHAN".to_string(), now_chan.clone());
-            if !obj.contains_key("_UID") {
-                let generated_uid = format!("{:X}", uuid::Uuid::new_v4().simple());
-                obj.insert("_UID".to_string(), serde_json::json!({ "_val": generated_uid }));
+            if !obj.contains_key("_UID") && !obj.contains_key("UID") {
+                let generated_uid = uuid::Uuid::new_v4().to_string();
+                obj.insert("UID".to_string(), serde_json::json!({ "_val": generated_uid }));
             }
         }
         let json_str = serde_json::to_string(&json_val).unwrap_or_else(|_| "{}".to_string());

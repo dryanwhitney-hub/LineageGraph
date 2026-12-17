@@ -491,17 +491,17 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 ### 2.6 Domain: Import & Differential Data Reconciliation (IMP)
 
-#### TC-IMP-001: Atomic Full GEDCOM Import (5.5 / 5.5.1)
-- **Traceability:** [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom-import-55--551) -> [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
-- **Test Type:** Unit & Integration Test (`parser::import_gedcom`)
-- **Objective:** Complete, error-free import of individuals, families, marriage dates, and parent-child links from GEDCOM 5.5/5.5.1.
-- **Preconditions:** Valid GEDCOM test file containing 20 individuals and 6 families.
+#### TC-IMP-001: Atomic Full GEDCOM & GEDZIP Import (5.5 – 7.0.x)
+- **Traceability:** [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x) -> [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
+- **Test Type:** Unit & Integration Test (`gedcom_core::tests::*`, `parser::import_gedcom`)
+- **Objective:** Complete, error-free import of individuals, families, marriage dates, shared notes, locations, and parent-child links across GEDCOM 5.5, 5.5.1, 5.5EL, 5.5.5, 7.0.x, and GEDZIP `.gdz` archives.
+- **Preconditions:** Valid GEDCOM / GEDZIP test files across versions and encodings (UTF-8, UTF-16, Windows-1252, ANSEL).
 - **Test Steps:**
-  1. Run `import_gedcom(&mut conn, &file_path)`.
-  2. Count rows in `individuals`, `families`, and `parent_child`.
+  1. Run `gedcom_core::parse_gedcom_file(&file_path)` and `parser::import_gedcom(&mut conn, &file_path)`.
+  2. Verify decoded characters, `CHIL`/`FAMC` `parent_child` links, `_LOC` places, `SNOTE`/`NOTE` resolution, and `PHRASE` dates.
 - **Expected Result:**
-  * Exactly 20 individuals and 6 families are inserted.
-  * All `CHIL` and `FAMC` relationships match `parent_child` rows accurately.
+  * All supported versions and `.gdz` archives import accurately without data loss.
+  * GEDCOM 6.0 XML is rejected cleanly with an error message.
   * Transaction rolls back completely on parser/DB error.
 
 #### TC-IMP-002: GEDCOM Staging & Heuristic Confidence Matching
@@ -534,17 +534,17 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 ### 2.7 Domain: Multi-Format Export & Chronicle Generation (EXP)
 
-#### TC-EXP-001: Scoped GEDCOM Export
-- **Traceability:** [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-export) -> [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
-- **Test Type:** Unit Test (*Implemented: `tests::test_gedcom_export_scopes`*)
-- **Objective:** Validate that GEDCOM export strictly honors `All`, `Descendants`, `Ancestors`, and `SpecificList` scopes.
+#### TC-EXP-001: Scoped GEDCOM 7.0 & GEDZIP Export
+- **Traceability:** [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export) -> [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
+- **Test Type:** Unit Test (*Implemented: `tests::test_gedcom_export_scopes`, `tests::test_gedcom7_export_compliance_and_gedzip_roundtrip`*)
+- **Objective:** Validate that GEDCOM 7.0 export strictly honors `All`, `Descendants`, `Ancestors`, and `SpecificList` scopes, GEDCOM 7.0 syntax (`2 VERS 7.0`, `PHRASE`, `SCHMA`, `CONT`, `UID`), and `.gdz` GEDZIP packaging.
 - **Preconditions:** 3-generation family tree (grandparents, parents, children) with spouses.
 - **Test Steps:**
-  1. Export with scope `Descendants { person_id: "Father", include_spouses: false }`.
-  2. Inspect the generated GEDCOM structure.
+  1. Export with scope `Descendants { person_id: "Father", include_spouses: false }` and `All` to `.ged` and `.gdz`.
+  2. Inspect the generated GEDCOM 7.0 structure and re-import the `.gdz` archive.
 - **Expected Result:**
-  * File contains only Father and his children.
-  * Grandparents and excluded spouses do not appear in either `INDI` or `FAM` records.
+  * File contains only Father and his children; grandparents and excluded spouses are omitted.
+  * Output conforms to GEDCOM 7.0 (`2 VERS 7.0`, no `CHAR`/`FORM`/`CONC`) and `.gdz` roundtrips cleanly.
 
 #### TC-EXP-002: Structured CSV Export with Delimiter & UTF-8 BOM
 - **Traceability:** [REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-structured-csv-export) -> [SPEC-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002)

@@ -40,6 +40,10 @@ export interface GedcomMergePlan {
   total_staged_families: number;
   mapped_persons: PersonDiffItem[];
   new_persons: NewPersonItem[];
+  detected_version?: string;
+  detected_encoding?: string;
+  is_gedzip?: boolean;
+  import_warnings?: string[];
 }
 
 export interface MergeResultStats {
@@ -116,7 +120,7 @@ watch(
       currentPage.value = 1;
 
       // Vorschlag für neuen Projektnamen
-      const cleanStem = fileName.value.replace(/\.ged$/i, '').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const cleanStem = fileName.value.replace(/\.(gedcom|ged|gdz)$/i, '').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
       newTreeName.value = cleanStem || 'stammbaum_neu';
       importMode.value = props.activeTree ? 'merge' : 'new';
     }
@@ -538,6 +542,9 @@ function fieldDisplayName(fname: string): string {
             <span class="stat-badge new">
               <strong>{{ allNewPersons.length }}</strong> {{ t('gedcom_import_stats_new') }}
             </span>
+            <span v-if="mergePlan?.detected_version" class="stat-badge version">
+              {{ mergePlan.detected_version }}<template v-if="mergePlan.is_gedzip"> (GEDZIP)</template><template v-if="mergePlan.detected_encoding"> · {{ mergePlan.detected_encoding }}</template>
+            </span>
           </div>
 
           <div class="global-actions">
@@ -547,6 +554,12 @@ function fieldDisplayName(fname: string): string {
             <button type="button" class="btn-quick-action secondary" @click="keepAllDbValues">
               🛡️ {{ t('gedcom_import_btn_take_none') }}
             </button>
+          </div>
+        </div>
+
+        <div v-if="mergePlan?.import_warnings?.length" class="import-warnings-banner">
+          <div v-for="(warn, idx) in mergePlan.import_warnings" :key="idx">
+            ⚠️ {{ warn }}
           </div>
         </div>
 
@@ -1083,6 +1096,26 @@ function fieldDisplayName(fname: string): string {
   background: #f0fdf4;
   border-color: #bbf7d0;
   color: #166534;
+}
+
+.stat-badge.version {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+  font-weight: 600;
+}
+
+.import-warnings-banner {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .global-actions {

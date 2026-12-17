@@ -1,4 +1,5 @@
 pub mod db;
+pub mod gedcom_core;
 pub mod gedcom_date;
 pub mod parser;
 pub mod gedcom_export;
@@ -4313,7 +4314,7 @@ fn get_person_events(
 
 #[tauri::command]
 fn import_gedcom_file(state: State<AppState>, file_path: String) -> Result<usize, String> {
-    let path = validate_user_file_path(&file_path, &["ged", "gedcom"])?;
+    let path = validate_user_file_path(&file_path, &["ged", "gedcom", "gdz"])?;
     let app_dir = state.app_dir.lock().map_err(|e| e.to_string())?.clone();
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     let mut active = state.active_tree.lock().map_err(|e| e.to_string())?;
@@ -5529,7 +5530,7 @@ fn create_tree_and_import(
     file_path: String,
     tree_name: String,
 ) -> Result<usize, String> {
-    let path = validate_user_file_path(&file_path, &["ged", "gedcom"])?;
+    let path = validate_user_file_path(&file_path, &["ged", "gedcom", "gdz"])?;
     let valid_name = validate_tree_name(&tree_name)?;
     let app_dir = state.app_dir.lock().map_err(|e| e.to_string())?.clone();
     let db_path = app_dir.join(format!("{}.db", valid_name));
@@ -5551,7 +5552,7 @@ fn stage_gedcom_for_merge(
     state: State<AppState>,
     file_path: String,
 ) -> Result<gedcom_import_merge::GedcomMergePlan, String> {
-    let path = validate_user_file_path(&file_path, &["ged", "gedcom"])?;
+    let path = validate_user_file_path(&file_path, &["ged", "gedcom", "gdz"])?;
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let staged = gedcom_import_merge::parse_gedcom_in_memory(path)?;
     gedcom_import_merge::analyze_gedcom_merge(&conn, &file_path, &staged)
@@ -5562,7 +5563,7 @@ fn apply_gedcom_merge(
     state: State<AppState>,
     resolution: gedcom_import_merge::GedcomMergeResolution,
 ) -> Result<gedcom_import_merge::MergeResultStats, String> {
-    let path = validate_user_file_path(&resolution.file_path, &["ged", "gedcom"])?;
+    let path = validate_user_file_path(&resolution.file_path, &["ged", "gedcom", "gdz"])?;
     let staged = gedcom_import_merge::parse_gedcom_in_memory(path)?;
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     gedcom_import_merge::execute_gedcom_merge(&mut conn, &staged, &resolution)
@@ -5588,12 +5589,22 @@ fn preview_gedcom_export(
 }
 
 #[tauri::command]
+fn export_gedzip_bytes(
+    state: State<AppState>,
+    scope: gedcom_export::GedcomExportScope,
+) -> Result<Vec<u8>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let (content, _, _) = gedcom_export::generate_gedcom(&conn, &scope)?;
+    gedcom_export::build_gedzip_bytes(&content)
+}
+
+#[tauri::command]
 async fn export_gedcom_to_file(
     state: State<'_, AppState>,
     file_path: String,
     scope: gedcom_export::GedcomExportScope,
 ) -> Result<gedcom_export::GedcomExportResult, String> {
-    validate_user_file_path(&file_path, &["ged"])?;
+    validate_user_file_path(&file_path, &["ged", "gdz"])?;
 
     let (content, total_persons, total_families) = {
         let conn = state.db.lock().map_err(|e| e.to_string())?;
@@ -5602,8 +5613,18 @@ async fn export_gedcom_to_file(
 
     let target_path = PathBuf::from(file_path.trim());
     tauri::async_runtime::spawn_blocking(move || {
-        fs::write(&target_path, content.as_bytes())
-            .map_err(|e| format!("Fehler beim Schreiben der Datei: {}", e))?;
+        let is_gdz = target_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("gdz"));
+        if is_gdz {
+            let zip_bytes = gedcom_export::build_gedzip_bytes(&content)?;
+            fs::write(&target_path, zip_bytes)
+                .map_err(|e| format!("Fehler beim Schreiben der GEDZIP-Datei: {}", e))?;
+        } else {
+            fs::write(&target_path, content.as_bytes())
+                .map_err(|e| format!("Fehler beim Schreiben der Datei: {}", e))?;
+        }
         Ok(gedcom_export::GedcomExportResult {
             total_persons,
             total_families,
@@ -5941,6 +5962,7 @@ pub fn run() {
             save_binary_file,
             preview_gedcom_export,
             export_gedcom_to_file,
+            export_gedzip_bytes,
             create_tree_and_import,
             stage_gedcom_for_merge,
             apply_gedcom_merge,
@@ -6688,6 +6710,65 @@ mod tests {
         assert!(ged_spec.contains("@C1@"));
         assert!(!ged_spec.contains("@C2@"));
         assert!(!ged_spec.contains("@GP1@"));
+    }
+
+    #[test]
+    fn test_gedcom7_export_compliance_and_gedzip_roundtrip() {
+        let conn = db::init_in_memory_database().unwrap();
+        let test_uuid = "550e8400-e29b-41d4-a716-446655440000";
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, birth_place, json_data)
+             VALUES ('I1', 'I1', 'Alex', 'Weber', 'X', '(Frühjahr 1920)', 'Münster', ?1)",
+            [format!(
+                "{{\"_UID\":{{\"_val\":\"{}\"}},\"EMAIL\":{{\"_val\":\"alex@example.com\"}},\"NOTE\":{{\"_val\":\"Zeile 1\\nZeile 2\\n@Hinweis\"}},\"_CUSTOM\":{{\"_val\":\"Wert\"}}}}",
+                test_uuid
+            )],
+        ).unwrap();
+
+        let (ged, count_p, count_f) =
+            gedcom_export::generate_gedcom(&conn, &gedcom_export::GedcomExportScope::All).unwrap();
+        assert_eq!(count_p, 1);
+        assert_eq!(count_f, 0);
+
+        // Strikte GEDCOM-7.0-Header- und Syntax-Checks
+        assert!(ged.contains("1 GEDC\n2 VERS 7.0\n"));
+        assert!(!ged.contains("1 CHAR "));
+        assert!(!ged.contains("2 FORM LINEAGE-LINKED"));
+        assert!(!ged.contains("CONC "));
+        assert!(ged.contains("1 SCHMA\n2 TAG _CUSTOM "));
+        assert!(ged.contains("1 SEX X\n"));
+        assert!(ged.contains(&format!("1 UID {}\n", test_uuid)));
+        assert!(ged.contains("2 DATE\n3 PHRASE Frühjahr 1920\n"));
+        assert!(ged.contains("1 EMAIL alex@example.com\n"));
+        assert!(ged.contains("1 NOTE Zeile 1\n2 CONT Zeile 2\n2 CONT @@Hinweis\n"));
+
+        // GEDZIP (.gdz) Export & Re-Import Roundtrip
+        let gdz_path = std::env::temp_dir().join("test_export_roundtrip.gdz");
+        gedcom_export::export_gedcom_to_file(
+            &conn,
+            &gdz_path,
+            &gedcom_export::GedcomExportScope::All,
+        )
+        .unwrap();
+
+        let mut reimport_conn = db::init_in_memory_database().unwrap();
+        let reimported = parser::import_gedcom(&mut reimport_conn, &gdz_path).unwrap();
+        let _ = std::fs::remove_file(&gdz_path);
+        assert_eq!(reimported, 1);
+
+        let (sex, b_date, json_str): (String, Option<String>, String) = reimport_conn
+            .query_row(
+                "SELECT sex, birth_date, json_data FROM individuals WHERE id = 'I1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(sex, "X");
+        assert_eq!(b_date.as_deref(), Some("(Frühjahr 1920)"));
+        let parsed_json: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+        assert_eq!(parsed_json["EMAIL"]["_val"], "alex@example.com");
+        assert_eq!(parsed_json["NOTE"]["_val"], "Zeile 1\nZeile 2\n@Hinweis");
+        assert_eq!(parsed_json["UID"]["_val"], test_uuid);
     }
 
     #[test]
@@ -7740,6 +7821,10 @@ mod tests {
                 fams: Vec::new(),
             }],
             families: Vec::new(),
+            detected_version: "GEDCOM 7.0".to_string(),
+            detected_encoding: "UTF-8".to_string(),
+            is_gedzip: false,
+            import_warnings: Vec::new(),
         };
         let merge_conflict_res = gedcom_import_merge::execute_gedcom_merge(
             &mut conn_b,

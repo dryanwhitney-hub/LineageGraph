@@ -1,8 +1,9 @@
 use chrono::{Datelike, Timelike};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
+use std::io::{Cursor, Write};
 use std::path::Path;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -193,15 +194,33 @@ pub fn generate_gedcom(
     let time_str = format!("{:02}:{:02}:{:02}", now.hour(), now.minute(), now.second());
 
     out.push_str("0 HEAD\n");
-    out.push_str("1 SOUR STAMMBAUM\n");
-    out.push_str("2 VERS 0.1.0\n");
-    out.push_str("2 NAME Stammbaum Familienbuch\n");
+    out.push_str("1 GEDC\n");
+    out.push_str("2 VERS 7.0\n");
+    out.push_str("1 SOUR LINEAGEGRAPH\n");
+    out.push_str(&format!("2 VERS {}\n", env!("CARGO_PKG_VERSION")));
+    out.push_str("2 NAME LineageGraph\n");
     out.push_str(&format!("1 DATE {}\n", date_str));
     out.push_str(&format!("2 TIME {}\n", time_str));
-    out.push_str("1 GEDC\n");
-    out.push_str("2 VERS 5.5.1\n");
-    out.push_str("2 FORM LINEAGE-LINKED\n");
-    out.push_str("1 CHAR UTF-8\n");
+
+    // Erweiterungs-Tags (_...) für 1 SCHMA sammeln
+    let mut ext_tags = BTreeSet::new();
+    for ind in &individuals {
+        collect_extension_tags(&ind.json_data, false, &mut ext_tags);
+    }
+    for f in &families {
+        if selected_family_ids.contains(&f.id) {
+            collect_extension_tags(&f.json_data, true, &mut ext_tags);
+        }
+    }
+    if !ext_tags.is_empty() {
+        out.push_str("1 SCHMA\n");
+        for tag in ext_tags {
+            out.push_str(&format!(
+                "2 TAG {} https://lineagegraph.app/gedcom/ext/{}\n",
+                tag, tag
+            ));
+        }
+    }
 
     // 4.2 Individuals
     for ind in &individuals {
@@ -210,18 +229,19 @@ pub fn generate_gedcom(
         let given = ind.given_name.as_deref().unwrap_or("").trim();
         let surname = ind.surname.as_deref().unwrap_or("").trim();
         if !given.is_empty() || !surname.is_empty() {
-            out.push_str(&format!("1 NAME {} /{}/\n", given, surname));
+            let full_name = format!("{} /{}/", given, surname);
+            push_gedcom7_line(&mut out, 1, "NAME", &full_name);
             if !given.is_empty() {
-                out.push_str(&format!("2 GIVN {}\n", given));
+                push_gedcom7_line(&mut out, 2, "GIVN", given);
             }
             if !surname.is_empty() {
-                out.push_str(&format!("2 SURN {}\n", surname));
+                push_gedcom7_line(&mut out, 2, "SURN", surname);
             }
         }
 
         if let Some(ref sex) = ind.sex {
-            let s = sex.trim();
-            if !s.is_empty() {
+            let s = sex.trim().to_ascii_uppercase();
+            if matches!(s.as_str(), "M" | "F" | "X" | "U") {
                 out.push_str(&format!("1 SEX {}\n", s));
             }
         }
@@ -229,14 +249,11 @@ pub fn generate_gedcom(
         if ind.birth_date.is_some() || ind.birth_place.is_some() {
             out.push_str("1 BIRT\n");
             if let Some(ref d) = ind.birth_date {
-                let formatted = crate::gedcom_date::format_for_gedcom_export(d);
-                if !formatted.is_empty() {
-                    out.push_str(&format!("2 DATE {}\n", formatted));
-                }
+                push_gedcom7_date(&mut out, 2, d);
             }
             if let Some(ref p) = ind.birth_place {
                 if !p.trim().is_empty() {
-                    out.push_str(&format!("2 PLAC {}\n", p.trim()));
+                    push_gedcom7_line(&mut out, 2, "PLAC", p.trim());
                 }
             }
         }
@@ -244,14 +261,11 @@ pub fn generate_gedcom(
         if ind.death_date.is_some() || ind.death_place.is_some() {
             out.push_str("1 DEAT\n");
             if let Some(ref d) = ind.death_date {
-                let formatted = crate::gedcom_date::format_for_gedcom_export(d);
-                if !formatted.is_empty() {
-                    out.push_str(&format!("2 DATE {}\n", formatted));
-                }
+                push_gedcom7_date(&mut out, 2, d);
             }
             if let Some(ref p) = ind.death_place {
                 if !p.trim().is_empty() {
-                    out.push_str(&format!("2 PLAC {}\n", p.trim()));
+                    push_gedcom7_line(&mut out, 2, "PLAC", p.trim());
                 }
             }
         }
@@ -307,19 +321,17 @@ pub fn generate_gedcom(
         }
 
         if let Some(ref m_date) = f.marriage_date {
-            let formatted = crate::gedcom_date::format_for_gedcom_export(m_date);
-            if !formatted.is_empty() {
+            if !m_date.trim().is_empty() {
                 out.push_str("1 MARR\n");
-                out.push_str(&format!("2 DATE {}\n", formatted));
+                push_gedcom7_date(&mut out, 2, m_date);
             }
         }
 
         if f.is_divorced || f.divorce_date.is_some() {
             out.push_str("1 DIV\n");
             if let Some(ref d_date) = f.divorce_date {
-                let formatted = crate::gedcom_date::format_for_gedcom_export(d_date);
-                if !formatted.is_empty() {
-                    out.push_str(&format!("2 DATE {}\n", formatted));
+                if !d_date.trim().is_empty() {
+                    push_gedcom7_date(&mut out, 2, d_date);
                 }
             }
         }
@@ -337,6 +349,107 @@ pub fn generate_gedcom(
     Ok((out, count_persons, count_families))
 }
 
+fn escape_gedcom7_value(val: &str) -> String {
+    if val.starts_with('@') {
+        format!("@{}", val)
+    } else {
+        val.to_string()
+    }
+}
+
+fn push_gedcom7_line(out: &mut String, level: u8, tag: &str, value: &str) {
+    let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines = normalized.split('\n');
+    let first = lines.next().unwrap_or("");
+    if first.is_empty() {
+        out.push_str(&format!("{} {}\n", level, tag));
+    } else {
+        out.push_str(&format!("{} {} {}\n", level, tag, escape_gedcom7_value(first)));
+    }
+    for cont_line in lines {
+        if cont_line.is_empty() {
+            out.push_str(&format!("{} CONT\n", level + 1));
+        } else {
+            out.push_str(&format!(
+                "{} CONT {}\n",
+                level + 1,
+                escape_gedcom7_value(cont_line)
+            ));
+        }
+    }
+}
+
+fn push_gedcom7_date(out: &mut String, level: u8, raw_date: &str) {
+    let g7 = crate::gedcom_date::format_for_gedcom7_export(raw_date);
+    match (g7.date_value, g7.phrase) {
+        (Some(d), Some(p)) => {
+            out.push_str(&format!("{} DATE {}\n", level, d));
+            push_gedcom7_line(out, level + 1, "PHRASE", &p);
+        }
+        (Some(d), None) => {
+            out.push_str(&format!("{} DATE {}\n", level, d));
+        }
+        (None, Some(p)) => {
+            out.push_str(&format!("{} DATE\n", level));
+            push_gedcom7_line(out, level + 1, "PHRASE", &p);
+        }
+        (None, None) => {}
+    }
+}
+
+fn extract_uid_str(subval: &serde_json::Value) -> Option<String> {
+    subval
+        .get("_val")
+        .and_then(|v| v.as_str())
+        .or_else(|| subval.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn collect_extension_tags(json_str: &str, is_family: bool, out_tags: &mut BTreeSet<String>) {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return;
+    };
+    let Some(map) = val.as_object() else {
+        return;
+    };
+    let ignored_tags: &[&str] = if is_family {
+        &["HUSB", "WIFE", "CHIL", "MARR", "DIV", "ID", "XREF"]
+    } else {
+        &[
+            "NAME", "GIVN", "SURN", "SEX", "BIRT", "DEAT", "FAMS", "FAMC", "ID", "XREF",
+        ]
+    };
+
+    for (tag, subval) in map {
+        let tag_upper = tag.to_uppercase();
+        if ignored_tags.contains(&tag_upper.as_str()) {
+            continue;
+        }
+        if tag_upper == "_UID" || tag_upper == "UID" {
+            if let Some(u) = extract_uid_str(subval) {
+                if uuid::Uuid::parse_str(&u).is_err() {
+                    out_tags.insert("_UID".to_string());
+                }
+            }
+            continue;
+        }
+        if tag_upper.starts_with('_') {
+            out_tags.insert(tag_upper.clone());
+        }
+        if let Some(submap) = subval.as_object() {
+            for subtag in submap.keys() {
+                if subtag != "_val" {
+                    let sub_upper = subtag.to_uppercase();
+                    if sub_upper.starts_with('_') {
+                        out_tags.insert(sub_upper);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn append_json_extra_tags(out: &mut String, json_str: &str, is_family: bool) {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
         return;
@@ -352,6 +465,8 @@ fn append_json_extra_tags(out: &mut String, json_str: &str, is_family: bool) {
             "NAME", "GIVN", "SURN", "SEX", "BIRT", "DEAT", "FAMS", "FAMC", "ID", "XREF",
         ]
     };
+
+    let mut uid_emitted = false;
 
     for (tag, subval) in map {
         let tag_upper = tag.to_uppercase();
@@ -373,12 +488,16 @@ fn append_json_extra_tags(out: &mut String, json_str: &str, is_family: bool) {
         }
 
         if tag_upper == "_UID" || tag_upper == "UID" {
-            let uid_str = subval
-                .get("_val")
-                .and_then(|v| v.as_str())
-                .or_else(|| subval.as_str());
-            if let Some(u) = uid_str {
-                out.push_str(&format!("1 _UID {}\n", u));
+            if uid_emitted {
+                continue;
+            }
+            if let Some(u) = extract_uid_str(subval) {
+                uid_emitted = true;
+                if let Ok(parsed_uuid) = uuid::Uuid::parse_str(&u) {
+                    out.push_str(&format!("1 UID {}\n", parsed_uuid.hyphenated()));
+                } else {
+                    push_gedcom7_line(out, 1, "_UID", &u);
+                }
             }
             continue;
         }
@@ -386,7 +505,7 @@ fn append_json_extra_tags(out: &mut String, json_str: &str, is_family: bool) {
         if let Some(submap) = subval.as_object() {
             let l1_val = submap.get("_val").and_then(|v| v.as_str()).unwrap_or("");
             if !l1_val.trim().is_empty() {
-                out.push_str(&format!("1 {} {}\n", tag_upper, l1_val.trim()));
+                push_gedcom7_line(out, 1, &tag_upper, l1_val.trim());
             } else {
                 out.push_str(&format!("1 {}\n", tag_upper));
             }
@@ -398,20 +517,17 @@ fn append_json_extra_tags(out: &mut String, json_str: &str, is_family: bool) {
                 if let Some(leaf_str) = leaf.as_str() {
                     if !leaf_str.trim().is_empty() {
                         let subtag_upper = subtag.to_uppercase();
-                        let val_out = if subtag_upper == "DATE" {
-                            crate::gedcom_date::format_for_gedcom_export(leaf_str)
+                        if subtag_upper == "DATE" {
+                            push_gedcom7_date(out, 2, leaf_str);
                         } else {
-                            leaf_str.trim().to_string()
-                        };
-                        if !val_out.is_empty() {
-                            out.push_str(&format!("2 {} {}\n", subtag_upper, val_out));
+                            push_gedcom7_line(out, 2, &subtag_upper, leaf_str.trim());
                         }
                     }
                 }
             }
         } else if let Some(s) = subval.as_str() {
             if !s.trim().is_empty() {
-                out.push_str(&format!("1 {} {}\n", tag_upper, s.trim()));
+                push_gedcom7_line(out, 1, &tag_upper, s.trim());
             }
         }
     }
@@ -568,14 +684,39 @@ pub fn resolve_scope_person_ids(
     }
 }
 
+pub fn build_gedzip_bytes(gedcom_content: &str) -> Result<Vec<u8>, String> {
+    let cursor = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(cursor);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("gedcom.ged", options)
+        .map_err(|e| format!("Fehler beim Erstellen von gedcom.ged im GEDZIP-Archiv: {}", e))?;
+    zip.write_all(gedcom_content.as_bytes())
+        .map_err(|e| format!("Fehler beim Schreiben in das GEDZIP-Archiv: {}", e))?;
+    let finished = zip
+        .finish()
+        .map_err(|e| format!("Fehler beim Finalisieren des GEDZIP-Archivs: {}", e))?;
+    Ok(finished.into_inner())
+}
+
 pub fn export_gedcom_to_file(
     conn: &Connection,
     file_path: &Path,
     scope: &GedcomExportScope,
 ) -> Result<GedcomExportResult, String> {
     let (content, total_persons, total_families) = generate_gedcom(conn, scope)?;
-    fs::write(file_path, content.as_bytes())
-        .map_err(|e| format!("Fehler beim Schreiben der Datei: {}", e))?;
+    let is_gdz = file_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("gdz"));
+    if is_gdz {
+        let zip_bytes = build_gedzip_bytes(&content)?;
+        fs::write(file_path, zip_bytes)
+            .map_err(|e| format!("Fehler beim Schreiben der GEDZIP-Datei: {}", e))?;
+    } else {
+        fs::write(file_path, content.as_bytes())
+            .map_err(|e| format!("Fehler beim Schreiben der Datei: {}", e))?;
+    }
     Ok(GedcomExportResult {
         total_persons,
         total_families,

@@ -315,11 +315,11 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.6 Domain: Import & Differential Data Reconciliation (IMP)
 
 #### SPEC-IMP-001 -> REQ-IMP-001
-- **Functional Requirement:** Atomic Full GEDCOM Import (5.5 / 5.5.1) ([REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom-import-55--551))
+- **Functional Requirement:** Atomic Full GEDCOM & GEDZIP Import (5.5 – 7.0.x) ([REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/parser.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/parser.rs) (`import_gedcom`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`import_gedcom_file`)
+  - Rust Backend: [`src-tauri/src/gedcom_core.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_core.rs) (`parse_gedcom_file`), [`src-tauri/src/parser.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/parser.rs) (`import_gedcom`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`import_gedcom_file`, `create_tree_and_import`)
 - **Technical Implementation:**
-  `parser::import_gedcom` reads lines via buffered `BufReader`, constructs hierarchical records from level, tag, and value, and parses `INDI` and `FAM` records. Inside a single transaction, existing tables are cleared and new entities plus `parent_child` links are inserted.
+  `gedcom_core::parse_gedcom_file` handles `.ged`, `.gedcom`, and `.gdz` (GEDZIP) inputs, decodes UTF-8/BOM, UTF-16 LE/BE, Windows-1252, and ANSEL with automatic fallback, detects `HEAD.GEDC.VERS` (5.5, 5.5.1, 5.5EL, 5.5.5, 7.0.x), rejects GEDCOM 6.0 XML, resolves `CONT`/`CONC`, `@`-escaping, `@VOID@`, `_LOC`, `SNOTE`/`NOTE`, and `DATE`+`PHRASE`. `parser::import_gedcom` clears existing tables and inserts `INDI`, `FAM`, and `parent_child` links inside a single transaction.
 
 #### SPEC-IMP-002 -> REQ-IMP-002
 - **Functional Requirement:** Smart GEDCOM Staging & Matching ([REQ-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-002-smart-gedcom-staging--matching))
@@ -341,12 +341,12 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.7 Domain: Multi-Format Export & Chronicle Generation (EXP)
 
 #### SPEC-EXP-001 -> REQ-EXP-001
-- **Functional Requirement:** Scoped GEDCOM Export ([REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-export))
+- **Functional Requirement:** Scoped GEDCOM 7.0 & GEDZIP Export ([REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs) (`generate_gedcom`, `resolve_scope_person_ids`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`preview_gedcom_export`, `export_gedcom_to_file`)
+  - Rust Backend: [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs) (`generate_gedcom`, `build_gedzip_bytes`, `resolve_scope_person_ids`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`preview_gedcom_export`, `export_gedcom_to_file`, `export_gedzip_bytes`)
   - UI Component: [`src/components/export/GedcomExportPane.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/GedcomExportPane.vue)
 - **Technical Implementation:**
-  `resolve_scope_person_ids` computes the target person set via BFS according to scope (`All`, `Descendants`, `Ancestors`, `SpecificList`). `generate_gedcom` emits `0 HEAD`, `0 @I...@ INDI`, `0 @F...@ FAM`, and `0 TRLR` records including `CHAN` tags, filtering out spouses outside the scope.
+  `resolve_scope_person_ids` computes the target person set via BFS according to scope (`All`, `Descendants`, `Ancestors`, `SpecificList`). `generate_gedcom` emits a GEDCOM 7.0 file (`2 VERS 7.0`, `1 SCHMA` for extension tags, `CONT`-only line wrapping, `PHRASE` date substructures, `UID`, `0 TRLR`). `export_gedcom_to_file` writes `.ged` directly or packages `gedcom.ged` into a `.gdz` GEDZIP archive.
 
 #### SPEC-EXP-002 -> REQ-EXP-002
 - **Functional Requirement:** Structured CSV Export ([REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-structured-csv-export))

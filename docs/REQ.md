@@ -404,13 +404,13 @@ graph TD
 
 ### 2.6 Import & Differential Data Reconciliation (IMP)
 
-#### REQ-IMP-001: Atomic Full GEDCOM Import (5.5 / 5.5.1)
-- **Title & Summary:** Robust import of full GEDCOM files with transactional replacement of the active tree.
-- **Business Value:** Fast migration of existing family trees from third-party genealogy software (e.g., Ahnenblatt, Ancestry, FamilySearch).
+#### REQ-IMP-001: Atomic Full GEDCOM & GEDZIP Import (5.5 – 7.0.x)
+- **Title & Summary:** Robust import of full GEDCOM (`.ged`/`.gedcom`) and GEDZIP (`.gdz`) files across versions 5.5, 5.5.1, 5.5EL, 5.5.5, and 7.0.x with transactional replacement of the active tree.
+- **Business Value:** Fast migration of existing family trees from third-party genealogy software (e.g., Ahnenblatt, Ancestry, FamilySearch) across legacy and modern GEDCOM standards.
 - **Acceptance Criteria & Business Rules:**
-  1. Supports GEDCOM 5.5 and 5.5.1 (`INDI`, `FAM`, `CHIL`, `FAMC`, `FAMS`, `MARR`, `DIV`).
-  2. Clears previous records of the active tree atomically within a single transaction before importing.
-  3. Extracts all additional events and raw tags into `json_data`.
+  1. Supports GEDCOM 5.5, 5.5.1, 5.5EL (`_LOC`), 5.5.5, and 7.0.x (`INDI`, `FAM`, `CHIL`, `FAMC`, `FAMS`, `MARR`, `DIV`, `SNOTE`, `PHRASE`, `UID`, `@VOID@`, `CONT`/`CONC`) as well as GEDZIP `.gdz` archives.
+  2. Automatically decodes UTF-8 (with/without BOM), UTF-16 LE/BE, Windows-1252/Latin-1, and ANSEL, and rejects GEDCOM 6.0 XML with a clear message.
+  3. Clears previous records of the active tree atomically within a single transaction before importing and extracts additional tags into `json_data`.
 - **Technical Specification:** See [SPEC-IMP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
 
 #### REQ-IMP-002: Smart GEDCOM Staging & Matching
@@ -434,13 +434,13 @@ graph TD
 
 ### 2.7 Multi-Format Export & Chronicle Generation (EXP)
 
-#### REQ-EXP-001: Scoped GEDCOM Export
-- **Title & Summary:** Export of standard-compliant GEDCOM files with configurable scope (All, Descendants, Ancestors, SpecificList).
-- **Business Value:** Seamless data sharing with other researchers while protecting unrelated branches.
+#### REQ-EXP-001: Scoped GEDCOM 7.0 & GEDZIP Export
+- **Title & Summary:** Export of standard-compliant GEDCOM 7.0 files (`.ged` or `.gdz` GEDZIP archive) with configurable scope (All, Descendants, Ancestors, SpecificList).
+- **Business Value:** Modern, lossless data sharing following GEDCOM 7.0 (`UTF-8`, `CONT`, `PHRASE`, `UID`, `SCHMA`) while protecting unrelated branches.
 - **Acceptance Criteria & Business Rules:**
-  1. Scopes: `All`, `Descendants`, `Ancestors`, `SpecificList`.
-  2. Option to include spouses.
-  3. Standard-compliant `HEAD` header with current timestamp and encoding.
+  1. Scopes: `All`, `Descendants`, `Ancestors`, `SpecificList`, plus option to include spouses.
+  2. Emits strictly GEDCOM 7.0 (`2 VERS 7.0`, no `CHAR`/`FORM`/`CONC`, `PHRASE` subtags for free-text dates, `SCHMA` for extension tags).
+  3. Supports `.ged` text output and `.gdz` GEDZIP archive packaging (`gedcom.ged`).
 - **Technical Specification:** See [SPEC-EXP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
 
 #### REQ-EXP-002: Structured CSV Export

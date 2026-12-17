@@ -19,6 +19,10 @@ const saveErrorMsg = ref<string>('');
 const isExporting = ref<boolean>(false);
 const isLoadingPreview = ref<boolean>(false);
 
+// Ausgabeformat: GEDCOM 7.0 (.ged) oder GEDZIP 7.0 Archiv (.gdz)
+type GedcomExportFormat = 'ged' | 'gdz';
+const exportFormat = ref<GedcomExportFormat>('ged');
+
 // Scope-Auswahl
 type ScopeMode = 'all' | 'descendants' | 'ancestors' | 'specific';
 const scopeMode = ref<ScopeMode>('all');
@@ -222,12 +226,13 @@ async function exportGedcomFile() {
   saveErrorMsg.value = '';
   isExporting.value = true;
 
+  const ext = exportFormat.value;
   const timestamp = new Date().toISOString().slice(0, 10);
-  let defaultFileName = `export_stammbaum_${scopeMode.value}_${timestamp}.ged`;
+  let defaultFileName = `export_stammbaum_${scopeMode.value}_${timestamp}.${ext}`;
   if (scopeMode.value === 'descendants' || scopeMode.value === 'ancestors') {
     const target = personsMap.value.get(targetPersonId.value);
     const targetName = target ? `${target.surname || 'Person'}_${target.given_name || target.id}` : targetPersonId.value;
-    defaultFileName = `export_${scopeMode.value}_${targetName}_${timestamp}.ged`.replace(/[^a-zA-Z0-9_.-]/g, '_');
+    defaultFileName = `export_${scopeMode.value}_${targetName}_${timestamp}.${ext}`.replace(/[^a-zA-Z0-9_.-]/g, '_');
   }
 
   try {
@@ -235,10 +240,14 @@ async function exportGedcomFile() {
     let chosenFilePath: string | null = null;
 
     try {
+      const filterLabel =
+        ext === 'gdz'
+          ? t('export_gedcom_filter_gdz')
+          : t('export_gedcom_filter_ged');
       const dialogRes = await save({
         title: t('export_gedcom_save_dialog_title'),
         defaultPath: defaultFileName,
-        filters: [{ name: 'GEDCOM Datei (*.ged)', extensions: ['ged'] }],
+        filters: [{ name: filterLabel, extensions: [ext] }],
       });
       if (typeof dialogRes === 'string') {
         chosenFilePath = dialogRes;
@@ -263,7 +272,7 @@ async function exportGedcomFile() {
         path: result.file_path,
       });
     } else {
-      // Fallback: Vorschauinhalt holen und im Browser als Blob herunterladen
+      // Fallback: Vorschauinhalt oder GEDZIP-Bytes holen und im Browser als Blob herunterladen
       const previewRes = await invoke<{
         total_persons: number;
         total_families: number;
@@ -271,9 +280,15 @@ async function exportGedcomFile() {
         full_content?: string;
       }>('preview_gedcom_export', { scope });
 
-      const content = previewRes.full_content || previewRes.preview_text;
-      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-      downloadBlob(blob, defaultFileName);
+      if (ext === 'gdz') {
+        const zipBytes = await invoke<number[]>('export_gedzip_bytes', { scope });
+        const blob = new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' });
+        downloadBlob(blob, defaultFileName);
+      } else {
+        const content = previewRes.full_content || previewRes.preview_text;
+        const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+        downloadBlob(blob, defaultFileName);
+      }
 
       saveStatusMsg.value = t('export_gedcom_save_success', {
         persons: previewRes.total_persons,
@@ -306,6 +321,43 @@ async function exportGedcomFile() {
         <div class="export-panel-header">
           <h2>🧬 {{ t('export_gedcom_panel_title') }}</h2>
           <p class="export-panel-subtitle">{{ t('export_gedcom_panel_subtitle') }}</p>
+        </div>
+
+        <!-- 0. Ausgabeformat (GEDCOM 7.0 .ged / GEDZIP .gdz) -->
+        <div class="export-section">
+          <label class="export-section-label">📦 {{ t('export_gedcom_format_title') }}</label>
+          <div class="scope-options">
+            <label
+              class="scope-option-card"
+              :class="{ active: exportFormat === 'ged' }"
+            >
+              <input
+                type="radio"
+                name="gedcomFormat"
+                value="ged"
+                v-model="exportFormat"
+              />
+              <div class="scope-text">
+                <span class="scope-title">📄 {{ t('export_gedcom_format_ged') }}</span>
+                <span class="scope-desc">{{ t('export_gedcom_format_ged_desc') }}</span>
+              </div>
+            </label>
+            <label
+              class="scope-option-card"
+              :class="{ active: exportFormat === 'gdz' }"
+            >
+              <input
+                type="radio"
+                name="gedcomFormat"
+                value="gdz"
+                v-model="exportFormat"
+              />
+              <div class="scope-text">
+                <span class="scope-title">🗜️ {{ t('export_gedcom_format_gdz') }}</span>
+                <span class="scope-desc">{{ t('export_gedcom_format_gdz_desc') }}</span>
+              </div>
+            </label>
+          </div>
         </div>
 
         <!-- 1. Export-Umfang auswählen -->

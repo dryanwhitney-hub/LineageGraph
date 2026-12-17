@@ -1418,7 +1418,7 @@ export function usePersons(
     try {
       const selected = await open({
         multiple: false,
-        filters: [{ name: 'GEDCOM Dateien', extensions: ['ged'] }],
+        filters: [{ name: 'GEDCOM / GEDZIP (*.ged, *.gedcom, *.gdz)', extensions: ['ged', 'gedcom', 'gdz'] }],
       });
       if (selected && typeof selected === 'string') {
         selectedImportFilePath.value = selected;

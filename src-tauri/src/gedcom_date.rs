@@ -366,6 +366,67 @@ pub fn format_for_gedcom_export(input: &str) -> String {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gedcom7DateOutput {
+    pub date_value: Option<String>,
+    pub phrase: Option<String>,
+}
+
+/// Formats any stored date string into a GEDCOM 7.0 `DATE` value plus optional `PHRASE` substructure.
+pub fn format_for_gedcom7_export(input: &str) -> Gedcom7DateOutput {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Gedcom7DateOutput {
+            date_value: None,
+            phrase: None,
+        };
+    }
+    if let Some(expr) = parse_date_expr(trimmed) {
+        match expr {
+            GedcomDateExpr::Interpreted { date, phrase } => {
+                let clean_phrase = phrase.trim();
+                Gedcom7DateOutput {
+                    date_value: Some(date.to_gedcom()),
+                    phrase: if clean_phrase.is_empty() {
+                        None
+                    } else {
+                        Some(clean_phrase.to_string())
+                    },
+                }
+            }
+            GedcomDateExpr::Phrase(p) => {
+                let clean_phrase = p.trim();
+                Gedcom7DateOutput {
+                    date_value: None,
+                    phrase: if clean_phrase.is_empty() {
+                        None
+                    } else {
+                        Some(clean_phrase.to_string())
+                    },
+                }
+            }
+            other => Gedcom7DateOutput {
+                date_value: Some(other.to_gedcom()),
+                phrase: None,
+            },
+        }
+    } else {
+        let clean = trimmed
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .unwrap_or(trimmed)
+            .trim();
+        Gedcom7DateOutput {
+            date_value: None,
+            phrase: if clean.is_empty() {
+                None
+            } else {
+                Some(clean.to_string())
+            },
+        }
+    }
+}
+
 /// Returns a comparable `(year, month, day)` tuple for chronological sorting.
 pub fn parse_sort_key(date: &str) -> (i32, i32, i32) {
     let trimmed = date.trim();
@@ -437,6 +498,22 @@ mod tests {
         assert_eq!(format_for_gedcom_export("vor 1890"), "BEF 1890");
         assert_eq!(format_for_gedcom_export("unbekanntes Datum"), "(unbekanntes Datum)");
         assert_eq!(format_for_gedcom_export("(Sommer 1920)"), "(Sommer 1920)");
+
+        let g7_exact = format_for_gedcom7_export("15.05.1950");
+        assert_eq!(g7_exact.date_value.as_deref(), Some("15 MAY 1950"));
+        assert_eq!(g7_exact.phrase, None);
+
+        let g7_int = format_for_gedcom7_export("INT 1920 (Frühjahr 1920)");
+        assert_eq!(g7_int.date_value.as_deref(), Some("1920"));
+        assert_eq!(g7_int.phrase.as_deref(), Some("Frühjahr 1920"));
+
+        let g7_phrase = format_for_gedcom7_export("(Sommer 1920)");
+        assert_eq!(g7_phrase.date_value, None);
+        assert_eq!(g7_phrase.phrase.as_deref(), Some("Sommer 1920"));
+
+        let g7_free = format_for_gedcom7_export("unbekanntes Datum");
+        assert_eq!(g7_free.date_value, None);
+        assert_eq!(g7_free.phrase.as_deref(), Some("unbekanntes Datum"));
     }
 
     #[test]

@@ -176,7 +176,7 @@ watch(
       @update-root-metadata="payload => emit('update-root-metadata', payload)"
     />
 
-    <!-- Modul-Ansicht 4: Standardkonformer GEDCOM 5.5.1 Export -->
+    <!-- Modul-Ansicht 4: Standardkonformer GEDCOM 7.0 / GEDZIP Export -->
     <GedcomExportPane
       v-else-if="activeExportModuleTab === 'gedcom'"
       :persons="persons"
