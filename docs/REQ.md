@@ -1,9 +1,9 @@
 # Functional Requirements Specification (REQ)
 
 **System:** LineageGraph (Froning Family Chronicle)  
-**Document Version:** 3.3.0  
+**Document Version:** 3.4.0  
 **Status:** Released Current State  
-**Date:** December 9, 2026  
+**Date:** December 17, 2026  
 **Referenced Documents:** [SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md), [Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)
 
 ---
@@ -155,19 +155,19 @@ graph TD
 - **Title & Summary:** Creation of individuals (standalone or linked) with automatic assignment of unique GEDCOM-compliant XREF identifiers.
 - **Business Value:** Guarantees consistent normalization and GEDCOM compatibility without manual ID collision checks.
 - **Acceptance Criteria & Business Rules:**
-  1. Supports creation as an independent person, child of a couple, parent, or spouse of an existing person.
+  1. Supports creation as an independent person, child of a couple, parent, spouse, or **unmarried partner** (`1 NO MARR` in GEDCOM 7.0) of an existing person.
   2. The backend determines the next available numeric ID in `@I<Nr>@` format (e.g., `I1`, `I245`).
-  3. Captures given name, surname, sex (`M`, `F`, `U`), birth date, birth place, death date, and death place.
+  3. Captures given name, surname, sex (`M`, `F`, `X` for Other/Non-binary, `U`), birth date, birth place, death date, and death place.
 - **Technical Specification:** See [SPEC-DAT-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001)
 
 #### REQ-DAT-002: Tabular Batch Editing & Validation Engine
 - **Title & Summary:** Direct inline editing of person records in Table View with validation checks and atomic persistence.
 - **Business Value:** Enables rapid bulk corrections and data entry across large genealogical datasets with immediate error feedback.
 - **Acceptance Criteria & Business Rules:**
-  1. Modified cells are buffered as a working draft in the frontend.
+  1. Modified cells are buffered as a working draft in the frontend; rows flagged as write-protected (`RESN: LOCKED`) block inline edits until temporarily unlocked in the details drawer.
   2. IDs must strictly match valid GEDCOM XREFs (regex: `^@?[A-Za-z0-9_:-]+@?$`).
-  3. When an ID changes, all relational foreign keys (`families`, `parent_child`, `events`, `root_ancestors`, `lineage_branches`, `proband_henry_codes`, `design_*`) are renamed in a consistent cascade.
-  4. All edits are persisted atomically within a single database transaction.
+  3. When an ID changes, all relational foreign keys (`families`, `parent_child`, `events`, `person_names`, `associations`, `external_ids`, `root_ancestors`, `lineage_branches`, `proband_henry_codes`, `design_*`) are renamed in a consistent cascade.
+  4. All edits are persisted atomically within a single database transaction; alternate names (`person_names`) can additionally be added or edited inline via the `alt_names` column popover.
 - **Technical Specification:** See [SPEC-DAT-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-002---req-dat-002)
 
 #### REQ-DAT-003: Parent-Child Linking with Cycle & Recursion Detection
@@ -177,25 +177,28 @@ graph TD
   1. Before saving, a graph traversal checks whether the child already appears in the proposed parent's ancestry.
   2. Self-references (`child == parent`) are rejected immediately.
   3. If a recursion is detected, the operation aborts with an error message and the database remains unchanged.
-  4. After successful modification, Henry codes for all active probands are recalculated automatically.
+  4. Parent-child rows (`parent_child`) preserve GEDCOM 7.0 pedigree linkage (`pedigree`: `BIRTH`, `ADOPTED`, `FOSTER`, `SEALING`, `OTHER` + `pedigree_phrase`) and certainty status (`status`: `CHALLENGED`, `DISPROVEN`, `PROVEN`).
+  5. After successful modification, Henry codes for all active probands are recalculated automatically.
 - **Technical Specification:** See [SPEC-DAT-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-003---req-dat-003)
 
 #### REQ-DAT-004: Partnership & Marriage Data Management
-- **Title & Summary:** Linking, editing, and dissolving marriages and partnerships including divorce status.
-- **Business Value:** Complete representation of complex family structures across multiple generations and branches.
+- **Title & Summary:** Linking, editing, and dissolving marriages and **unmarried partnerships** (`NO MARR`, symbol `⚯`) including marriage place/type, divorce status, separation status/date, and privacy restriction.
+- **Business Value:** Complete, GEDCOM 7.0-compliant representation of married and unmarried family structures across multiple generations and branches.
 - **Acceptance Criteria & Business Rules:**
-  1. Marriage date, divorce date, and an explicit divorce flag can be stored per partner link.
-  2. Partners can be linked interactively, creating a new family record.
-  3. A family can be unlinked (`unlink_family`), removing the partnership link while preserving both individuals.
+  1. Partnerships can be created or toggled between **Marriage** (symbol `⚭`, with `marriage_date`, `marriage_place`, `marriage_type`, `divorce_date`, `is_divorced` / `⚮`) and **Unmarried partnership** (symbol `⚯`, GEDCOM 7.0 `1 NO MARR`, `is_unmarried`, with `is_separated` and `separation_date`), plus optional family `restriction`.
+  2. Switching between unmarried and married automatically clears incompatible fields (marriage/divorce vs. separation) on save while preserving all linked children.
+  3. Partners can be linked interactively, creating a new family record; unlinking (`unlink_family`) removes the partnership while preserving both individuals.
   4. Children can be added to or removed from a family directly.
 - **Technical Specification:** See [SPEC-DAT-004 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004)
 
 #### REQ-DAT-005: Audit & Revision Fields (GEDCOM CHAN / UID)
-- **Title & Summary:** Automatic maintenance of modification timestamps and unique identifiers on edits.
-- **Business Value:** Audit traceability and synchronization readiness for downstream GEDCOM exports.
+- **Title & Summary:** Automatic maintenance of modification timestamps (`CHAN`), unique identifiers (`UID`/`_UID`), privacy/write-protection flags (`RESN`), and structured GEDCOM 7.0 master records (`person_names`, `events`, `associations`, `external_ids`).
+- **Business Value:** Audit traceability, data protection against accidental edits, and lossless GEDCOM 7.0 round-tripping.
 - **Acceptance Criteria & Business Rules:**
-  1. When creating a person without a UID, a UUID v4 is automatically persisted in `_UID`.
+  1. When creating a person without a UID, a UUID v4 is automatically persisted in `individuals.uid` and `_UID`.
   2. Every modification updates the `CHAN` tag with current date and time in `DD MMM YYYY / HH:MM:SS` format.
+  3. Privacy & Write Protection (`RESN`: `LOCKED`, `CONFIDENTIAL`, `PRIVACY`) can be managed per person (`update_person_restriction`), protecting `LOCKED` records from accidental edits in table, drawer, and GEDCOM merge until explicitly unlocked for the session.
+  4. Structured GEDCOM 7.0 entities — alternate names (`person_names`: `MAIDEN`, `MARRIED`, `BIRTH`, `AKA`, `PROFESSIONAL`, `IMMIGRANT`, `OTHER + PHRASE`, `NICK`, `SPFX`), typed events/facts/negative assertions (`events` with `event_kind`: `event` | `attribute` | `non_event` e.g. `NO MARR`/`NO CHIL`, `sort_date`, `date_time`, `place_lat`/`place_lng`, `cause`, `age`, `agency`, `restriction`), associations (`associations`: `ASSO` + `ROLE`), and external IDs (`external_ids`: `EXID`/`REFN`) — are persisted relationally with full CRUD support.
 - **Technical Specification:** See [SPEC-DAT-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005)
 
 #### REQ-DAT-006: Single & Branch Deletion with Automatic Backup
@@ -203,7 +206,7 @@ graph TD
 - **Business Value:** Safe removal of erroneous or irrelevant datasets without risk of data loss or orphaned family/relationship fragments.
 - **Acceptance Criteria & Business Rules:**
   1. Before executing any deletion, a backup snapshot of the active `.db` file (`<treename>_<action>_<timestamp>.db.bak`) must be created automatically in the database directory.
-  2. Cascading cleanup of all dependent records: `parent_child`, `families`, `events`, `research_tasks`, `root_ancestors`, `lineage_branches`, and `proband_henry_codes`.
+  2. Cascading cleanup of all dependent records: `parent_child`, `families`, `events`, `person_names`, `associations`, `external_ids`, `research_tasks`, `root_ancestors`, `lineage_branches`, and `proband_henry_codes`.
   3. Families left without partners or children after removal are deleted automatically.
   4. The UI enforces a 2-step confirmation dialog with default focus on Cancel.
 - **Technical Specification:** See [SPEC-DAT-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-006---req-dat-006)
@@ -220,7 +223,7 @@ graph TD
 - **Technical Specification:** See [SPEC-DAT-007 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-007---req-dat-007)
 
 #### REQ-DAT-008: Multilingual Date Normalization & Configurable Formatting
-- **Title & Summary:** Tolerant date entry and multilingual parsing across frontend and backend, canonical storage in GEDCOM 5.5.1 format, and user-configurable display formatting.
+- **Title & Summary:** Tolerant date entry and multilingual parsing across frontend and backend, canonical storage in GEDCOM 5.5.1 / 7.0 format (including `PHRASE`), and user-configurable display formatting.
 - **Business Value:** Prevents inconsistent date strings across international users, ensures full GEDCOM compliance on import/export, and lets each user pick their preferred display format.
 - **Acceptance Criteria & Business Rules:**
   1. Inputs in date fields (`DateInput.vue`) accept localized month names (DE, EN, FR, PT), numeric formats (`DD.MM.YYYY`, `YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`), and GEDCOM qualifiers (`ABT`, `CAL`, `EST`, `BEF`, `AFT`, `BET ... AND ...`, `FROM ... TO ...`, `INT`, parenthesized phrases).
@@ -270,7 +273,7 @@ graph TD
 - **Title & Summary:** High-performance full-viewport table view with global quick search, column text and popover date filtering, central branch filter/column, sorting, and a direct 2-column attribute matrix in Settings.
 - **Business Value:** Fast discovery, comparison, and selection across large datasets (> 10,000 records) with maximum horizontal and vertical space efficiency.
 - **Acceptance Criteria & Business Rules:**
-  1. Columns for ID, surname, given name, sex, birth date/place, death date/place, branch (`branch`), Henry code, and generation inside a `100vh` desktop shell with sticky header and pinned pagination bar.
+  1. Columns for ID, surname, given name, alt. names/nickname (`alt_names` with interactive inline popover editor), sex (`M`/`F`/`X`/`U`), birth date/place, death date/place, restriction (`RESN`), events count (`events_count`), branch (`branch`), Henry code, and generation inside a `100vh` desktop shell with sticky header, viewport-aware global tooltips (`GlobalTooltip.vue`), and pinned pagination bar.
   2. Global quick search (`tableQuickSearch`), optional branch filter (including *Include sub-branches* and *Pre-branch only*) when a proband is active, a multi-select popover filter for `generation` (with per-generation person counts, Select All / None, and automatic reset on proband switch), and a reset-all-filters button; date filters (exact, before, after, between) are encapsulated in compact header popovers.
   3. Settings controls visibility and order via a 2-column matrix (`In Table` | `In Details` | `Order`) supporting both direct Drag & Drop row reordering and step-wise `▲`/`▼` buttons; additionally, columns can be reordered directly in the table by dragging column headers, immediately updating the Settings order and local configuration.
   4. Clicking a column header cycles through ascending, descending, and default sort order (including the Branch column with color dot and short code).
@@ -284,17 +287,18 @@ graph TD
   2. Side branches (spouses, parents) can be expanded and collapsed.
   3. Controls to load parents at the tree root, recenter on the root ancestor, and jump directly to central branches (`🌿 Jump to Branch…`).
   4. Branch anchor nodes display a colored badge (`short_code || name` with hierarchy tooltip); descendants inside a branch receive a subtle colored left accent strip (`branch.color`).
+  5. Distinct GEDCOM 7.0 visual indicators on `TreeNode` cards: `sex-x-card` styling for `X`, `pedi-non-birth-card` styling for non-birth pedigrees (`ADOPTED`/`FOSTER`/etc.), `RESN` indicators (`🔐`/`🔒`), alternate-name summary, unmarried partnerships (`⚯` with dashed/dotted connectors and separation text), and viewport-aware `GlobalTooltip` hints.
 - **Technical Specification:** See [SPEC-UI-002 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-002---req-ui-002)
 
 #### REQ-UI-003: Slide-Over Detail Drawer & Kinship Inspector
-- **Title & Summary:** Collapsible right-hand inspector sidebar (exclusively in Table and Tree views) showing all attributes, parents, spouses, children, branch management, notes, and raw GEDCOM data.
-- **Business Value:** Rapid access to genealogical context and branch assignment for a selected person without leaving the active view and with zero wasted space when collapsed (`0px` width).
+- **Title & Summary:** Collapsible 3-tab right-hand inspector sidebar (**Overview**, **Timeline**, **Assoc. & Notes**) exclusively in Table and Tree views showing all attributes, alternate names, privacy/write protection (`RESN`), parents (`PEDI`/`STAT`), marriages & unmarried partnerships, children, branch management, structured events/facts/negative assertions (`NO`), associations (`ASSO`), external IDs (`EXID`/`REFN`), sanitized HTML notes, and raw GEDCOM data.
+- **Business Value:** Rapid access to complete GEDCOM 7.0 genealogical context and branch assignment for a selected person without leaving the active view and with zero wasted space when collapsed (`0px` width).
 - **Acceptance Criteria & Business Rules:**
   1. Rendered exclusively in Table and Family Tree views (not in Design Studio or Export), consuming `0px` when collapsed or with no selection.
-  2. Quick jump (`@jump-to`) when clicking relatives (parents, spouses, children) or inherited/defined branch anchors in read mode.
-  3. Direct central branch management in the drawer: for the active root ancestor, the selected person can be defined, edited (name, short code, color, notes), or removed as a branch/sub-branch.
-  4. Edit mode provides searchable pickers (`.searchable-picker`) for father, mother, spouses, and children, plus **a single central save button** (`Save All Changes`) in the pinned footer persisting vital data, parents, and marriages atomically.
-  5. Displays structured GEDCOM tags and free-text notes.
+  2. Organized into three tabs (`PersonDetailsDrawer.vue` + `PersonGedcom7Tabs.vue`): **Overview** (core vitals, Sex `X`, Other Names `person_names`, `RESN` write-protection banner with temporary per-session unlock, Parents, Marriages & Unmarried Partnerships, Children, Central Branches), **Timeline** (chronological events, facts/attributes, and `NO` negative assertions), and **Assoc. & Notes** (linked/unlinked `ASSO` + `ROLE` entries, `EXID`/`REFN` external IDs, and XSS-safe GEDCOM 7.0 `MIME text/html` notes via `sanitizeGedcomHtml.ts`).
+  3. Quick jump (`@jump-to`) when clicking relatives (parents, partners, children, associated persons) or inherited/defined branch anchors in read mode.
+  4. Direct central branch management in the drawer: for the active root ancestor, the selected person can be defined, edited (name, short code, color, notes), or removed as a branch/sub-branch.
+  5. Edit mode provides searchable pickers (`.searchable-picker`) for father, mother, partners (Marriage vs. Unmarried), and children, plus **a single central save button** (`Save All Changes`) in the pinned footer persisting vital data, parents, and partnerships atomically.
 - **Technical Specification:** See [SPEC-UI-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
 
 #### REQ-UI-004: Free Quick Query Modal
@@ -311,7 +315,7 @@ graph TD
 - **Acceptance Criteria & Business Rules:**
   1. Central locale registry (`src/locales/registry.ts`) supporting `de`, `en`, `fr`, and `pt` with BCP-47 tags and LaTeX babel mappings.
   2. Switchable in Settings or via `LanguageSelector` with immediate effect without reload and persistence in `localStorage`.
-  3. Complete translation of all labels, dialogs, badges, and tooltips with automated build-time key parity verification (`npm run check:locales`).
+  3. Complete translation of all labels, dialogs, badges, and tooltips (rendered consistently via the global viewport-aware `GlobalTooltip.vue` component on `data-tooltip` elements across views and D3 charts) with automated build-time key parity verification (`npm run check:locales`).
   4. Multilingual in-app User Guide (`docs/user-guide/USER_GUIDE.de.md`, `USER_GUIDE.en.md`, optionally additional locales) automatically opening in `currentAppLocale` with English (`en`) fallback for untranslated locales, a non-persistent language switcher in the guide toolbar, and build-time consistency verification (`npm run check:guide`).
 - **Technical Specification:** See [SPEC-UI-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005)
 
@@ -319,7 +323,7 @@ graph TD
 - **Title & Summary:** Interactive analytics view with D3.js visualizations for demographics, family structures, names & places, and data quality & implex analysis.
 - **Business Value:** Gives genealogists quantitative insights into life expectancy, family sizes, name/place distributions, and data completeness with direct drilldown to affected individuals.
 - **Acceptance Criteria & Business Rules:**
-  1. Global filter bar by proband (`probandId`), optional branch (`branchId` including *Include sub-branches* and *Pre-branch only*), sex (`all` / `M` / `F`), period (`yearFrom` / `yearTo`), exact dates (`onlyExactDates`), and family grouping (`couple` / `person`).
+  1. Global filter bar by proband (`probandId`), optional branch (`branchId` including *Include sub-branches* and *Pre-branch only*), sex (`all` / `M` / `F` / `X`), period (`yearFrom` / `yearTo`), exact dates (`onlyExactDates`), and family grouping (`couple` / `person`).
   2. Four structured tabs: **Demographics** (`DemographicsTab.vue`), **Families** (`FamiliesTab.vue`), **Names & Places** (`NamesPlacesTab.vue`), and **Quality & Structure** (`QualityStructureTab.vue`, including pedigree collapse/implex analysis and a **Branch Comparison Table** showing direct vs. total counts, completeness, and average lifespan per branch).
   3. Interactive D3 charts (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) and branch comparison rows with click drilldown into a person list supporting direct jumps to the details drawer or data table.
 - **Technical Specification:** See [SPEC-UI-006 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-006---req-ui-006)
@@ -354,9 +358,9 @@ graph TD
 - **Title & Summary:** Detailed customization of card width, density profiles (`detail`, `standard`, `compact_years`, `narrow`), typography, border colors, shadows, and displayed fields with live preview.
 - **Business Value:** Visual customization with instant live feedback directly on the chart without cluttering the Design Studio workspace.
 - **Acceptance Criteria & Business Rules:**
-  1. Separate color configuration for male, female, and neutral persons; selection among four preset density profiles (`detail`, `standard`, `compact_years`, `narrow`).
-  2. Optional display of birth/death dates, lifespan, Henry code, and generation directly from the studio panel with live canvas preview.
-  3. Contextual card and group actions are consolidated into a floating HUD above the selected card/group.
+  1. Separate color configuration for male (`M`), female (`F`), non-binary/other (`X`), and neutral persons; selection among four preset density profiles (`detail`, `standard`, `compact_years`, `narrow`).
+  2. Optional display of birth/death dates, lifespan, partner lines (distinguishing marriages `⚭` / divorce `⚮` from unmarried partnerships `⚯`), Henry code, and generation directly from the studio panel with live canvas preview.
+  3. Contextual card and group actions are consolidated into a floating HUD above the selected card/group with viewport-aware `GlobalTooltip` hints.
 - **Technical Specification:** See [SPEC-DSG-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-003---req-dsg-003)
 
 #### REQ-DSG-004: Background Styling & Media Asset Persistence
@@ -408,9 +412,9 @@ graph TD
 - **Title & Summary:** Robust import of full GEDCOM (`.ged`/`.gedcom`) and GEDZIP (`.gdz`) files across versions 5.5, 5.5.1, 5.5EL, 5.5.5, and 7.0.x with transactional replacement of the active tree.
 - **Business Value:** Fast migration of existing family trees from third-party genealogy software (e.g., Ahnenblatt, Ancestry, FamilySearch) across legacy and modern GEDCOM standards.
 - **Acceptance Criteria & Business Rules:**
-  1. Supports GEDCOM 5.5, 5.5.1, 5.5EL (`_LOC`), 5.5.5, and 7.0.x (`INDI`, `FAM`, `CHIL`, `FAMC`, `FAMS`, `MARR`, `DIV`, `SNOTE`, `PHRASE`, `UID`, `@VOID@`, `CONT`/`CONC`) as well as GEDZIP `.gdz` archives.
+  1. Supports GEDCOM 5.5, 5.5.1, 5.5EL (`_LOC`), 5.5.5, and 7.0.x (`INDI`, `FAM`, `CHIL`, `FAMC`/`PEDI`/`STAT`, `FAMS`, `MARR`+`PLAC`/`TYPE`, `DIV`, `NO MARR` / legacy unmarried fallbacks, `NAME`/`TYPE`/`NPFX`/`NICK`/`SPFX`/`NSFX`, `EVEN`/`FACT`/`NO`, `ASSO`/`ROLE`, `EXID`/`REFN`, `RESN`, `SEX X`, `SNOTE`, `PHRASE`, `UID`, `@VOID@`, `CONT`/`CONC`) as well as GEDZIP `.gdz` archives.
   2. Automatically decodes UTF-8 (with/without BOM), UTF-16 LE/BE, Windows-1252/Latin-1, and ANSEL, and rejects GEDCOM 6.0 XML with a clear message.
-  3. Clears previous records of the active tree atomically within a single transaction before importing and extracts additional tags into `json_data`.
+  3. Clears previous records of the active tree atomically within a single transaction before importing and persists all structured GEDCOM 7.0 entities (`individuals`, `families`, `parent_child`, `events`, `person_names`, `associations`, `external_ids`) plus additional tags in `json_data`.
 - **Technical Specification:** See [SPEC-IMP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
 
 #### REQ-IMP-002: Smart GEDCOM Staging & Matching
@@ -426,7 +430,7 @@ graph TD
 - **Business Value:** Targeted maintenance and enrichment of existing records without accidentally overwriting validated research.
 - **Acceptance Criteria & Business Rules:**
   1. Visualizes fields as "Identical", "Addition", or "Conflict".
-  2. Allows per-field selection between the DB value and the imported value.
+  2. Allows per-field selection between the DB value and the imported value; records marked `RESN: LOCKED` in the database default all fields to DB and are automatically skipped by bulk *"Adopt All Import Values"* actions.
   3. Cascading reconciliation of family and parent-child relationships.
 - **Technical Specification:** See [SPEC-IMP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003)
 
@@ -439,7 +443,7 @@ graph TD
 - **Business Value:** Modern, lossless data sharing following GEDCOM 7.0 (`UTF-8`, `CONT`, `PHRASE`, `UID`, `SCHMA`) while protecting unrelated branches.
 - **Acceptance Criteria & Business Rules:**
   1. Scopes: `All`, `Descendants`, `Ancestors`, `SpecificList`, plus option to include spouses.
-  2. Emits strictly GEDCOM 7.0 (`2 VERS 7.0`, no `CHAR`/`FORM`/`CONC`, `PHRASE` subtags for free-text dates, `SCHMA` for extension tags).
+  2. Emits strictly GEDCOM 7.0 (`2 VERS 7.0`, no `CHAR`/`FORM`/`CONC`, `PHRASE` subtags for free-text dates, `SCHMA` for extension tags) including all structured entities (`person_names`, `events`/`FACT`/`NO`, `ASSO`/`ROLE`, `EXID`/`REFN`, `RESN`, `PEDI`/`STAT`, `SEX X`, and `1 NO MARR` for unmarried partnerships).
   3. Supports `.ged` text output and `.gdz` GEDZIP archive packaging (`gedcom.ged`).
 - **Technical Specification:** See [SPEC-EXP-001 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
 
@@ -464,7 +468,7 @@ graph TD
   6. Resilient state & data injection: isolated `<script type="application/json" id="tree-data-json">` block and `safeStorage` wrapper with in-memory fallback preventing `SecurityError` crashes in iOS sandboxes.
   7. Multilingual export generation (`de`, `en`, `fr`, `pt`) via `ExportLanguageSelect.vue` and `tLocale`, plus Desktop/Mobile preview switcher (portrait/landscape) in `HtmlExportPane.vue`.
   8. Optional creator metadata (name, contact/email), embedded favicon (`faviconIconLight.ts`), and an optional integrated **Info & Feedback** form enabling readers to report corrections/additions (person data, spouse, child, general note) via `mailto:` or clipboard copy.
-  9. **Central Branches in HTML Export:** When central branches are defined for the exported root ancestor, the chronicle shows an interactive **🌿 Branches** menu (jump to branch anchor, isolated branch focus with *Show all branches* reset), color-coded lineage links, node rings, anchor pill-badges, and a tinted branch badge in the details drawer for branches with a validated hex color (falling back to the default neutral styling when no branch color is defined).
+  9. **Central Branches, Unmarried Partnerships & Sex X in HTML Export:** When central branches are defined for the exported root ancestor, the chronicle shows an interactive **🌿 Branches** menu (jump to branch anchor, isolated branch focus with *Show all branches* reset), color-coded lineage links, node rings, anchor pill-badges, and a tinted branch badge in the details drawer for branches with a validated hex color (falling back to the default neutral styling when no branch color is defined). Unmarried partnerships (`⚯`, separation label/date) and Sex `X` are rendered distinctly.
 - **Technical Specification:** See [SPEC-EXP-003 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003)
 
 #### REQ-EXP-004: High-Resolution Image & Vector Tree Export
@@ -485,8 +489,8 @@ graph TD
      - `export/stammbaum/stamm_*.tex`: Modular chapter files (`stamm_vorfahren.tex`, `stamm_hauptstamm.tex`, `stamm_<code_slug>.tex`) with generation indentation, genealogical symbols, and person/place index (`\index` / `imakeidx`).
   2. **Intro Files with Stable Person Anchor (`% lg-anchor:`):** Intro files are created as `texte/intros/intro_<branch-name>.tex` (fallback: `intro_<henry>_<name>.tex`) with `% lg-anchor: <person_id>` on the first line. Even if a branch is renamed later, `inspect_latex_book_directory` continues resolving the existing intro file via this anchor; post-intro transitions support `page_break` or `flow`.
   3. **Data Source, Lineage Policy & Branch Slicing:** Choice between **Root Ancestor**, **Design Studio** (adopting subtree splits), or **Other Line**, with lineage policy (`patrilinear`, `matrilinear`, `oldest_branch`), selectable/excludable central branches (`lineage_branches` / `excludedBranchIds`), persisted per proband in `latex_book_configs`.
-  4. **AST Mask Engine (Standard & Expert Modes):** `latexAst.ts` supports variables (`{stamm_kuerzel}`, `{stamm_name}`, `{eltern_hinweis}`, etc.) and `@if` conditionals. **Standard Mode** compiles typographic switches (`showParentHint`, `showBranchShortCode`, `introBreakStyle`, etc.) into validated masks; **Expert Mode** allows direct template editing. Custom templates persist in `latex_export_templates`.
-  5. **Starter Project & Protected Sync:** `init_latex_starter_project` generates a ready-to-compile `main.tex` (`pdfLaTeX` or `LuaLaTeX`, `scrbook`/`scrartcl`/`article`, margins, `imakeidx`), while `sync_latex_export_directory` writes exclusively under `export/` and optionally prunes obsolete `export/stammbaum/stamm_*.tex` files (`pruneObsoleteFiles`). One-shot bundle export (`export_latex_one_shot_bundle`) remains available.
+  4. **AST Mask Engine & Genealogical Name Normalization (Standard & Expert Modes):** `nameNormalization.ts` normalizes primary and alternate names (`person_names`) into canonical birth/maiden anchors, deduplicated married names, `genanntName`/farm names, `SPFX`, and `NICK`. `latexAst.ts` supports variables (`{stamm_kuerzel}`, `{stamm_name}`, `{eltern_hinweis}`, `{trennung}`, `{trennungsdatum}`, etc.) and `@if` / conditional tokens (`{, ?scheidung}`, `{, ?trennung}`). **Standard Mode** compiles typographic switches (`parentHintMode`: `'none' | 'disambiguate' | 'all'`, `showAlternateNames`, `explicitNameMode`, `showSeparationDetails`, `useDivorceLeadingSymbol`, `showBranchShortCode`, `introBreakStyle`, etc.) into validated masks supporting both marriages (`⚭`/`⚮`) and unmarried partnerships (`⚯`); **Expert Mode** allows direct template editing. Custom templates persist in `latex_export_templates`.
+  5. **Starter Project, Renamed Master File Detection & Protected Sync:** `inspect_latex_book_directory` automatically detects existing renamed master `.tex` files (scanning for `\documentclass` / `\input{export/...}` while ignoring comments), protects all detected master files, and displays multi-master hints. `init_latex_starter_project` generates a ready-to-compile master `.tex` file with a configurable filename (default `main.tex`, `pdfLaTeX` or `LuaLaTeX`, `scrbook`/`scrartcl`/`article`, margins, `imakeidx`), while `sync_latex_export_directory` writes exclusively under `export/` and optionally prunes obsolete `export/stammbaum/stamm_*.tex` files (`pruneObsoleteFiles`). One-shot bundle export (`export_latex_one_shot_bundle`) remains available.
 - **Technical Specification:** See [SPEC-EXP-005 in SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
 
 ---

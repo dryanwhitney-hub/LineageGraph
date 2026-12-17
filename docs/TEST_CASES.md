@@ -1,9 +1,9 @@
 # Test & Quality Assurance Specification (TEST_CASES.md)
 
 **System:** LineageGraph (Froning Family Chronicle)  
-**Document Version:** 3.3.0  
+**Document Version:** 3.4.0  
 **Status:** Released QA & Test Specification  
-**Date:** December 9, 2026  
+**Date:** December 17, 2026  
 **Referenced Documents:** [REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md), [SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md), [Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)
 
 ---
@@ -28,8 +28,8 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 ```
 
 1. **Unit Tests (Rust / `cargo test`):**
-   * Verification of all mathematical, graph-theoretic, and database core algorithms in [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs), [`src-tauri/src/gedcom_import_merge.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs), [`src-tauri/src/csv_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/csv_export.rs), [`src-tauri/src/gedcom_date.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_date.rs), [`src-tauri/src/design_repo.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_repo.rs), and [`src-tauri/src/research.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/research.rs).
-   * Deterministic execution using in-memory databases (`Connection::open_in_memory()`) or isolated temporary directories via `cargo test --manifest-path src-tauri/Cargo.toml`.
+   * Verification of all mathematical, graph-theoretic, GEDCOM 5.5–7.0.x, Design Studio solver/router, and database core algorithms in [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs), [`src-tauri/src/gedcom_core.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_core.rs), [`src-tauri/src/gedcom_import_merge.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs), [`src-tauri/src/csv_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/csv_export.rs), [`src-tauri/src/gedcom_date.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_date.rs), [`src-tauri/src/design_repo.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_repo.rs), [`src-tauri/src/design_router.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_router.rs), [`src-tauri/src/design_solver.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_solver.rs), and [`src-tauri/src/research.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/research.rs).
+   * Deterministic execution (107 automated tests) using in-memory databases (`Connection::open_in_memory()`) or isolated temporary directories via `cargo test --manifest-path src-tauri/Cargo.toml`.
 
 2. **Component, Composable & Build Tests (Vue 3 / TypeScript):**
    * Validation of reactive state stores and computation logic in [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts), [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts), [`src/composables/useShortestPath.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useShortestPath.ts), [`src/composables/useDesignStudioStore.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignStudioStore.ts), [`src/domain/design/contourLayoutEngine.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/contourLayoutEngine.ts), and [`src/domain/design/edgeRouter.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/edgeRouter.ts).
@@ -146,10 +146,10 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 ### 2.2 Domain: Person & Relationship Master Data (DAT)
 
-#### TC-DAT-001: Incremental XREF Generation on Person Creation
+#### TC-DAT-001: Incremental XREF Generation, Sex X & Unmarried Partner Creation
 - **Traceability:** [REQ-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-001-person-entry--incremental-xref-generation) -> [SPEC-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-001---req-dat-001)
-- **Test Type:** Unit Test (*Implemented: `tests::test_get_next_individual_id`*)
-- **Objective:** Ensure the next free ID increments numerically past the highest existing number regardless of gaps.
+- **Test Type:** Unit Test (*Implemented: `tests::test_get_next_individual_id`, `tests::test_add_person_unmarried_partner_creates_no_marr`*)
+- **Objective:** Ensure the next free ID increments numerically past the highest existing number regardless of gaps, Sex `X` persists cleanly, and creating a person as an unmarried partner sets `is_unmarried = 1` (`1 NO MARR`).
 - **Preconditions:** Database contains individuals with IDs `@I1@`, `@I2@`, `@I9@`.
 - **Test Steps:**
   1. Execute `get_next_individual_id(&conn)`.
@@ -183,10 +183,10 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * Both calls fail with a recursion/cycle error message.
   * Database remains unchanged; no cycle is introduced.
 
-#### TC-DAT-004: Marriage, Partner & Child Lifecycle (Link & Unlink)
+#### TC-DAT-004: Marriage, Unmarried Partnership (`NO MARR`) & Child Lifecycle (Link & Unlink)
 - **Traceability:** [REQ-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-004-partnership--marriage-data-management) -> [SPEC-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-004---req-dat-004)
-- **Test Type:** Unit Test (*Implemented: `tests::test_update_family_marriage`, `tests::test_link_and_unlink_spouses`, `tests::test_add_and_remove_child_link`*)
-- **Objective:** Validate creating, modifying, and removing partner and parent-child relationships.
+- **Test Type:** Unit Test (*Implemented: `tests::test_update_family_marriage`, `tests::test_link_and_unlink_spouses`, `tests::test_link_spouses_unmarried_creates_no_marr`, `tests::test_unmarried_to_marriage_transition_preserves_children`, `tests::test_unmarried_partnership_gedcom7_roundtrip`, `tests::test_unmarried_partnership_legacy_55_fallbacks`, `tests::test_add_and_remove_child_link`*)
+- **Objective:** Validate creating, modifying, transitioning (unmarried ↔ marriage while preserving children), round-tripping in GEDCOM 7.0 (`1 NO MARR`), and removing partner and parent-child relationships.
 - **Preconditions:** Unlinked individuals `I1` (M) and `I2` (F), plus child `I3`.
 - **Test Steps:**
   1. Call `link_spouses_internal(&mut conn, "I1", "I2")`.
@@ -199,10 +199,10 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * After step 3: `parent_child` contains `(family, I3)`.
   * After step 4: Family and `parent_child` link are removed while `I1`, `I2`, and `I3` remain intact.
 
-#### TC-DAT-005: Audit Fields (GEDCOM CHAN and UUID)
+#### TC-DAT-005: Audit Fields (`CHAN`/`UID`), `RESN` & Full GEDCOM 7.0 Master Structures
 - **Traceability:** [REQ-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-005-audit--revision-fields-gedcom-chan--uid) -> [SPEC-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dat-005---req-dat-005)
-- **Test Type:** Unit Test (*Implemented: `tests::test_system_fields_chan_and_uid`*)
-- **Objective:** Ensure every newly created person receives a UUID and every modification updates the `CHAN` timestamp.
+- **Test Type:** Unit Test (*Implemented: `tests::test_system_fields_chan_and_uid`, `tests::test_gedcom7_phase1_phase2_full_structures_roundtrip`, `tests::test_alt_name_without_primary_row_summary_and_gedcom7_export`*)
+- **Objective:** Ensure every newly created person receives a UUID, every modification updates `CHAN`, and GEDCOM 7.0 master entities (`person_names`, typed `events`/`NO`, `associations`, `external_ids`, `RESN`, `PEDI`/`STAT`) round-trip cleanly.
 - **Preconditions:** Individual exists in the database.
 - **Test Steps:**
   1. Modify person data via `update_persons_batch_internal`.
@@ -337,10 +337,10 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * Spouse cluster expands horizontally with a red connector line.
   * Canvas centers on `anchor_person_id`; anchor nodes render colored branch badges (`short_code || name`) and descendants show a colored left border strip.
 
-#### TC-UI-003: Slide-Over Detail Drawer Navigation & Relative Jump
+#### TC-UI-003: 3-Tab Slide-Over Detail Drawer, `RESN` Unlock, Sanitized HTML Notes & Relative Jump
 - **Traceability:** [REQ-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-003-slide-over-detail-drawer--kinship-inspector) -> [SPEC-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-003---req-ui-003)
-- **Test Type:** Component Test (`PersonDetailsDrawer.vue`)
-- **Objective:** Instant refresh of details and relationship lists when clicking a relative inside the drawer.
+- **Test Type:** Component Test (`PersonDetailsDrawer.vue`, `PersonGedcom7Tabs.vue`, `sanitizeGedcomHtml.ts`)
+- **Objective:** Instant refresh of details and relationship lists on relative/association jumps, full 3-tab inspection (**Overview**, **Timeline**, **Assoc. & Notes**), temporary session unlock for `RESN: LOCKED` records, and strict allowlist sanitization of GEDCOM 7.0 `MIME text/html` notes.
 - **Preconditions:** Detail drawer open for person `I1`. Person `I2` appears in the children list.
 - **Test Steps:**
   1. Click child entry `I2` in the drawer.
@@ -363,8 +363,8 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 #### TC-UI-005: Localization Switching (DE / EN / FR / PT), Key Parity & Guide Checks
 - **Traceability:** [REQ-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-005-full-internationalization-de--en--fr--pt) -> [SPEC-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-ui-005---req-ui-005)
-- **Test Type:** Component & Build Test (`i18n.ts`, `registry.ts`, `UserGuideWindow.vue`, `scripts/check-locales.mjs`, `scripts/check-user-guide.mjs`)
-- **Objective:** Complete UI translation upon runtime locale changes, full key parity across all 4 locale files, and chapter/link parity across guide languages.
+- **Test Type:** Component & Build Test (`i18n.ts`, `registry.ts`, `GlobalTooltip.vue`, `UserGuideWindow.vue`, `scripts/check-locales.mjs`, `scripts/check-user-guide.mjs`)
+- **Objective:** Complete UI translation upon runtime locale changes, full key parity across all 4 locale files, viewport-aware `GlobalTooltip` rendering on `data-tooltip` controls, and chapter/link parity across guide languages.
 - **Preconditions:** Active language set to `de`.
 - **Test Steps:**
   1. Execute `npm run check:locales` and `npm run check:guide`.
@@ -495,7 +495,7 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 #### TC-IMP-001: Atomic Full GEDCOM & GEDZIP Import (5.5 – 7.0.x)
 - **Traceability:** [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x) -> [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001)
-- **Test Type:** Unit & Integration Test (`gedcom_core::tests::*`, `parser::import_gedcom`)
+- **Test Type:** Unit & Integration Test (`gedcom_core::tests::*`, `tests::test_gedcom7_phase1_phase2_full_structures_roundtrip`, `parser::import_gedcom`)
 - **Objective:** Complete, error-free import of individuals, families, marriage dates, shared notes, locations, and parent-child links across GEDCOM 5.5, 5.5.1, 5.5EL, 5.5.5, 7.0.x, and GEDZIP `.gdz` archives.
 - **Preconditions:** Valid GEDCOM / GEDZIP test files across versions and encodings (UTF-8, UTF-16, Windows-1252, ANSEL).
 - **Test Steps:**
@@ -538,7 +538,7 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 #### TC-EXP-001: Scoped GEDCOM 7.0 & GEDZIP Export
 - **Traceability:** [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export) -> [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001)
-- **Test Type:** Unit Test (*Implemented: `tests::test_gedcom_export_scopes`, `tests::test_gedcom7_export_compliance_and_gedzip_roundtrip`*)
+- **Test Type:** Unit Test (*Implemented: `tests::test_gedcom_export_scopes`, `tests::test_gedcom7_export_compliance_and_gedzip_roundtrip`, `tests::test_gedcom7_phase1_phase2_full_structures_roundtrip`, `tests::test_unmarried_partnership_gedcom7_roundtrip`*)
 - **Objective:** Validate that GEDCOM 7.0 export strictly honors `All`, `Descendants`, `Ancestors`, and `SpecificList` scopes, GEDCOM 7.0 syntax (`2 VERS 7.0`, `PHRASE`, `SCHMA`, `CONT`, `UID`), and `.gdz` GEDZIP packaging.
 - **Preconditions:** 3-generation family tree (grandparents, parents, children) with spouses.
 - **Test Steps:**
@@ -592,8 +592,8 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 #### TC-EXP-005: 2+1 LaTeX Family Book, AST Masks & Protected Book-Directory Sync
 - **Traceability:** [REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync) -> [SPEC-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-005---req-exp-005)
-- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_validate_latex_relative_subpath`, `tests::test_latex_book_sync_prune_starter_and_intro`, `tests::test_latex_book_config_sqlite_roundtrip`, `tests::test_latex_book_config_migration_adds_template_config_json`*, Frontend `latexAst.ts` & `latexExport.ts`, real `pdflatex` / `lualatex` compilation)
-- **Objective:** Verify the 2+1 book directory structure (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), AST mask evaluation (`{eltern_hinweis}`, `{stamm_kuerzel}`, `{stamm_name}`, `@if`), `% lg-anchor:` intro recognition across `texte/intros/intro_*.tex`, path-traversal protection, `latex_book_configs` persistence, and error-free compilation under `pdflatex` and `lualatex`.
+- **Test Type:** Unit & Integration Test (*Implemented: `tests::test_validate_latex_relative_subpath`, `tests::test_latex_book_sync_prune_starter_and_intro`, `tests::test_latex_master_detection_and_custom_starter_filename`, `tests::test_latex_book_config_sqlite_roundtrip`, `tests::test_latex_book_config_migration_adds_template_config_json`*, Frontend `nameNormalization.ts`, `latexAst.ts` & `latexExport.ts`, real `pdflatex` / `lualatex` compilation)
+- **Objective:** Verify the 2+1 book directory structure (`export/lineagegraph-format.tex`, `export/stammfolge.tex`, `export/stammbaum/stamm_*.tex`), renamed master `.tex` file detection and custom starter filename validation, genealogical name normalization (`nameNormalization.ts`), AST mask evaluation (`{eltern_hinweis}`, `{stamm_kuerzel}`, `{stamm_name}`, `{trennung}`, `{trennungsdatum}`, `@if`, `parentHintMode`, `showAlternateNames`, `explicitNameMode`, `showSeparationDetails`, `useDivorceLeadingSymbol`), `% lg-anchor:` intro recognition across `texte/intros/intro_*.tex`, path-traversal protection, `latex_book_configs` persistence, and error-free compilation under `pdflatex` and `lualatex`.
 - **Preconditions:** Person dataset with hierarchical named branches, `short_code`, ancestors block, and target book folder containing existing `main.tex` plus `texte/intros/intro_<branch-name>.tex` (with `% lg-anchor:`).
 - **Test Steps:**
   1. Run `cargo test --manifest-path src-tauri/Cargo.toml` (`test_validate_latex_relative_subpath`, `test_latex_book_sync_prune_starter_and_intro`, `test_latex_book_config_sqlite_roundtrip`, `test_latex_book_config_migration_adds_template_config_json`).
@@ -711,10 +711,10 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **DSG** | [REQ-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-005-document-persistence-v2-file-io--undoredo-history) | [SPEC-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-005---req-dsg-005) | **TC-DSG-005** | Integration Test (History / DB) | 100% |
 | **DSG** | [REQ-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition) | [SPEC-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-006---req-dsg-006) | **TC-DSG-006** | Unit & Integration Test (Rust / Vue) | 100% |
 | **DSG** | [REQ-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-007-encrypted-project-export--import-lgproj) | [SPEC-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-dsg-007---req-dsg-007) | **TC-DSG-007** | Unit & Integration Test (Crypto / DB) | 100% |
-| **IMP** | [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom-import-55--551) | [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001) | **TC-IMP-001** | Unit & Integration Test (Parser) | 100% |
+| **IMP** | [REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x) | [SPEC-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-001---req-imp-001) | **TC-IMP-001** | Unit & Integration Test (Parser / GEDZIP) | 100% |
 | **IMP** | [REQ-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-002-smart-gedcom-staging--matching) | [SPEC-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-002---req-imp-002) | **TC-IMP-002** | Unit Test (Staging Engine) | 100% |
-| **IMP** | [REQ-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) | [SPEC-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge) | 100% |
-| **EXP** | [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-export) | [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001) | **TC-EXP-001** | Unit Test (Rust Exporter) | 100% |
+| **IMP** | [REQ-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) | [SPEC-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge / RESN Guard) | 100% |
+| **EXP** | [REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export) | [SPEC-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-001---req-exp-001) | **TC-EXP-001** | Unit Test (Rust GEDCOM 7.0 / GEDZIP Exporter) | 100% |
 | **EXP** | [REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-structured-csv-export) | [SPEC-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-002---req-exp-002) | **TC-EXP-002** | Unit Test (Rust Exporter) | 100% |
 | **EXP** | [REQ-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-003-self-contained-interactive-html-chronicle) | [SPEC-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Integration Test (HTML Generator) | 100% |
 | **EXP** | [REQ-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-004-high-resolution-image--vector-tree-export) | [SPEC-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md#spec-exp-004---req-exp-004) | **TC-EXP-004** | Component Test (Canvas Export) | 100% |

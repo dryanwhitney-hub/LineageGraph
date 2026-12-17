@@ -206,7 +206,10 @@ fn read_gedcom_raw_bytes(path: &Path) -> Result<(Vec<u8>, bool), String> {
             if entry.is_dir() {
                 continue;
             }
-            let name = entry.name().replace('\\', "/");
+            let name = entry
+                .name()
+                .map_err(|e| format!("Fehler beim Lesen des GEDZIP-Eintragsnamens: {}", e))?
+                .replace('\\', "/");
             if name.starts_with("__MACOSX/") {
                 continue;
             }

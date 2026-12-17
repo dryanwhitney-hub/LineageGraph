@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDateFormat } from '../../composables/useDateFormat';
 import { FALLBACK_LOCALE, formatDateByLocale, resolveLocale } from '../../locales/registry';
 import {
   compileStandardOptionsToMasks,
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const { dateFormat } = useDateFormat();
 
 const latexTemplateSaveName = ref<string>(props.template.name || '');
 const modalPreviewMode = ref<'visual' | 'source'>('visual');
@@ -145,7 +147,8 @@ const sampleLatexPreview = computed(() => {
   try {
     return generateSampleLatexPreview(
       props.template,
-      resolveLocale(locale.value) ?? FALLBACK_LOCALE
+      resolveLocale(locale.value) ?? FALLBACK_LOCALE,
+      dateFormat.value
     );
   } catch (err) {
     console.warn('Could not render sample LaTeX preview:', err);

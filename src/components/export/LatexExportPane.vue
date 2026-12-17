@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useI18n } from 'vue-i18n';
+import { useDateFormat } from '../../composables/useDateFormat';
 import ExportLanguageSelect, { type ExportLocaleSelection } from '../common/ExportLanguageSelect.vue';
 import { FALLBACK_LOCALE, resolveLocale } from '../../locales/registry';
 import type { ExportPersonInput } from '../../utils/htmlExport';
@@ -118,6 +119,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const { dateFormat } = useDateFormat();
 
 const isLeftPanelCollapsed = ref(false);
 const saveStatusMsg = ref('');
@@ -619,6 +621,7 @@ const latexExportResult = computed<LatexExportResult | null>(() => {
       existingIntroAnchors: directoryInspection.value?.existing_intro_anchors || [],
       template: activeLatexTemplate.value,
       locale: effectiveExportLocale.value,
+      dateFormat: dateFormat.value,
     });
   } catch (err) {
     console.error('LaTeX export generation failed:', err);

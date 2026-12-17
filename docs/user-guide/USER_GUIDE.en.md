@@ -238,9 +238,10 @@ Creates a new person in your family database—either as an independent individu
    * **No reference person / Independent person:** Creates an unlinked person.
    * **Father / Mother of:** Links the new person as a parent of an existing person.
    * **Son / Daughter of:** Links the new person as a child.
-   * **Spouse of:** Creates a marriage/partnership link.
+   * **Spouse of:** Creates a marriage link (`⚭`).
+   * **Unmarried partner of:** Creates a GEDCOM 7.0 unmarried partnership (`1 NO MARR`, symbol `⚯`).
 3. If linking to a family member, select the reference person via the search field.
-4. Enter given name, surname, sex (`Male`, `Female`, `Unknown`), and birth/death dates and places.
+4. Enter given name, surname, sex (`Male`, `Female`, `X (Other / Non-binary)`, `Unknown`), and birth/death dates and places.
 5. Toggle *Show all table fields* to also record baptism data, occupation, religion, residence, and notes right away.
 6. Click **Add**.
 
@@ -256,9 +257,10 @@ Lets you edit names, vital dates, and identifiers directly inside the table—ju
 
 #### How do I use it?
 1. Click **Edit Table** above the data table. Cells become editable inputs.
-2. Click any cell (such as surname or birth date) and type the updated value.
-3. **Changing IDs:** When modifying an ID, the system validates in real time that the format is valid and not already taken. Upon saving, all references to that person are updated automatically.
-4. Click **Save Changes** (or **Cancel Editing** to discard all pending edits).
+2. Click any cell (such as surname or birth date) and type the updated value. Records flagged as **write-protected (`RESN: LOCKED`)** block accidental edits and must first be unlocked in the Details Panel if you wish to modify them.
+3. **Editing alternate names inline:** Click the **Alt. Names / Nickname** column to open a compact popover for adding or editing birth, married, maiden, farm/AKA, or call names directly inside the table.
+4. **Changing IDs:** When modifying an ID, the system validates in real time that the format is valid and not already taken. Upon saving, all references to that person are updated automatically.
+5. Click **Save Changes** (or **Cancel Editing** to discard all pending edits).
 
 #### What is the result?
 All changes are persisted atomically, the table returns to read mode, and a confirmation message appears.
@@ -288,17 +290,20 @@ Interactively assigns or corrects a person's father and mother. A built-in plaus
 ### 2.1.4 Maintaining Marriages, Partnerships, and Divorces
 
 #### What does it do?
-Records marriage dates, divorce dates, and formal divorce status for existing or new partnerships.
+Records both traditional **marriages** (marriage date, marriage place, marriage type, divorce date, and divorce status) and **unmarried partnerships** following GEDCOM 7.0 (`1 NO MARR`, symbol `⚯`) including optional separation status and separation date.
 
 #### How do I use it?
 1. Open the **Details Panel** for the desired person in Edit Mode.
-2. Under **Spouses & Families**, review all partner links.
-3. Enter the **Marriage Date** or **Divorce Date** and check **Divorced** if applicable.
-4. Click **Save Marriage Data** for that family.
-5. **Link a new partner:** Click **+ Link Spouse**, pick the partner from the list, and confirm.
+2. Under **Partners & Families**, review all partner links.
+3. **Marriage vs. Unmarried partnership:** Check or uncheck **Unmarried partnership (NO MARR)** as needed:
+   * **Marriage:** Enter **Marriage Date**, **Marriage Place**, **Marriage Type** (e.g., Civil, Religious), **Divorce Date**, and check **Divorced** if applicable.
+   * **Unmarried partnership:** Optionally check **Separated** and enter a **Separation Date** (`sep.`).
+   * *Transition note:* Switching between marriage and unmarried partnership automatically clears incompatible fields upon saving while keeping all linked children intact.
+4. **Link a new partner:** Click **+ Link Partner**, choose **Marriage** or **Unmarried**, pick the partner from the list, and confirm.
+5. Save centrally via **Save All Changes** in the footer of the Details Panel.
 
 #### What is the result?
-Partnership details are updated. On the Family Tree Canvas, married couples are connected with a red line; divorced couples display the international genealogical `o|o` / `⚮` symbol.
+Partnership details update consistently across all views and exports. Marriages display with `⚭` (`⚮` when divorced), while unmarried partnerships display with `⚯` (and dashed/dotted connector styling plus optional `sep.` separation info on the Family Tree Canvas).
 
 ---
 
@@ -320,15 +325,16 @@ Unlinking a marriage removes only the partnership connection between the two ind
 ### 2.1.6 Audit-Proof Change Tracking
 
 #### What does it do?
-LineageGraph automatically maintains a complete audit trail compliant with the international GEDCOM standard for every new record or edit.
+LineageGraph automatically maintains a complete audit trail compliant with the international GEDCOM standard for every new record or edit, and additionally supports GEDCOM 7.0 **Privacy & Write Protection (`RESN`)** flags.
 
 #### How do I use it?
-This runs completely automatically in the background:
-* Every newly created person receives a globally unique identifier (UUID).
-* Every save updates the last-modified timestamp (`CHAN`) to the exact second.
+* **Automatic audit trail:** Every newly created person receives a globally unique identifier (UUID), and every save updates the last-modified timestamp (`CHAN`) to the exact second.
+* **Privacy & Write Protection (`RESN`):** In the Details Panel, you can mark entries as **Locked (`LOCKED`)**, **Confidential (`CONFIDENTIAL`)**, or **Privacy (`PRIVACY`)**:
+  * **Locked (`LOCKED`):** Protects the record against accidental edits in the table, Details Panel, and bulk GEDCOM merge actions. To edit intentionally, click **Unlock** in the Details Panel for the current session without permanently removing the GEDCOM `LOCKED` flag.
+  * **Confidential / Privacy (`CONFIDENTIAL` / `PRIVACY`):** Marks sensitive data (such as living persons) and is preserved in GEDCOM 7.0 exports.
 
 #### What is the result?
-In both the table and the Details Panel, the *Last Modified* column shows exactly when a record was last updated.
+In both the table and the Details Panel, the *Last Modified* and *Restriction (RESN)* columns always show when a record was last updated and which protection flags are active.
 
 ---
 
@@ -404,7 +410,7 @@ Provides a complete tabular overview of all individuals with instant search, mul
 1. **Search, quick filter & column filters:** Use the global search or per-column header filters—for example, enter `"Miller"` in Surname and `"18"` in Birth Date to list all Millers born in the 19th century. The **Generation** column provides a **multi-select filter** popover so you can pick one or more generations at once (showing the person count per generation).
 2. **Filter by branch:** When a root ancestor tab is active and branches are defined, a **Branch Filter** appears (including *Include sub-branches* and *Pre-branch / trunk only*). The optional **Branch** column displays the assigned lineage with its color dot and can also be sorted.
 3. **Sort:** Click any column header to sort ascending or descending.
-4. **Customize & reorder columns:** You can reorder columns directly in the table by **pressing and dragging any column header** to a new position (a regular click still toggles sorting). Alternatively, open **⚙️ Settings** → **Table View** to toggle visibility of columns (such as Branch, Occupation, Religion, or Baptism details) in both the table and the details drawer and arrange their order via **Drag & Drop** (by the grip handle on the left) or the **▲ / ▼** buttons. Both views stay automatically synchronized.
+4. **Customize & reorder columns:** You can reorder columns directly in the table by **pressing and dragging any column header** to a new position (a regular click still toggles sorting). Alternatively, open **⚙️ Settings** → **Table View** to toggle visibility of columns (such as Branch, Alt. Names / Nickname, Restriction (`RESN`), Events, Occupation, Religion, or Baptism details) in both the table and the details drawer and arrange their order via **Drag & Drop** (by the grip handle on the left) or the **▲ / ▼** buttons. Both views stay automatically synchronized. Hovering over icons or truncated cells displays automatically positioned viewport-aware tooltips.
 
 #### What is the result?
 The table responds instantaneously and filters even large datasets of tens of thousands of individuals smoothly.
@@ -420,9 +426,9 @@ Visualizes the family tree on a freely pannable, infinite graphical canvas.
 * **Pan:** Click and hold the left mouse button on empty space and drag in any direction.
 * **Zoom:** Scroll the mouse wheel (or use the floating zoom controls at the bottom) to zoom smoothly between 20% and 250%.
 * **Expand/collapse branches:** Click the folder icon on a person node to show or hide descendants.
-* **Spouse & parent clusters:** Click the red or dashed badges to dynamically reveal spouse or parent branches.
+* **Partner & parent clusters:** Click the red or dashed badges to dynamically reveal spouses (`⚭` / `⚮`), unmarried partners (`⚯`, dashed/dotted connector styling when separated), or parent branches.
 * **Navigation & branch quick-jump:** Click **🏠 Back to Root Ancestor** to center back on the origin. When central branches are defined, a **🌿 Jump to Branch…** menu lets you jump directly to any branch anchor and expand it automatically.
-* **Color-coded branch orientation:** Branch anchors carry a colored badge (`Code` / `Name`), while descendants inside a branch show a subtle colored accent bar on the left edge of their card.
+* **Color-coded branch orientation & GEDCOM 7.0 indicators:** Branch anchors carry a colored badge (`Code` / `Name`), while descendants inside a branch show a subtle colored accent bar on the left edge of their card. Cards also show clear visual cues for Sex `X`, non-birth pedigrees (e.g., adopted/foster), active protection flags (`🔐` / `🔒`), and alternate-name summaries.
 
 #### What is the result?
 You navigate complex, multi-generational trees effortlessly without losing orientation.
@@ -432,16 +438,21 @@ You navigate complex, multi-generational trees effortlessly without losing orien
 ### 2.3.3 The Entry Details Panel (Inspector)
 
 #### What does it do?
-Summarizes all available data for a person and lets you jump across relatives with a single click.
+Summarizes all available GEDCOM 7.0 data for a person across three focused tabs (**Overview**, **Timeline**, **Assoc. & Notes**) and lets you jump across relatives and associated individuals with a single click.
 
 #### How do I use it?
-1. Click any person in the table or tree.
-2. The panel slides in from the right.
-3. Click any relative's name under *Parents*, *Siblings*, *Spouses*, or *Children*.
-4. **Manage central branches:** With an active root ancestor, the **Branch Assignment** section shows which branch the person belongs to, lets you jump to the branch anchor, or define/edit/remove the person as a new named branch or sub-branch.
+1. Click any person in the table or tree to slide open the panel on the right.
+2. **Overview tab:**
+   * Inspect and edit vital data (including Sex `X`), **Other Names** (maiden, married, birth, AKA/farm, professional, immigrant, custom type, nickname, and surname prefix), **Privacy & Write Protection (`RESN`)** with a temporary **Unlock** control for locked records, **Parents** (including pedigree type such as adopted/foster), **Partners & Families** (marriages & unmarried partnerships), and **Children**.
+   * **Manage central branches:** With an active root ancestor, the **Branch Assignment** section shows which branch the person belongs to, lets you jump to the branch anchor, or define/edit/remove the person as a new named branch or sub-branch.
+3. **Timeline tab:**
+   * Displays all structured **Events & Facts** (such as baptism, confirmation, emigration, census, occupation, residence, religion, and cause) chronologically along with **Negative Assertions (`NO`)** like *Never married* (`NO MARR`) or *No children* (`NO CHIL`). In Edit Mode, entries can be added or removed directly.
+4. **Assoc. & Notes tab:**
+   * Manages **Associations (`ASSO`)** such as godparents, witnesses, clergy, or neighbors (linked to another person in the tree or text-only, optionally tied to a specific event), **External IDs (`EXID` / `REFN`)**, and safely formatted GEDCOM 7.0 HTML notes (strictly sanitized without scripts or links).
+5. In read mode, click any relative's or associated person's name under *Parents*, *Siblings*, *Partners*, *Children*, or *Associations* to jump straight to their entry.
 
 #### What is the result?
-The selection switches immediately to the clicked person and the family tree centers on their entry.
+You have complete access to all biographical and GEDCOM 7.0 structures in one place, and clicking any linked person immediately centers their entry in the table and family tree.
 
 ---
 
@@ -595,14 +606,14 @@ Imports family records from other genealogy software (such as Ahnenblatt, Ancest
 
 #### How do I use it?
 1. Click **Import GEDCOM File** in the top-right header.
-2. Select your `.ged` file on disk.
+2. Select your `.ged`, `.gedcom`, or `.gdz` (GEDZIP) file on disk—**GEDCOM 5.5, 5.5.1, 5.5EL, 5.5.5, and 7.0.x** as well as UTF-8, UTF-16, Windows-1252, and ANSEL encodings are detected automatically.
 3. Choose the desired import mode:
    * **Create New Project (Separate Tree):** Leaves your active tree untouched and creates a new tree named after the file.
    * **Completely Replace Active Tree:** Clears all records in the active tree and imports the file cleanly.
 4. Confirm your choice.
 
 #### What is the result?
-All individuals, families, parent-child links, events, and notes are imported completely.
+All individuals, families (including unmarried partnerships), parent-child links (including pedigree types), alternate names, structured events, negative assertions (`NO`), associations, external IDs, restriction flags (`RESN`), and notes are imported completely.
 
 ---
 
@@ -630,7 +641,7 @@ In the [3-Way Merge](#glossar-3-wege-merge), you retain full field-by-field cont
 1. Use the filter tabs: *Conflicts Only* or *New Persons*.
 2. In the comparison table, view your current database value on the left and the imported value on the right.
 3. Toggle each field between **DB** and **Import**.
-4. Use bulk actions such as *Adopt All Import Values* to speed up review.
+4. Use bulk actions such as *Adopt All Import Values* to speed up review. *(Note: Records flagged as **Locked (`RESN: LOCKED`)** in your database default all fields to **DB** and are automatically protected from bulk adoption.)*
 5. Deselect any new persons you do not wish to import.
 6. Click **Execute Merge Now**.
 
@@ -644,19 +655,22 @@ The merge executes atomically inside a single transaction, and a summary reports
 ### 2.6.1 Exporting GEDCOM Subsets
 
 #### What does it do?
-Generates standard-compliant GEDCOM files to share with fellow researchers—either the full tree or a targeted subset.
+Generates standard-compliant **GEDCOM 7.0** files (`.ged` or compressed **GEDZIP `.gdz`** archive) to share with fellow researchers—either the full tree or a targeted subset preserving all GEDCOM 7.0 structures (alternate names, structured events, associations, external IDs, `RESN`, Sex `X`, and `1 NO MARR` unmarried partnerships).
 
 #### How do I use it?
-1. Switch to **📦 Export** and choose the **GEDCOM Subtree** tab.
-2. Choose the desired scope:
+1. Switch to **📦 Export** and choose the **GEDCOM 7.0 / GEDZIP** tab.
+2. Choose the desired **Output Format**:
+   * **GEDCOM 7.0 (`.ged`):** Standard UTF-8 text file following the latest GEDCOM 7.0 specification.
+   * **GEDZIP 7.0 Archive (`.gdz`):** Compressed GEDZIP package containing `gedcom.ged`.
+3. Choose the desired scope:
    * **Entire Family Tree**
    * **All Descendants of a Person** (optionally including spouses)
    * **All Ancestors of a Person**
    * **Selected Person List**
-3. Review the export preview/statistics and click **Export GEDCOM File...**.
+4. Review the export preview/statistics and click **Export GEDCOM File...**.
 
 #### What is the result?
-A clean, standard-compliant `.ged` file is saved at your chosen location.
+A clean, GEDCOM 7.0 compliant `.ged` or `.gdz` file is saved at your chosen location.
 
 ---
 
@@ -700,7 +714,7 @@ A single, 100% self-contained `.html` file with zero external CDN requests. It i
 * When central branches are defined, an interactive **🌿 Branches** menu in the toolbar to jump to or isolate individual family branches (*Show all branches* restores the full view), along with consistent color coding across lineage lines, node rings, anchor pill-badges, and the branch badge in the details drawer (whenever a color is assigned to the branch).
 * Instant client-side full-text search by name, birthplace, and Henry code.
 * A compact mobile context menu (`[☰ Menu]`) grouping navigation actions cleanly on small screens.
-* A collapsible details drawer with vital dates, marriages, implex jumps, and clickable child lists.
+* A collapsible details drawer with vital dates, marriages (`⚭` / `⚮`), unmarried partnerships (`⚯` with separation info), Sex `X`, implex jumps, and clickable child lists.
 * An optional embedded **Info & Feedback** form (*Report Correction / Addition*) allowing relatives to send proposed updates to person data, spouses, children, or general notes via email or clipboard copy.
 * Sandbox-resilient state storage (`DE`/`EN`/`FR`/`PT` language and spouse toggle) with in-memory fallback for restricted `file://` or iOS Quick Look viewers.
 
@@ -730,10 +744,10 @@ A print-ready image file in high resolution.
 ### 2.6.5 Generating Print-Ready Book Chronicles with LaTeX
 
 #### What does it do?
-For book-binding quality: generates a cleanly structured, multi-page family chronicle using the modern **2+1 file model** for the [LaTeX](#glossar-latex) typesetting system (`pdfLaTeX` and `LuaLaTeX`)—including an optional ancestors chapter, branch overview table, generation indentation, genealogical symbols (`*`, `†`, `≈`, `⚭`, `⚮`), configurable parent and branch-code notices, and an automatic person & place index (`\index` / `imakeidx`).
+For book-binding quality: generates a cleanly structured, multi-page family chronicle using the modern **2+1 file model** for the [LaTeX](#glossar-latex) typesetting system (`pdfLaTeX` and `LuaLaTeX`)—including an optional ancestors chapter, branch overview table, generation indentation, genealogical symbols (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), smart genealogical name normalization (birth, married, farm/AKA, call names, and `SPFX` surname prefixes), configurable parent and branch-code notices, and an automatic person & place index (`\index` / `imakeidx`).
 
 The **2+1 model** strictly separates generated data from your own prose:
-* **`main.tex` (Your master document):** Defines page layout, document class (`scrbook`, `scrartcl`, `article`), fonts, and index setup. It belongs permanently to you and is **never overwritten** during sync. Via **Create Starter Project**, LineageGraph can generate a ready-to-compile `main.tex` (for `pdfLaTeX` or `LuaLaTeX`).
+* **Your master document (default: `main.tex`, renamed files auto-detected):** Defines page layout, document class (`scrbook`, `scrartcl`, `article`), fonts, and index setup. LineageGraph automatically recognizes renamed master `.tex` files in your book folder (e.g. `family_book.tex`) and permanently protects all detected master files from accidental overwrite. Via **Initialize Starter Project (Master `.tex`)…**, LineageGraph can generate a ready-to-compile master file under any custom filename (for `pdfLaTeX` or `LuaLaTeX`).
 * **`texte/intros/intro_<branch-name>.tex` (Your chapter introductions):** Optional prefaces for any branch. When first created via LineageGraph, an invisible anchor comment (`% lg-anchor: <ID>`) is written on the first line—so even if you rename a branch later, LineageGraph keeps finding your intro file without overwriting it.
 * **`export/` (Automatically synchronized output):**
   * `export/lineagegraph-format.tex`: Conflict-free `\providecommand` macros including documented line-spacing multipliers (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`) for fine-tuning in your book project.
@@ -745,11 +759,11 @@ The **2+1 model** strictly separates generated data from your own prose:
 2. Under **Data Source & Lineage**, choose your starting point (**Root Ancestor**, saved **Design Studio** state, or **Other Line**), lineage policy (*Patrilinear*, *Matrilinear*, *Oldest Branch*), and maximum generation depth. Settings are saved automatically per root ancestor.
 3. Under **Branches & Sub-Branches**, select which branches to export, assign short codes (`short_code`), or create dedicated intro files (`texte/intros/...`) with one click.
 4. Open **⚙️ Appearance & Text Mask**:
-   * In **Standard Mode**, configure parent hints (`{eltern_hinweis}`), branch badges (`{stamm_kuerzel}` / `{stamm_name}`), generation badges, branch overview table, index generation, and intro page breaks.
-   * In **Expert Mode**, edit AST formatting masks with conditional `@if` logic directly and save custom templates.
+   * In **Standard Mode**, configure **Alternate names** (call, farm/AKA, married names & `SPFX`), **Explicit name mode** (*m.* / *kept birth name*), **Parent hint** (*Off*, *For multiple marriages / unmarried*, or *For all entries*), **Partner & Spouse Row** (marriages `⚭`/`⚮`, optional leading divorce symbol with semicolon separator, and unmarried partnerships `⚯` with separation `sep.`), branch badges (`{stamm_kuerzel}` / `{stamm_name}`), generation badges, branch overview table, index generation, and intro page breaks.
+   * In **Expert Mode**, edit AST formatting masks with conditional `@if` logic and tokens (including `{trennung}`, `{trennungsdatum}`, `{, ?scheidung}`, `{, ?trennung}`) directly and save custom templates.
 5. **Sync book directory (recommended):** Choose your project folder:
-   * If no `main.tex` exists yet, create one via **Create Starter Project (`main.tex`)…**.
-   * Run **Sync to `export/`**: new or updated files under `export/` are written (with optional cleanup of obsolete `stamm_*.tex` files), while `main.tex` and `texte/intros/` remain untouched. Alternatively, export a standalone one-shot bundle.
+   * LineageGraph automatically detects any existing (even renamed) master `.tex` file. If none exists yet, create one under a custom filename via **Initialize Starter Project (Master `.tex`)…**.
+   * Run **Sync to `export/`**: new or updated files under `export/` are written (with optional cleanup of obsolete `stamm_*.tex` files), while your master `.tex` file and `texte/intros/` remain untouched. Alternatively, export a standalone one-shot bundle.
 
 #### What is the result?
 A cleanly structured, endlessly updatable LaTeX book project: after adding new ancestors to your database, simply re-sync `export/` and recompile your PDF.
@@ -1046,9 +1060,9 @@ This glossary explains key genealogical concepts alongside specific features and
 
 ### <a id="glossar-gedcom"></a>GEDCOM (GEnealogical Data COMmunication)
 * **Definition:**  
-  The leading international file format (`.ged`), developed by *FamilySearch*, for exchanging raw genealogical data across applications and portals.
+  The leading international file format (`.ged`, or `.gdz` compressed GEDZIP archive), developed by *FamilySearch*, for exchanging raw genealogical data across applications and portals.
 * **In LineageGraph:**  
-  Supports full import as well as scoped export of individuals (`INDI`), families (`FAM`), dates, and source notes.
+  Supports full import across **GEDCOM 5.5, 5.5.1, 5.5EL, 5.5.5, and 7.0.x** (`.ged`/`.gedcom`/`.gdz`) as well as scoped export in the modern **GEDCOM 7.0** standard (`.ged` and `.gdz`) including alternate names, structured events, negative assertions (`NO`), associations (`ASSO`), external IDs (`EXID`), privacy/write-protection flags (`RESN`), and unmarried partnerships (`1 NO MARR`).
 
 ---
 
@@ -1087,7 +1101,7 @@ This glossary explains key genealogical concepts alongside specific features and
 * **Definition:**  
   A professional, source-based typesetting system widely used in academic and book publishing. It separates content from layout and calculates margins, hyphenation, and typography automatically.
 * **In LineageGraph:**  
-  Generates compilable `.tex` book projects (2+1 model) for ancestor and descendant chronicles including indexes and genealogical symbols (`*`, `†`, `⚭`), ready to compile into PDFs using MiKTeX and TeXstudio.
+  Generates compilable `.tex` book projects (2+1 model) for ancestor and descendant chronicles including name normalization, indexes, and genealogical symbols (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), ready to compile into PDFs using MiKTeX and TeXstudio.
 
 ---
 

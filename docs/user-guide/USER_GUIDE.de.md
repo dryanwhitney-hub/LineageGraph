@@ -239,9 +239,10 @@ Legt eine neue Person in Ihrer Familiendatenbank an – entweder als unabhängig
    * **Keine Bezugsperson / Unabhängige Person:** Die Person wird frei angelegt.
    * **Vater / Mutter von:** Verknüpft die neue Person als Elternteil einer bestehenden Person.
    * **Sohn / Tochter von:** Ordnet die neue Person als Kind ein.
-   * **Ehepartner von:** Erstellt eine Partnerschafts-Verbindung.
+   * **Ehepartner von:** Erstellt eine eheliche Verbindung (`⚭`).
+   * **Nicht-ehelicher Partner von:** Erstellt eine nicht-eheliche Lebenspartnerschaft nach GEDCOM 7.0 (`1 NO MARR`, Symbol `⚯`).
 3. Wählen Sie bei familiärem Bezug über das Suchfeld die gewünschte Bezugsperson aus.
-4. Tragen Sie Vorname, Nachname, Geschlecht (`Männlich`, `Weiblich`, `Unbekannt`) sowie Geburts- und Sterbedaten (Datum und Ort) ein.
+4. Tragen Sie Vorname, Nachname, Geschlecht (`Männlich`, `Weiblich`, `X (Divers / Nicht-binär)`, `Unbekannt`) sowie Geburts- und Sterbedaten (Datum und Ort) ein.
 5. Über *„Alle Tabellenfelder anzeigen“* können Sie zusätzliche Angaben (Taufdaten, Beruf, Religion, Wohnort, Notizen) direkt miterfassen.
 6. Klicken Sie auf **„Hinzufügen“**.
 
@@ -257,9 +258,10 @@ Ermöglicht das schnelle Ändern von Namen, Lebensdaten und Kennungen direkt in 
 
 #### Wie bediene ich sie?
 1. Klicken Sie oberhalb der Tabelle auf **„Tabelle editieren“**. Die Zellen werden zu beschreibbaren Textfeldern.
-2. Klicken Sie in eine Zelle (z. B. Nachname oder Geburtsdatum) und tippen Sie den neuen Wert ein.
-3. **ID ändern:** Wenn Sie eine Kennung ändern, prüft das System in Echtzeit, ob das Format gültig ist und noch nicht anderweitig vergeben wurde. Bei Bestätigung werden alle Verknüpfungen der Person automatisch angepasst.
-4. Klicken Sie auf die grüne Schaltfläche **„Änderungen speichern“** (oder auf *„Bearbeiten abbrechen“*, um alle Modifikationen zu verwerfen).
+2. Klicken Sie in eine Zelle (z. B. Nachname oder Geburtsdatum) und tippen Sie den neuen Wert ein. Einträge mit aktivem **Schreibschutz (`RESN: LOCKED`)** sind gegen versehentliche Änderungen gesperrt und müssen bei Bedarf zuerst im Detail-Panel entsperrt werden.
+3. **Weitere Namen / Rufnamen direkt pflegen:** Über die Spalte *„Alt. Namen / Rufname“* können Sie per Klick ein kompaktes Popover öffnen, um Geburts-, Ehe-, Hof- oder Rufnamen direkt in der Tabelle zu ergänzen oder zu bearbeiten.
+4. **ID ändern:** Wenn Sie eine Kennung ändern, prüft das System in Echtzeit, ob das Format gültig ist und noch nicht anderweitig vergeben wurde. Bei Bestätigung werden alle Verknüpfungen der Person automatisch angepasst.
+5. Klicken Sie auf die grüne Schaltfläche **„Änderungen speichern“** (oder auf *„Bearbeiten abbrechen“*, um alle Modifikationen zu verwerfen).
 
 #### Was ist das Ergebnis?
 Alle Änderungen werden dauerhaft gespeichert. Die Tabelle wechselt zurück in den Lese-Modus und eine Erfolgsmeldung bestätigt den Vorgang.
@@ -289,17 +291,20 @@ Weist einer Person interaktiv Vater und Mutter zu oder korrigiert bestehende Elt
 ### 2.1.4 Ehen, Partnerschaften und Scheidungen pflegen
 
 #### Was macht die Funktion?
-Erfasst Hochzeitsdaten, Scheidungsdaten und den formalen Scheidungsstatus für bestehende oder neue Partnerschaften.
+Erfasst sowohl klassische **Ehen** (Hochzeitsdatum, Heiratsort, Trauungsart, Scheidungsdatum und Scheidungsstatus) als auch **nicht-eheliche Lebenspartnerschaften** nach GEDCOM 7.0 (`1 NO MARR`, Symbol `⚯`) inklusive optionalem Trennungsstatus und Trennungsdatum.
 
 #### Wie bediene ich sie?
 1. Öffnen Sie das **Detail-Panel** der gewünschten Person im Editier-Modus.
-2. Im Bereich **„Ehepartner & Familien“** finden Sie alle Partnerverbindungen.
-3. Tragen Sie das **Hochzeitsdatum** oder **Scheidungsdatum** ein und setzen Sie bei Bedarf den Haken bei **„Geschieden“**.
-4. Klicken Sie bei der jeweiligen Familie auf **„Ehedaten speichern“**.
-5. **Neuen Partner verknüpfen:** Klicken Sie auf **„+ Partner/in verknüpfen“**, wählen Sie die Person aus der Liste und bestätigen Sie.
+2. Im Bereich **„Partner & Familien“** finden Sie alle Partnerverbindungen.
+3. **Ehe vs. Nicht-eheliche Partnerschaft:** Setzen oder entfernen Sie bei Bedarf die Option **„Nicht-eheliche Partnerschaft (NO MARR)“**:
+   * **Ehe:** Erfassen Sie **Hochzeitsdatum**, **Heiratsort**, **Trauungsart** (z. B. Standesamtlich, Kirchlich), **Scheidungsdatum** sowie das Kontrollkästchen **„Geschieden“**.
+   * **Nicht-eheliche Partnerschaft:** Erfassen Sie bei Bedarf den Status **„Getrennt“** sowie das **Trennungsdatum** (`getr.`).
+   * *Hinweis beim Wechsel:* Beim Umstellen zwischen Ehe und nicht-ehelicher Partnerschaft werden jeweils unpassende Felder beim Speichern automatisch bereinigt; gemeinsame Kinder bleiben vollständig erhalten.
+4. **Neuen Partner verknüpfen:** Klicken Sie auf **„+ Partner verknüpfen“**, wählen Sie zwischen **Ehe** und **Nicht-ehelich**, suchen Sie die Person aus der Liste und bestätigen Sie.
+5. Speichern Sie abschließend zentral über **„Alle Änderungen speichern“** im Fußbereich des Detail-Panels.
 
 #### Was ist das Ergebnis?
-Die Partnerschaftsdaten werden aktualisiert. Im Stammbaum-Canvas werden verheiratete Paare mit einer roten Verbindungslinie verknüpft; bei Scheidung wird das internationale genealogische Symbol `o|o` bzw. `⚮` eingeblendet.
+Die Partnerschaftsdaten werden konsistent in allen Ansichten und Exporten aktualisiert. Ehen werden mit `⚭` (bei Scheidung `⚮`), nicht-eheliche Partnerschaften mit `⚯` (und im Canvas mit gestrichelter bzw. gepunkteter Verbindungslinie sowie optionalem Trennungshinweis `getr.`) dargestellt.
 
 ---
 
@@ -321,15 +326,16 @@ Beim Lösen der Ehe wird ausschließlich die Verbindung zwischen den Partnern ge
 ### 2.1.6 Revisionssichere Änderungsverfolgung
 
 #### Was macht die Funktion?
-LineageGraph führt bei jeder Neuanlage oder Bearbeitung automatisch ein lückenloses Änderungsprotokoll nach internationalem GEDCOM-Standard.
+LineageGraph führt bei jeder Neuanlage oder Bearbeitung automatisch ein lückenloses Änderungsprotokoll nach internationalem GEDCOM-Standard und unterstützt zusätzlich **Datenschutz- & Schreibschutz-Markierungen (`RESN`)** nach GEDCOM 7.0.
 
 #### Wie bediene ich sie?
-Dieser Vorgang läuft vollautomatisch im Hintergrund:
-* Bei Neuanlage erhält jede Person eine weltweite eindeutige Identifikationsnummer (UUID).
-* Bei jeder Speicherung wird der Zeitstempel der letzten Änderung (`CHAN`) sekundengenau aktualisiert.
+* **Automatische Revision:** Bei Neuanlage erhält jede Person eine weltweit eindeutige Identifikationsnummer (UUID); bei jeder Speicherung wird der Zeitstempel der letzten Änderung (`CHAN`) sekundengenau aktualisiert.
+* **Datenschutz & Schreibschutz (`RESN`):** Im Detail-Panel können Sie Einträge als **Gesperrt (`LOCKED`)**, **Vertraulich (`CONFIDENTIAL`)** oder **Privat (`PRIVACY`)** kennzeichnen:
+  * **Gesperrt (`LOCKED`):** Schützt den Datensatz vor versehentlichen Änderungen in Tabelle, Detail-Panel und bei Sammel-Übernahmen im GEDCOM-Merge. Zum gezielten Bearbeiten steht im Detail-Panel die Schaltfläche **„Entsperren“** für die laufende Sitzung bereit, ohne die Markierung dauerhaft zu entfernen.
+  * **Vertraulich / Privat (`CONFIDENTIAL` / `PRIVACY`):** Kennzeichnet schützenswerte Angaben (z. B. lebende Personen) und bleibt beim GEDCOM-7.0-Export erhalten.
 
 #### Was ist das Ergebnis?
-In der Tabelle und im Detail-Panel sehen Sie in der Spalte *„Letzte Änderung“* exakt, wann ein Eintrag zuletzt gepflegt wurde.
+In der Tabelle und im Detail-Panel sehen Sie in den Spalten *„Letzte Änderung“* und *„Schutz (RESN)“* jederzeit, wann ein Eintrag zuletzt gepflegt wurde und welche Schutzstufen aktiv sind.
 
 ---
 
@@ -405,7 +411,7 @@ Bietet eine tabellarische Gesamtsicht aller Personen mit Sofortsuche, Mehrfachfi
 1. **Suchen, Schnellsuche & Spaltenfilter:** Nutzen Sie die globale Schnellsuche oder die Filterfelder in den Spaltenköpfen. Tippen Sie z. B. bei Nachname `"Schulte"` und bei Geburtsdatum `"18"` ein, um alle Schultes aus dem 19. Jahrhundert zu sehen. In der Spalte **„Generation“** steht ein **Multi-Select-Filter** zur Verfügung, über den Sie gezielt eine oder mehrere Generationen (inkl. Personenzahl je Generation) auswählen können.
 2. **Nach Stamm filtern:** Wenn ein Stammahn-Reiter aktiv ist und Stämme definiert sind, erscheint ein **Stamm-Filter** (inkl. Option **„inkl. Unterstämme“** sowie **„Nur Vorlauf (ohne Stamm)“**). Die einblendbare Spalte **„Stamm“** zeigt die zugeordnete Linie samt Farbpunkt und ist ebenfalls sortierbar.
 3. **Sortieren:** Klicken Sie auf einen Spaltenkopf, um die Liste aufsteigend oder absteigend zu sortieren.
-4. **Spalten anpassen & sortieren:** Sie können Spalten direkt in der Tabelle neu anordnen, indem Sie den jeweiligen **Spaltenkopf gedrückt halten und per Drag & Drop** an die gewünschte Position ziehen (ein kurzer Klick sortiert weiterhin die Zeilen). Alternativ öffnen Sie **„⚙️ Einstellungen“ → „Tabellarische Ansicht“**, um Spalten (z. B. Stamm, Beruf, Religion, Taufdaten) für Tabelle und Detail-Seitenleiste ein-/auszublenden und die Reihenfolge per **Drag & Drop** (über das Griff-Symbol links an der Zeile) oder über **▲ / ▼** anzupassen. Beide Wege bleiben automatisch synchron.
+4. **Spalten anpassen & sortieren:** Sie können Spalten direkt in der Tabelle neu anordnen, indem Sie den jeweiligen **Spaltenkopf gedrückt halten und per Drag & Drop** an die gewünschte Position ziehen (ein kurzer Klick sortiert weiterhin die Zeilen). Alternativ öffnen Sie **„⚙️ Einstellungen“ → „Tabellarische Ansicht“**, um Spalten (z. B. Stamm, Alt. Namen / Rufname, Schutz (`RESN`), Ereignisse, Beruf, Religion oder Taufdaten) für Tabelle und Detail-Seitenleiste ein-/auszublenden und die Reihenfolge per **Drag & Drop** (über das Griff-Symbol links an der Zeile) oder über **▲ / ▼** anzupassen. Beide Wege bleiben automatisch synchron. Alle Symbole und gekürzten Einträge zeigen beim Überfahren mit der Maus automatisch positionierte Tooltips an.
 
 #### Was ist das Ergebnis?
 Die Tabelle reagiert verzögerungsfrei auf Ihre Eingaben und filtert selbst Bestände mit zehntausenden Personen flüssig.
@@ -421,9 +427,9 @@ Visualisiert den Stammbaum als frei bewegliche, unendliche grafische Leinwand (I
 * **Verschieben (Pan):** Klicken Sie mit gedrückter linker Maustaste auf eine freie Fläche und ziehen Sie den Stammbaum in die gewünschte Richtung.
 * **Zoomen:** Drehen Sie das Mausrad (oder nutzen Sie die schwebende Zoomleiste unten), um stufenlos zwischen 20 % und 250 % zu zoomen.
 * **Äste auf- und zuklappen:** Klicken Sie auf das Ordner-Symbol an einem Personen-Knoten, um Nachkommen aus- oder einzublenden.
-* **Partner- & Eltern-Cluster:** Klicken Sie auf die roten bzw. gestrichelten Badges, um Ehepartner oder Elternzweige dynamisch einzublenden.
+* **Partner- & Eltern-Cluster:** Klicken Sie auf die roten bzw. gestrichelten Badges, um Ehepartner (`⚭` / `⚮`), nicht-eheliche Partner (`⚯`, gestrichelte/gepunktete Linie bei Trennung) oder Elternzweige dynamisch einzublenden.
 * **Navigation & Stamm-Schnellsprung:** Klicken Sie auf **„🏠 Zurück zum Stammahnen“**, um den Bildausschnitt sofort wieder auf den Ursprung zu zentrieren. Bei definierten Stämmen steht zusätzlich das Schnell-Sprungmenü **„🌿 Zu Stamm springen…“** bereit, um direkt zum jeweiligen Stamm-Anker zu springen und den Ast bei Bedarf aufzuklappen.
-* **Farbliche Stamm-Orientierung:** Stamm-Anker tragen ein farbiges Stamm-Badge (`Kürzel` / `Name`), während Nachkommen innerhalb eines Stamms einen dezenten farbigen linken Akzentstreifen an ihrer Karte erhalten.
+* **Farbliche Stamm-Orientierung & GEDCOM-7.0-Hinweise:** Stamm-Anker tragen ein farbiges Stamm-Badge (`Kürzel` / `Name`), während Nachkommen innerhalb eines Stamms einen dezenten farbigen linken Akzentstreifen an ihrer Karte erhalten. Karten zeigen zudem eindeutige Hinweise für Geschlecht `X`, nicht-leibliche Abstammung (z. B. Adoption / Pflege), aktive Schutz-Flags (`🔐`/`🔒`) sowie alternative Namen/Rufnamen.
 
 #### Was ist das Ergebnis?
 Sie navigieren mühelos durch vielverzweigte Generationen, ohne die Übersicht zu verlieren.
@@ -433,16 +439,21 @@ Sie navigieren mühelos durch vielverzweigte Generationen, ohne die Übersicht z
 ### 2.3.3 Das Eintragsdetail-Panel (Inspektor)
 
 #### Was macht die Funktion?
-Bietet eine detaillierte Zusammenfassung aller verfügbaren Informationen zu einer Person und erlaubt die Navigation durch Anklicken von Verwandten.
+Bietet eine vollständige, in drei übersichtliche Reiter gegliederte Zusammenfassung aller verfügbaren Informationen nach GEDCOM 7.0 (**Übersicht**, **Zeitstrahl**, **Bezüge & Notizen**) und erlaubt die direkte Navigation durch Anklicken von Verwandten oder verknüpften Bezugspersonen.
 
 #### Wie bediene ich sie?
-1. Klicken Sie auf eine beliebige Person in der Tabelle oder im Stammbaum.
-2. Das Panel öffnet sich von der rechten Bildschirmseite.
-3. Klicken Sie auf einen beliebigen Namen unter *Eltern*, *Geschwister*, *Partner* oder *Kinder*.
-4. **Zentralen Stamm verwalten:** Bei aktivem Stammahn können Sie im Abschnitt **„Stamm-Zuordnung“** direkt ablesen, zu welchem Stamm die Person gehört, per Klick zum Stamm-Anker springen oder die Person selbst als neuen benannten Stamm bzw. Substamm festlegen, bearbeiten oder aufheben.
+1. Klicken Sie auf eine beliebige Person in der Tabelle oder im Stammbaum; das Panel öffnet sich von rechts.
+2. **Reiter „Übersicht“:**
+   * Prüfen und bearbeiten Sie Stammdaten (inkl. Geschlecht `X`), **Weitere Namen** (Geburts-, Ehe-, Mädchen-, Hof-/Genannt-, Künstler- oder Rufnamen inkl. Namenspräfix), **Datenschutz & Schreibschutz (`RESN`)** samt temporärer **Entsperren**-Schaltfläche für gesperrte Einträge, **Eltern** (inkl. Abstammungsart wie Adoptiv-/Pflegekind), **Partner & Familien** (Ehen & nicht-eheliche Partnerschaften) sowie **Kinder**.
+   * **Zentralen Stamm verwalten:** Bei aktivem Stammahn können Sie im Abschnitt **„Stamm-Zuordnung“** direkt ablesen, zu welchem Stamm die Person gehört, per Klick zum Stamm-Anker springen oder die Person selbst als neuen benannten Stamm bzw. Substamm festlegen, bearbeiten oder aufheben.
+3. **Reiter „Zeitstrahl“:**
+   * Zeigt alle strukturierten **Ereignisse & Fakten** (z. B. Taufe, Konfirmation, Auswanderung, Volkszählung, Beruf, Wohnort, Religion, Ursache) chronologisch an sowie **Negativaussagen (`NO`)** wie *„Nie verheiratet“* (`NO MARR`) oder *„Keine Kinder“* (`NO CHIL`). Im Editier-Modus lassen sich neue Einträge direkt hinzufügen oder löschen.
+4. **Reiter „Bezüge & Notizen“:**
+   * Verwaltet **Assoziationen (`ASSO`)** wie Taufpaten, Trauzeugen, Geistliche oder Nachbarn (verknüpft mit einer Person im Stammbaum oder als freier Text, optional bezogen auf ein Ereignis), **Externe IDs (`EXID` / `REFN`)** sowie formatierte GEDCOM-7.0-Notizen (sicher gefiltertes HTML ohne Skripte).
+5. Klicken Sie im Lese-Modus auf einen beliebigen Namen unter *Eltern*, *Geschwister*, *Partner*, *Kinder* oder *Assoziationen*, um sofort zu dieser Person zu springen.
 
 #### Was ist das Ergebnis?
-Die Ansicht wechselt augenblicklich auf die angeklickte Person. Der Stammbaum springt automatisch dorthin und zentriert den ausgewählten Eintrag.
+Sie erhalten vollen Zugriff auf sämtliche biografischen und GEDCOM-7.0-Strukturen an einer zentralen Stelle; Klicks auf verknüpfte Personen zentrieren den ausgewählten Eintrag sofort in Tabelle und Stammbaum.
 
 ---
 
@@ -605,18 +616,18 @@ Komplexe und weit verzweigte Stammbäume lassen sich übersichtlich in handhabba
 ### 2.5.1 GEDCOM-Dateien importieren: Neues Projekt vs. Ersetzen
 
 #### Was macht die Funktion?
-Importiert Familiendaten aus anderen Genealogie-Programmen (z. B. Ahnenblatt, Ancestry, MyHeritage, FamilySearch) über das universelle [GEDCOM-Format](#glossar-gedcom).
+Importiert Familiendaten aus anderen Genealogie-Programmen (z. B. Ahnenblatt, Ancestry, MyHeritage, FamilySearch) über das universelle [GEDCOM-Format](#glossar-gedcom) – unterstützt werden **GEDCOM 5.5, 5.5.1, 5.5EL, 5.5.5 und 7.0.x** (`.ged` / `.gedcom`) sowie komprimierte **GEDZIP-Archive (`.gdz`)** mit automatischer Zeichensatz-Erkennung (UTF-8, UTF-16, Windows-1252, ANSEL).
 
 #### Wie bediene ich sie?
 1. Klicken Sie oben rechts auf **„GEDCOM-Datei importieren“**.
-2. Wählen Sie Ihre `.ged`-Datei auf der Festplatte aus.
+2. Wählen Sie Ihre `.ged`-, `.gedcom`- oder `.gdz`-Datei auf der Festplatte aus.
 3. Der Import-Assistent fragt Sie nach dem gewünschten Modus:
    * **Neues Projekt anlegen (eigener Stammbaum):** Ihr aktueller Stammbaum bleibt unangetastet; es wird ein komplett neues Projekt mit dem Dateinamen erzeugt.
    * **Aktiven Stammbaum komplett ersetzen:** Löscht alle Einträge im aktuellen Baum und lädt die neue Datei ein (nur empfohlen bei vollständigen Neuübernahmen).
 4. Bestätigen Sie die Auswahl.
 
 #### Was ist das Ergebnis?
-Alle Personen, Familien, Eltern-Kind-Verknüpfungen, Ereignisse und Notizen werden vollständig eingelesen.
+Alle Personen, Familien (inkl. nicht-ehelicher Partnerschaften), Eltern-Kind-Verknüpfungen (inkl. Abstammungsart), Mehrfachnamen, Ereignisse, Negativaussagen (`NO`), Assoziationen, externe IDs, Datenschutz-Flags (`RESN`) und Notizen werden vollständig eingelesen.
 
 ---
 
@@ -647,7 +658,7 @@ Beim [3-Wege-Merge](#glossar-3-wege-merge) haben Sie die volle Kontrolle über j
 1. Nutzen Sie die Filter-Reiter: *„Nur mit Konflikten“* oder *„Neue Personen“*.
 2. In der Vergleichstabelle sehen Sie links Ihren aktuellen Datenbankwert und rechts den Wert aus der Datei.
 3. Schalten Sie den Auswahl-Schalter pro Feld einfach auf **„DB“** oder **„Import“**.
-4. Nutzen Sie Sammelknöpfe wie *„Alle Importwerte übernehmen“*, um den Vorgang zu beschleunigen.
+4. Nutzen Sie Sammelknöpfe wie *„Alle Importwerte übernehmen“*, um den Vorgang zu beschleunigen. *(Hinweis: In der Datenbank als **Gesperrt (`RESN: LOCKED`)** markierte Personen bleiben standardmäßig auf **DB** und werden von Sammel-Übernahmen automatisch geschützt.)*
 5. Bei neuen Personen können Sie einzelne Personen abwählen, falls diese nicht importiert werden sollen.
 6. Klicken Sie auf **„Zusammenführung jetzt ausführen“**.
 
@@ -661,19 +672,22 @@ Die Zusammenführung wird atomar ausgeführt. Eine Erfolgsübersicht zeigt Ihnen
 ### 2.6.1 GEDCOM-Teilmengen exportieren
 
 #### Was macht die Funktion?
-Erzeugt standardkonforme GEDCOM-Dateien zur Weitergabe an andere Forscher – wahlweise als Gesamtexport oder als gezielter Teilausschnitt.
+Erzeugt standardkonforme **GEDCOM-7.0-Dateien** (`.ged` oder komprimiertes **GEDZIP-Archiv `.gdz`**) zur Weitergabe an andere Forscher – wahlweise als Gesamtexport oder als gezielter Teilausschnitt inklusive aller GEDCOM-7.0-Strukturen (Mehrfachnamen, Ereignisse, Assoziationen, externe IDs, `RESN`, Geschlecht `X` und nicht-eheliche Partnerschaften `1 NO MARR`).
 
 #### Wie bediene ich sie?
-1. Wechseln Sie in das Modul **„📦 Export“** und wählen Sie den Reiter **„GEDCOM-Teilbaum“**.
-2. Wählen Sie den gewünschten Umfang:
+1. Wechseln Sie in das Modul **„📦 Export“** und wählen Sie den Reiter **„GEDCOM 7.0 / GEDZIP“**.
+2. Wählen Sie das gewünschte **Ausgabeformat**:
+   * **GEDCOM 7.0 (`.ged`):** Standard-UTF-8-Textdatei nach aktueller GEDCOM-7.0-Spezifikation.
+   * **GEDZIP 7.0 Archiv (`.gdz`):** Komprimiertes GEDZIP-Paket mit eingebetteter `gedcom.ged`.
+3. Wählen Sie den gewünschten Umfang:
    * **Gesamter Stammbaum:** Exportiert alle Daten.
    * **Alle Nachkommen eines Eintrags:** Exportiert eine Person samt Nachkommenschaft (optional inklusive Partner).
    * **Alle Vorfahren eines Eintrags:** Exportiert die reine Ahnenlinie einer Person nach oben.
    * **Ausgewählte Personenliste:** Ermöglicht das Zusammenstellen einer individuellen Personenliste.
-3. Prüfen Sie die Export-Statistik und klicken Sie auf **„GEDCOM-Datei exportieren...“**.
+4. Prüfen Sie die Export-Statistik und klicken Sie auf **„GEDCOM-Datei exportieren...“**.
 
 #### Was ist das Ergebnis?
-Eine saubere, normierte `.ged`-Datei wird an Ihrem Wunschort abgespeichert.
+Eine saubere, GEDCOM-7.0-konforme `.ged`- oder `.gdz`-Datei wird an Ihrem Wunschort abgespeichert.
 
 ---
 
@@ -717,7 +731,7 @@ Eine einzige, 100 % in sich geschlossene `.html`-Datei ohne externe Server- oder
 * Bei definierten zentralen Stämmen ein interaktives **„🌿 Stämme“**-Menü in der Werkzeugleiste zum direkten Anspringen oder isolierten Fokussieren einzelner Familienzweige (*„Alle Stämme anzeigen“* hebt den Fokus wieder auf) sowie eine durchgängige Farbcodierung über Abstammungslinien, Knotenringe, Stamm-Anker-Badges und die Stamm-Badge im Detail-Drawer (sofern für den Stamm eine Farbe gewählt wurde).
 * Blitzschnelle clientseitige Volltextsuche nach Namen, Geburtsorten und Henry-Codes (auf Smartphones dauerhaft vollflächig sichtbar mit frei schwebender Vorschlagsliste).
 * Ein kompaktes mobiles Kontextmenü (`[☰ Menü]`), das alle Navigationsaktionen (Zentrieren, Äste isolieren, Einklappen, Generationen ausklappen, Ehepartner ein/aus) übersichtlich und ohne horizontales Leistenscrollen bereitstellt.
-* Einen aufklappbaren Detail-Drawer mit biografischen Daten, Ehen, Implex-Sprüngen und anklickbaren Kinder-Listen.
+* Einen aufklappbaren Detail-Drawer mit biografischen Daten, Ehen (`⚭` / `⚮`), nicht-ehelichen Partnerschaften (`⚯` inkl. Trennungsangaben), Geschlecht `X`, Implex-Sprüngen und anklickbaren Kinder-Listen.
 * Optional ein integriertes **Info- & Rückmeldeformular** (*„Korrektur / Ergänzung melden“*), über das Familienmitglieder Änderungswünsche zu Personendaten, Ehepartnern, Kindern oder allgemeine Hinweise direkt per E-Mail absenden oder in die Zwischenablage kopieren können.
 * Fehlertolerante Zustandsspeicherung (Sprache DE/EN/FR/PT und Ehepartner-Anzeige) mit automatischem Fallback für restriktive Sandbox-Umgebungen.
 
@@ -747,10 +761,10 @@ Eine druckreife Bilddatei in brillanter Auflösung.
 ### 2.6.5 Druckfertige Buchchroniken mit LaTeX erzeugen
 
 #### Was macht die Funktion?
-Für höchste buchbinderische Ansprüche: Generiert ein sauber gegliedertes, mehrseitiges Familienbuch im modernen **2+1-Dateimodell** für das Schriftsatz-System [LaTeX](#glossar-latex) (`pdfLaTeX` und `LuaLaTeX`) – inklusive optionalem Vorfahren-Kapitel, Stamm-Übersichtstabelle, Generationeneinrückung, Genealogie-Symbolen (`*`, `†`, `≈`, `⚭`, `⚮`), konfigurierbaren Eltern- und Stamm-Kürzel-Hinweisen sowie automatischem Personen- und Ortsregister (`\index` / `imakeidx`).
+Für höchste buchbinderische Ansprüche: Generiert ein sauber gegliedertes, mehrseitiges Familienbuch im modernen **2+1-Dateimodell** für das Schriftsatz-System [LaTeX](#glossar-latex) (`pdfLaTeX` und `LuaLaTeX`) – inklusive optionalem Vorfahren-Kapitel, Stamm-Übersichtstabelle, Generationeneinrückung, Genealogie-Symbolen (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), intelligenter Namensnormalisierung (Geburts-, Ehe-, Hof-/Genannt- und Rufnamen sowie Namenspräfixe `SPFX`), konfigurierbaren Eltern- und Stamm-Kürzel-Hinweisen sowie automatischem Personen- und Ortsregister (`\index` / `imakeidx`).
 
 Das **2+1-Modell** trennt automatisch generierte Daten strikt von Ihren eigenen Texten:
-* **`main.tex` (Ihr Master-Dokument):** Enthält Seitenspiegel, Dokumentklasse (`scrbook`, `scrartcl`, `article`), Schriftwahl und Register-Setup. Sie bleibt dauerhaft Ihr Eigentum und wird beim Synchronisieren **niemals überschrieben**. Über den Dialog **„Starter-Projekt erstellen“** generiert LineageGraph auf Wunsch eine sofort kompilierbare `main.tex` (für `pdfLaTeX` oder `LuaLaTeX`).
+* **Ihr Master-Dokument (Standard: `main.tex`, beliebiger Dateiname erkannt):** Enthält Seitenspiegel, Dokumentklasse (`scrbook`, `scrartcl`, `article`), Schriftwahl und Register-Setup. LineageGraph erkennt auch umbenannte Master-Dateien im Buchordner (z. B. `familienbuch.tex`) automatisch und schützt alle vorhandenen Master-Dokumente dauerhaft vor Überschreiben. Über den Dialog **„Starter-Projekt (Master .tex) anlegen…“** generiert LineageGraph auf Wunsch eine sofort kompilierbare Master-Datei unter frei wählbarem Dateinamen (für `pdfLaTeX` oder `LuaLaTeX`).
 * **`texte/intros/intro_<stamm-name>.tex` (Ihre eigenen Kapitel-Einleitungen):** Optionale Vorworte zu beliebigen Stämmen. Beim ersten Anlegen über LineageGraph wird in der ersten Zeile ein unsichtbarer Kommentar-Anker (`% lg-anchor: <ID>`) geschrieben – benennen Sie einen Stamm später um, findet LineageGraph Ihre Intro-Datei automatisch weiter, ohne sie zu überschreiben.
 * **`export/` (Automatisch synchronisierte Ausgabe):**
   * `export/lineagegraph-format.tex`: Konfliktfreie `\providecommand`-Makros inkl. ausführlich kommentierter Zeilenabstands-Multiplikatoren (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`) zur optionalen Feinanpassung in Ihrem Buchprojekt.
@@ -762,11 +776,11 @@ Das **2+1-Modell** trennt automatisch generierte Daten strikt von Ihren eigenen 
 2. Wählen Sie unter **„Datenquelle & Linienführung“** Ihren Ausgangspunkt (**Stammahn**, gespeicherter Arbeitsstand aus dem **Design Studio** oder **Andere Linie**), die Linienführung (*Patrilinear*, *Matrilinear*, *Ältester Zweig*) und die gewünschte Generationstiefe. Alle Einstellungen werden automatisch pro Stammahn in Ihrem Projekt gespeichert.
 3. Verwalten Sie im Bereich **„Stämme & Substämme“** optional die zu exportierenden Zweige, vergeben Sie Namen und Kürzel (`short_code`) oder legen Sie direkt per Klick eigene Intro-Dateien (`texte/intros/...`) an.
 4. Öffnen Sie **„⚙️ Erscheinungsbild & Textmaske“**:
-   * Im **Standard-Modus** steuern Sie übersichtlich u. a. Eltern-Hinweis (`{eltern_hinweis}`), Stamm-Kürzel-Anzeige (`{stamm_kuerzel}` / `{stamm_name}`), Generations-Badges, Stamm-Übersichtstabelle, Index-Register und den **Intro-Seitenumbruch** (*Seitenumbruch vor den Einträgen* vs. *Fließend*).
-   * Im **Experten-Modus** lassen sich eigene AST-Formatierungsmasken samt bedingter `@if`-Logik direkt bearbeiten und als eigene Vorlage speichern.
+   * Im **Standard-Modus** steuern Sie übersichtlich u. a. **Alternative Namen** (Ruf-, Hof-, Ehenamen & `SPFX`), **Expliziten Namensmodus** (*verh.* / *Geburtsname beibehalten*), **Eltern-Hinweis** (*Aus*, *Bei Mehrfachehen / nicht-ehelich* oder *Für alle Einträge*), **Partner- & Ehezeile** (Ehen `⚭`/`⚮`, optional führendes Scheidungssymbol mit Semikolon, sowie nicht-eheliche Partnerschaften `⚯` inkl. Trennung `getr.`), Stamm-Kürzel-Anzeige (`{stamm_kuerzel}` / `{stamm_name}`), Generations-Badges, Stamm-Übersichtstabelle, Index-Register und den **Intro-Seitenumbruch** (*Seitenumbruch vor den Einträgen* vs. *Fließend*).
+   * Im **Experten-Modus** lassen sich eigene AST-Formatierungsmasken samt bedingter `@if`-Logik und Platzhaltern (inkl. `{trennung}`, `{trennungsdatum}`, `{, ?scheidung}`, `{, ?trennung}`) direkt bearbeiten und als eigene Vorlage speichern.
 5. **Buchverzeichnis synchronisieren (empfohlen):** Wählen Sie Ihren Projektordner:
-   * Falls noch keine `main.tex` existiert, erstellen Sie sie bequem über **„Starter-Projekt (main.tex) anlegen…“**.
-   * Starten Sie den **Sync nach `export/`**: Neue oder aktualisierte Dateien unter `export/` werden geschrieben; optional werden nicht mehr benötigte `stamm_*.tex`-Dateien bereinigt. Ihre `main.tex` und Ihre Dateien in `texte/intros/` bleiben unangetastet. Alternativ nutzen Sie den **Einmal-Export** für ein eigenständiges Gesamtpaket.
+   * LineageGraph erkennt automatisch, ob bereits eine (auch umbenannte) Master-`.tex`-Datei vorhanden ist. Falls noch keine existiert, erstellen Sie sie bequem unter beliebigem Dateinamen über **„Starter-Projekt (Master .tex) anlegen…“**.
+   * Starten Sie den **Sync nach `export/`**: Neue oder aktualisierte Dateien unter `export/` werden geschrieben; optional werden nicht mehr benötigte `stamm_*.tex`-Dateien bereinigt. Ihre Master-Datei und Ihre Dateien in `texte/intros/` bleiben unangetastet. Alternativ nutzen Sie den **Einmal-Export** für ein eigenständiges Gesamtpaket.
 
 #### Was ist das Ergebnis?
 Ein klar strukturiertes, beliebig oft aktualisierbares LaTeX-Buchprojekt, bei dem Sie nach Ergänzungen im Stammbaum lediglich `export/` neu synchronisieren und Ihr Buch erneut als PDF setzen.
@@ -1112,9 +1126,9 @@ Dieses Glossar erläutert die wichtigsten Fachbegriffe der Genealogie sowie spez
 
 ### <a id="glossar-gedcom"></a>GEDCOM (GEnealogical Data COMmunication)
 * **Definition:**  
-  Das international führende, von *FamilySearch* entwickelte Dateiformat (.ged) zum Austausch genealogischer Rohdaten zwischen unterschiedlicher Software und Webportalen.
+  Das international führende, von *FamilySearch* entwickelte Dateiformat (`.ged` bzw. als komprimiertes GEDZIP-Archiv `.gdz`) zum Austausch genealogischer Rohdaten zwischen unterschiedlicher Software und Webportalen.
 * **In LineageGraph:**  
-  LineageGraph unterstützt sowohl den vollwertigen Import als auch den selektiven Export von Teilbäumen im standardkonformen GEDCOM-Format inklusive Personen-IDs (`INDI`), Familienstrukturen (`FAM`), Datumsformaten und Quellenangaben.
+  LineageGraph unterstützt den vollständigen Import von **GEDCOM 5.5, 5.5.1, 5.5EL, 5.5.5 und 7.0.x** (`.ged`/`.gedcom`/`.gdz`) sowie den selektiven Export von Gesamt- und Teilbäumen im modernen **GEDCOM-7.0-Standard** (`.ged` und `.gdz`) inklusive Mehrfachnamen, strukturierter Ereignisse, Negativaussagen (`NO`), Assoziationen (`ASSO`), externer IDs (`EXID`), Datenschutz-Flags (`RESN`) und nicht-ehelicher Partnerschaften (`1 NO MARR`).
 
 ---
 
@@ -1153,7 +1167,7 @@ Dieses Glossar erläutert die wichtigsten Fachbegriffe der Genealogie sowie spez
 * **Definition:**  
   Ein professionelles, quelltextbasiertes Schriftsatzsystem, das weltweit im wissenschaftlichen Buchdruck verwendet wird. Es trennt Inhalt strikt vom Layout und berechnet Satzspiegel, Trennungen und Schriftbilder typografisch perfekt.
 * **In LineageGraph:**  
-  Das Programm generiert vollständige, compilierfertige `.tex`-Dateien für Ahnentafeln und Nachkommenchroniken inklusive Stammbaumstrukturen, Bildtafeln und genealogischen Sonderzeichen (`*`, `†`, `⚭`), die mit Editoren wie TeXstudio und Distributionen wie MiKTeX direkt in hochwertige Buch-PDFs verwandelt werden können.
+  Das Programm generiert vollständige, compilierfertige `.tex`-Dateien im 2+1-Modell für Ahnentafeln und Nachkommenchroniken inklusive Stammbaumstrukturen, Namensnormalisierung und genealogischen Sonderzeichen (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), die mit Editoren wie TeXstudio und Distributionen wie MiKTeX direkt in hochwertige Buch-PDFs verwandelt werden können.
 
 ---
 

@@ -204,9 +204,9 @@ function parseSimpleDate(raw: string, preferMonthFirst: boolean): SimpleDate | n
     }
   }
 
-  // Space-separated: DD MMM YYYY, DD. MMM YYYY, MMM YYYY, YYYY
+  // Space- or comma-separated: DD MMM YYYY, DD. MMM YYYY, DD MMM, YYYY, MMM DD, YYYY, MMM YYYY, YYYY
   const tokens = s
-    .split(/\s+/)
+    .split(/[\s,]+/)
     .map(t => t.replace(/[.,]+$/, ''))
     .filter(Boolean);
 
@@ -222,6 +222,15 @@ function parseSimpleDate(raw: string, preferMonthFirst: boolean): SimpleDate | n
   if (tokens.length === 3 && /^\d{1,2}$/.test(tokens[0]) && /^\d{3,4}$/.test(tokens[2])) {
     const day = parseInt(tokens[0], 10);
     const m = MONTH_INPUT_MAP[tokens[1].toUpperCase()];
+    const year = parseInt(tokens[2], 10);
+    if (m && day >= 1 && day <= 31) {
+      return { year, month: m, day };
+    }
+  }
+  // US-style: MMM DD, YYYY (e.g. "May 22, 1950")
+  if (tokens.length === 3 && /^\d{1,2}$/.test(tokens[1]) && /^\d{3,4}$/.test(tokens[2])) {
+    const m = MONTH_INPUT_MAP[tokens[0].toUpperCase()];
+    const day = parseInt(tokens[1], 10);
     const year = parseInt(tokens[2], 10);
     if (m && day >= 1 && day <= 31) {
       return { year, month: m, day };

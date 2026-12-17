@@ -18,6 +18,10 @@ import {
   type LineageBranch,
 } from '../domain/lineage/branchHierarchy';
 import {
+  formatDisplayDate,
+  type DateFormatOption,
+} from '../composables/useDateFormat';
+import {
   buildDin5007PersonIndexCommands,
   formatMainPersonName,
   formatParentNameForHint,
@@ -128,6 +132,7 @@ export interface LatexExportOptions {
   existingIntroAnchors?: LatexIntroAnchorInfo[];
   template: LatexTemplateConfig;
   locale: SupportedLocale;
+  dateFormat?: DateFormatOption;
 }
 
 export interface LatexStarterProjectOptions {
@@ -1162,24 +1167,37 @@ function getInWord(locale: SupportedLocale): string {
   return 'in';
 }
 
+function fmtExportDate(
+  raw: string | null | undefined,
+  locale: SupportedLocale,
+  dateFormat?: DateFormatOption
+): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  return formatDisplayDate(trimmed, dateFormat, locale);
+}
+
 function formatLifeDatesText(
   birthDate?: string | null,
   birthPlace?: string | null,
   deathDate?: string | null,
   deathPlace?: string | null,
-  locale: SupportedLocale = 'de'
+  locale: SupportedLocale = 'de',
+  dateFormat?: DateFormatOption
 ): string {
   const inWord = getInWord(locale);
+  const fmtBirth = fmtExportDate(birthDate, locale, dateFormat);
+  const fmtDeath = fmtExportDate(deathDate, locale, dateFormat);
   const parts: string[] = [];
-  if (birthDate || birthPlace) {
+  if (fmtBirth || birthPlace) {
     let b = '*';
-    if (birthDate) b += ` ${birthDate}`;
+    if (fmtBirth) b += ` ${fmtBirth}`;
     if (birthPlace) b += ` ${inWord} ${birthPlace}`;
     parts.push(b);
   }
-  if (deathDate || deathPlace) {
+  if (fmtDeath || deathPlace) {
     let d = '†';
-    if (deathDate) d += ` ${deathDate}`;
+    if (fmtDeath) d += ` ${fmtDeath}`;
     if (deathPlace) d += ` ${inWord} ${deathPlace}`;
     parts.push(d);
   }
@@ -1612,17 +1630,26 @@ function buildPersonEvalContext(
   const fullName = [givenName, mainNameFmt.normalized.surnamePrefix, surname].filter(Boolean).join(' ') || '?';
   const inWord = getInWord(options.locale);
 
-  const birthDate = (p.birth_date || '').trim();
+  const birthDateRaw = (p.birth_date || '').trim();
   const birthPlace = (p.birth_place || '').trim();
-  const deathDate = (p.death_date || '').trim();
+  const deathDateRaw = (p.death_date || '').trim();
   const deathPlace = (p.death_place || '').trim();
-  const birthYear = extractYear(birthDate);
-  const deathYear = extractYear(deathDate);
-  const lifeDates = formatLifeDatesText(birthDate, birthPlace, deathDate, deathPlace, options.locale);
+  const birthYear = extractYear(birthDateRaw);
+  const deathYear = extractYear(deathDateRaw);
+  const birthDate = fmtExportDate(birthDateRaw, options.locale, options.dateFormat);
+  const deathDate = fmtExportDate(deathDateRaw, options.locale, options.dateFormat);
+  const lifeDates = formatLifeDatesText(
+    birthDateRaw,
+    birthPlace,
+    deathDateRaw,
+    deathPlace,
+    options.locale,
+    options.dateFormat
+  );
 
   const bap = readGedcomTagValue(p, 'BAPM');
   const chr = readGedcomTagValue(p, 'CHR');
-  const bapDate = bap.date || chr.date;
+  const bapDate = fmtExportDate(bap.date || chr.date, options.locale, options.dateFormat);
   const bapPlace = bap.place || chr.place;
   const baptismBlock =
     bapDate || bapPlace
@@ -1630,9 +1657,10 @@ function buildPersonEvalContext(
       : '';
 
   const bur = readGedcomTagValue(p, 'BURI');
+  const burDate = fmtExportDate(bur.date, options.locale, options.dateFormat);
   const burialBlock =
-    bur.date || bur.place
-      ? `▭ ${[bur.date, bur.place ? `${inWord} ${bur.place}` : ''].filter(Boolean).join(' ')}`
+    burDate || bur.place
+      ? `▭ ${[burDate, bur.place ? `${inWord} ${bur.place}` : ''].filter(Boolean).join(' ')}`
       : '';
 
   const occu = readPersonOccupation(p);
@@ -1707,14 +1735,14 @@ function buildPersonEvalContext(
   const resolveSpouseEventFields = (sp: Person['spouses'][number]) => {
     const isUnmarried = Boolean(sp.is_unmarried);
     const isDivorced = !isUnmarried && Boolean(sp.is_divorced || (sp.divorce_date || '').trim());
-    const mDate = isUnmarried ? '' : (sp.date || '').trim();
+    const mDate = isUnmarried ? '' : fmtExportDate(sp.date, options.locale, options.dateFormat);
     const mPlace = isUnmarried ? '' : (sp.place || '').trim();
     const hochzeit = isUnmarried
       ? ''
       : mDate || mPlace
         ? `⚭ ${[mDate, mPlace ? `${inWord} ${mPlace}` : ''].filter(Boolean).join(' ')}`
         : '';
-    const dDate = isUnmarried ? '' : (sp.divorce_date || '').trim();
+    const dDate = isUnmarried ? '' : fmtExportDate(sp.divorce_date, options.locale, options.dateFormat);
     const scheidung = !isUnmarried
       ? dDate
         ? `⚮ ${dDate}`
@@ -1722,7 +1750,7 @@ function buildPersonEvalContext(
           ? '⚮'
           : ''
       : '';
-    const sDate = isUnmarried ? (sp.separation_date || '').trim() : '';
+    const sDate = isUnmarried ? fmtExportDate(sp.separation_date, options.locale, options.dateFormat) : '';
     const trennung = isUnmarried
       ? sDate
         ? `${sepAbbr} ${sDate}`
@@ -1768,7 +1796,8 @@ function buildPersonEvalContext(
       spPerson?.birth_place,
       spPerson?.death_date,
       spPerson?.death_place,
-      options.locale
+      options.locale,
+      options.dateFormat
     );
     const spOccu = spPerson ? readPersonOccupation(spPerson) : '';
     const spEvents = resolveSpouseEventFields(sp);
@@ -1794,9 +1823,9 @@ function buildPersonEvalContext(
       partner_vorname: spGiven,
       partner_nachname: spSurname,
       partner_lebensdaten: spLife,
-      partner_geburtsdatum: spPerson?.birth_date || '',
+      partner_geburtsdatum: fmtExportDate(spPerson?.birth_date, options.locale, options.dateFormat),
       partner_geburtsort: spPerson?.birth_place || '',
-      partner_sterbedatum: spPerson?.death_date || '',
+      partner_sterbedatum: fmtExportDate(spPerson?.death_date, options.locale, options.dateFormat),
       partner_sterbeort: spPerson?.death_place || '',
       partner_beruf: spOccu,
       hochzeit: spEvents.hochzeit,
@@ -2001,7 +2030,7 @@ function buildPersonEvalContext(
     sterbedatum: deathDate,
     sterbejahr: deathYear,
     sterbeort: deathPlace,
-    beerdigungsdatum: bur.date,
+    beerdigungsdatum: burDate,
     beerdigungsort: bur.place,
     beerdigung: burialBlock,
     hochzeit: primarySpEvents?.hochzeit || '',
@@ -3287,7 +3316,8 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
 
 export function generateSampleLatexPreview(
   template: LatexTemplateConfig,
-  locale: SupportedLocale = 'de'
+  locale: SupportedLocale = 'de',
+  dateFormat?: DateFormatOption
 ): { texContent: string; previewHtml: string } {
   const res = generateLatexExport(LATEX_SAMPLE_PERSONS, {
     rootPersonId: 'I_SAMPLE_1',
@@ -3309,6 +3339,7 @@ export function generateSampleLatexPreview(
     useManualBranchSelection: true,
     template,
     locale,
+    dateFormat,
   });
 
   const mainFile = res.files.find(f => f.isMainFile) || res.files[0];

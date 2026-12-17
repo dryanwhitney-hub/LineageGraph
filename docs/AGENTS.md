@@ -4,18 +4,20 @@
 
 - **Frontend:** Vue 3 (Composition API) + TypeScript built with Vite and packaged as a Tauri v2 desktop application.
   - Entry point: `src/main.ts`. Primary shell: `src/App.vue`.
-  - Views: Table view (`src/components/table/PersonTableView.vue`), Canvas tree (`src/components/tree/TreeCanvasView.vue`), Design studio (`src/components/DesignTree.vue`), Statistics (`src/components/stats/StatisticsView.vue`), Research assistant (`src/components/research/ResearchAssistantView.vue`), Export hub (`src/components/ExportView.vue`).
-  - Core composables & domain: `src/composables/usePersons.ts` (Entity state & mutations), `src/composables/useShortestPath.ts` (BFS/A* pathfinding), `src/composables/useStatistics.ts` (D3 statistics), `src/composables/useDateFormat.ts` (Date formatting & GEDCOM normalization), `src/composables/useDesignStudioStore.ts` + `src/domain/design/*` (Design Studio layout, edge routing & scene graph), `src/utils/latexAst.ts` + `src/utils/latexExport.ts` (AST-based LaTeX book generation).
+  - Views & Inspectors: Table view (`src/components/table/PersonTableView.vue`), Canvas tree (`src/components/tree/TreeCanvasView.vue`), 3-tab Details drawer (`src/components/details/PersonDetailsDrawer.vue` + `src/components/details/PersonGedcom7Tabs.vue` + `src/utils/sanitizeGedcomHtml.ts`), Design studio (`src/components/DesignTree.vue`), Statistics (`src/components/stats/StatisticsView.vue`), Research assistant (`src/components/research/ResearchAssistantView.vue`), Export hub (`src/components/ExportView.vue`), Global viewport-aware tooltip (`src/components/common/GlobalTooltip.vue`).
+  - Core composables & domain: `src/composables/usePersons.ts` (Entity state & mutations), `src/composables/useLineageBranches.ts` + `src/domain/lineage/branchHierarchy.ts` (Central branches & sub-branches), `src/domain/lineage/nameNormalization.ts` (Genealogical name normalization), `src/composables/useShortestPath.ts` (BFS/A* pathfinding), `src/composables/useStatistics.ts` (D3 statistics), `src/composables/useDateFormat.ts` (Date formatting & GEDCOM normalization), `src/composables/useDesignStudioStore.ts` + `src/domain/design/*` (Design Studio layout, edge routing & scene graph), `src/utils/latexAst.ts` + `src/utils/latexExport.ts` (AST-based 2+1 LaTeX book generation).
   - Localization: `src/locales/de.json`, `en.json`, `fr.json`, and `pt.json`, registered in `src/locales/registry.ts` and configured in `src/i18n.ts` (verified via `npm run check:locales`).
 - **Backend:** Rust 2024 / Tauri v2 application located in `src-tauri/`.
-  - Main & command router: `src-tauri/src/lib.rs` (registered IPC commands, AppState mutex holding active SQLite connection, storage & peer-sync state).
-  - Persistence & schema: `src-tauri/src/db.rs` (schema definition, migrations, Henry-code utilities) and `src-tauri/src/design_repo.rs` (Design v2 documents, media assets, AES-256-GCM `.lgproj` bundles).
+  - Main & command router: `src-tauri/src/lib.rs` (registered IPC commands, AppState mutex holding active SQLite connection, storage, `last_active_tree` & peer-sync state).
+  - Persistence & schema: `src-tauri/src/db.rs` (schema definition, idempotent GEDCOM 7.0 & Design v3 migrations, Henry-code utilities) and `src-tauri/src/design_repo.rs` (Design v2/v3 documents, media assets, AES-256-GCM `.lgproj` bundles).
   - Domain services:
-    - `src-tauri/src/parser.rs`: Atomic full GEDCOM 5.5/5.5.1 stream import.
-    - `src-tauri/src/gedcom_date.rs`: Multilingual GEDCOM date parsing and normalization.
-    - `src-tauri/src/gedcom_import_merge.rs`: 3-way differential GEDCOM staging, heuristic scoring, conflict diff & merge.
-    - `src-tauri/src/gedcom_export.rs`: Scoped GEDCOM export (All, Descendants, Ancestors, SpecificList).
+    - `src-tauri/src/gedcom_core.rs` & `src-tauri/src/parser.rs`: Atomic full GEDCOM 5.5–7.0.x & GEDZIP `.gdz` parser/import (including `person_names`, `associations`, `external_ids`, `RESN`, `PEDI`/`STAT`, `NO` assertions, unmarried `NO MARR`).
+    - `src-tauri/src/gedcom_date.rs`: Multilingual GEDCOM date parsing and normalization (including `DATE` + `PHRASE`).
+    - `src-tauri/src/gedcom_import_merge.rs`: 3-way differential GEDCOM staging, heuristic scoring, conflict diff & merge (with `RESN: LOCKED` protection).
+    - `src-tauri/src/gedcom_export.rs`: Scoped GEDCOM 7.0 & GEDZIP `.gdz` export (All, Descendants, Ancestors, SpecificList).
     - `src-tauri/src/csv_export.rs`: Scoped CSV export with UTF-8 BOM and delimiter selection.
+    - `src-tauri/src/design_solver.rs` & `src-tauri/src/design_router.rs`: Backend contour placement solver and orthogonal A* connector router with line-bridge detection.
+    - `src-tauri/src/research.rs`: Rule-based genealogical gap detection, archive link generator, priority scoring, and Island Finder.
 - **Data storage:** Isolated SQLite databases (`<tree_name>.db`, `-wal`, `-shm`) stored locally in the OS application data directory (`AppState.app_dir`).
 
 ## Commands
@@ -62,7 +64,7 @@ Whenever code modifications introduce, change, or deprecate functional capabilit
    - Ensure all section links, counts, and domain references remain consistent.
 
 ### Software Bill of Materials (SBOM) Maintenance
-- The project maintains a CycloneDX 1.7 Software Bill of Materials in `sbom-cyclonedx.json` (generated via Syft from `package-lock.json` and `src-tauri/Cargo.lock`).
+- The project maintains a CycloneDX 1.7 Software Bill of Materials in `docs/sbom-cyclonedx.json` (generated via Syft from `package-lock.json` and `src-tauri/Cargo.lock`).
 - **Trigger:** Whenever dependencies are added, updated, or removed in `package.json` / `package-lock.json` or `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock`:
-  - Regenerate or update `sbom-cyclonedx.json` using Syft (`syft dir:. -o cyclonedx-json=sbom-cyclonedx.json`) or an equivalent CycloneDX generator.
-  - If Syft is not installed in the local environment, update `sbom-cyclonedx.json` metadata/components or note the pending SBOM regeneration in your change summary.
+  - Regenerate or update `docs/sbom-cyclonedx.json` using Syft (`syft dir:. -o cyclonedx-json=docs/sbom-cyclonedx.json`) or an equivalent CycloneDX generator.
+  - If Syft is not installed in the local environment, update `docs/sbom-cyclonedx.json` metadata/components or note the pending SBOM regeneration in your change summary.
