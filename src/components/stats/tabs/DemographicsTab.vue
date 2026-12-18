@@ -52,24 +52,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:birthDeathBinSize', binSize: 10 | 25 | 50): void;
   (e: 'drilldown', payload: { title: string; personIds: string[] }): void;
+  (e: 'open-visual', section?: string): void;
 }>();
 
 const { t } = useI18n();
-
-const monthNames = computed(() => [
-  t('stats_month_1'),
-  t('stats_month_2'),
-  t('stats_month_3'),
-  t('stats_month_4'),
-  t('stats_month_5'),
-  t('stats_month_6'),
-  t('stats_month_7'),
-  t('stats_month_8'),
-  t('stats_month_9'),
-  t('stats_month_10'),
-  t('stats_month_11'),
-  t('stats_month_12'),
-]);
 
 const localizedSexBuckets = computed(() =>
   props.demographics.sexBuckets.map((b) => ({
@@ -82,20 +68,6 @@ const localizedSexBuckets = computed(() =>
           : b.key === 'X'
             ? t('stats_sex_x')
             : t('stats_sex_unknown'),
-  }))
-);
-
-const localizedBirthMonths = computed(() =>
-  props.demographics.birthMonths.map((b, idx) => ({
-    ...b,
-    label: monthNames.value[idx] ?? b.label,
-  }))
-);
-
-const localizedDeathMonths = computed(() =>
-  props.demographics.deathMonths.map((b, idx) => ({
-    ...b,
-    label: monthNames.value[idx] ?? b.label,
   }))
 );
 
@@ -263,33 +235,15 @@ function fmtNum(val: number | null, decimals = 1): string {
       />
     </section>
 
-    <!-- Geburtsmonate -->
-    <section class="stat-card">
-      <div class="card-head">
-        <h3>{{ t('stats_birth_months') }}</h3>
-        <span class="sample-badge">n = {{ demographics.birthMonthN }}</span>
-      </div>
-      <D3BarChart
-        :data="localizedBirthMonths"
-        color="#0ea5e9"
-        :empty-text="t('stats_no_data')"
-        @select="b => emit('drilldown', { title: `${t('stats_birth_months')}: ${b.label}`, personIds: b.personIds })"
-      />
-    </section>
-
-    <!-- Sterbemonate -->
-    <section class="stat-card">
-      <div class="card-head">
-        <h3>{{ t('stats_death_months') }}</h3>
-        <span class="sample-badge">n = {{ demographics.deathMonthN }}</span>
-      </div>
-      <D3BarChart
-        :data="localizedDeathMonths"
-        color="#64748b"
-        :empty-text="t('stats_no_data')"
-        @select="b => emit('drilldown', { title: `${t('stats_death_months')}: ${b.label}`, personIds: b.personIds })"
-      />
-    </section>
+    <!-- Querverweis zur Saisonalitäts-Windrose (Geburts- & Sterbemonate) -->
+    <div class="visual-banner full-span">
+      <span>
+        🧭 {{ t('stats_vis_polar_demo_banner', { births: demographics.birthMonthN, deaths: demographics.deathMonthN }) }}
+      </span>
+      <button class="vis-link-btn" @click="emit('open-visual', 'polar')">
+        {{ t('stats_vis_open_polar_btn') }} →
+      </button>
+    </div>
 
     <!-- Top-10 älteste Personen -->
     <section class="stat-card full-span">
@@ -334,6 +288,38 @@ function fmtNum(val: number | null, decimals = 1): string {
 
 .full-span {
   grid-column: 1 / -1;
+}
+
+.visual-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 9px;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.8rem;
+  color: #0369a1;
+  font-weight: 500;
+}
+
+.vis-link-btn {
+  border: 1px solid #bfdbfe;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.28rem 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vis-link-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
 }
 
 .mini-kpi-row {

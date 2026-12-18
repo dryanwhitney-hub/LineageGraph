@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import D3BarChart from '../charts/D3BarChart.vue';
-import D3LineChart from '../charts/D3LineChart.vue';
 import type { LineSeries, StatBucket } from '../../../composables/useStatistics';
 
 defineProps<{
@@ -34,6 +33,7 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'update:givenNameSex', sex: 'all' | 'M' | 'F'): void;
   (e: 'drilldown', payload: { title: string; personIds: string[] }): void;
+  (e: 'open-visual', section?: string): void;
 }>();
 
 const { t } = useI18n();
@@ -93,29 +93,13 @@ const { t } = useI18n();
       />
     </section>
 
-    <!-- Trend Nachnamen -->
-    <section class="stat-card">
-      <div class="card-head">
-        <h3>{{ t('stats_surname_trends') }}</h3>
-      </div>
-      <D3LineChart
-        :series="namesPlaces.surnameTrends"
-        :empty-text="t('stats_no_data')"
-        @select="p => emit('drilldown', { title: `${t('stats_surname_trends')}: ${p.label}`, personIds: p.personIds })"
-      />
-    </section>
-
-    <!-- Trend Vornamen -->
-    <section class="stat-card">
-      <div class="card-head">
-        <h3>{{ t('stats_given_name_trends') }}</h3>
-      </div>
-      <D3LineChart
-        :series="namesPlaces.givenNameTrends"
-        :empty-text="t('stats_no_data')"
-        @select="p => emit('drilldown', { title: `${t('stats_given_name_trends')}: ${p.label}`, personIds: p.personIds })"
-      />
-    </section>
+    <!-- Querverweis zum Namens- & Orts-Streamgraph -->
+    <div class="visual-banner full-span">
+      <span>🌊 {{ t('stats_vis_stream_banner') }}</span>
+      <button class="vis-link-btn" @click="emit('open-visual', 'stream')">
+        {{ t('stats_vis_open_stream_btn') }} →
+      </button>
+    </div>
 
     <!-- Geburtsorte -->
     <section class="stat-card">
@@ -181,7 +165,12 @@ const { t } = useI18n();
           <h3>{{ t('stats_place_mobility') }}</h3>
           <span class="sample-badge">n = {{ namesPlaces.mobility.sampleSize }}</span>
         </div>
-        <span class="mobility-hint">{{ t('stats_mobility_hint') }}</span>
+        <div class="head-right">
+          <span class="mobility-hint">{{ t('stats_mobility_hint') }}</span>
+          <button class="vis-link-btn" @click="emit('open-visual', 'sankey')">
+            🔀 {{ t('stats_vis_open_sankey_btn') }} →
+          </button>
+        </div>
       </div>
 
       <div v-if="namesPlaces.mobility.sampleSize === 0" class="empty-inline">
@@ -305,6 +294,45 @@ const { t } = useI18n();
 .mobility-hint {
   font-size: 0.73rem;
   color: #64748b;
+}
+
+.head-right {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.visual-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 9px;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.8rem;
+  color: #0369a1;
+  font-weight: 500;
+}
+
+.vis-link-btn {
+  border: 1px solid #bfdbfe;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.28rem 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vis-link-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
 }
 
 .mobility-layout {

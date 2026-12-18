@@ -3,11 +3,13 @@ import { computed, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Person, RootAncestorConfig } from '../../composables/usePersons';
 import { useStatistics } from '../../composables/useStatistics';
+import { useVisualStatistics } from '../../composables/useVisualStatistics';
 import { BRANCH_FILTER_UNASSIGNED } from '../../domain/lineage/branchHierarchy';
 import DemographicsTab from './tabs/DemographicsTab.vue';
 import FamiliesTab from './tabs/FamiliesTab.vue';
 import NamesPlacesTab from './tabs/NamesPlacesTab.vue';
 import QualityStructureTab from './tabs/QualityStructureTab.vue';
+import VisualizationsTab from './tabs/VisualizationsTab.vue';
 
 const props = defineProps<{
   persons: Person[];
@@ -31,6 +33,7 @@ const {
   resolvedBranchIndex,
   resetFilters,
   personById,
+  parsedDatesById,
   filteredPersons,
   demographics,
   families,
@@ -38,8 +41,57 @@ const {
   qualityStructure,
 } = useStatistics(personsRef, rootsRef, activeProbandRef);
 
-type StatsTab = 'demographics' | 'families' | 'names' | 'quality';
+type StatsTab = 'demographics' | 'families' | 'names' | 'quality' | 'visuals';
 const activeTab = ref<StatsTab>('demographics');
+const visualTargetSection = ref<string | null>(null);
+
+const isVisualsActive = computed(() => activeTab.value === 'visuals');
+
+const {
+  sunburstMode,
+  sunburstDepth,
+  sunburstColorMode,
+  sunburstShowGaps,
+  sunburstHalfCircle,
+  sunburstFocusId,
+  chordMode,
+  chordTopN,
+  sankeyMode,
+  sankeyExcludeStayers,
+  circlePackMode,
+  polarScaleMode,
+  polarLayers,
+  streamMode,
+  streamGivenSex,
+  forceMode,
+  sunburstData,
+  chordData,
+  sankeyData,
+  circlePackData,
+  polarRoseData,
+  heatmapData,
+  streamgraphData,
+  forceNetworkData,
+} = useVisualStatistics({
+  filteredPersons,
+  persons: personsRef,
+  personById,
+  parsedDatesById,
+  resolvedBranchIndex,
+  filters,
+  demographics,
+  families,
+  qualityStructure,
+  isActive: isVisualsActive,
+});
+
+function openVisual(section?: string) {
+  if (section === 'sankey') {
+    sankeyMode.value = 'migration';
+  }
+  activeTab.value = 'visuals';
+  visualTargetSection.value = section ?? null;
+}
 
 const drilldown = ref<{ title: string; personIds: string[] } | null>(null);
 
@@ -187,7 +239,7 @@ function formatRootLabel(r: RootAncestorConfig): string {
         </div>
       </section>
 
-      <!-- 4 Unter-Tabs -->
+      <!-- 5 Unter-Tabs -->
       <nav class="stats-subtabs">
         <button
           :class="{ active: activeTab === 'demographics' }"
@@ -213,6 +265,12 @@ function formatRootLabel(r: RootAncestorConfig): string {
         >
           {{ t('stats_tab_quality') }}
         </button>
+        <button
+          :class="{ active: activeTab === 'visuals' }"
+          @click="activeTab = 'visuals'"
+        >
+          ✨ {{ t('stats_tab_visuals') }}
+        </button>
       </nav>
 
       <!-- Tab-Inhalt -->
@@ -222,25 +280,58 @@ function formatRootLabel(r: RootAncestorConfig): string {
           :demographics="demographics"
           v-model:birth-death-bin-size="filters.birthDeathBinSize"
           @drilldown="openDrilldown"
+          @open-visual="openVisual"
         />
         <FamiliesTab
           v-else-if="activeTab === 'families'"
           :families="families"
           v-model:family-grouping="filters.familyGrouping"
           @drilldown="openDrilldown"
+          @open-visual="openVisual"
         />
         <NamesPlacesTab
           v-else-if="activeTab === 'names'"
           :names-places="namesPlaces"
           v-model:given-name-sex="filters.givenNameSex"
           @drilldown="openDrilldown"
+          @open-visual="openVisual"
         />
         <QualityStructureTab
-          v-else
+          v-else-if="activeTab === 'quality'"
           :quality-structure="qualityStructure"
           v-model:implex-person-id="filters.implexPersonId"
           v-model:date-precision-field="filters.datePrecisionField"
           @drilldown="openDrilldown"
+        />
+        <VisualizationsTab
+          v-else
+          :sunburst-data="sunburstData"
+          v-model:sunburst-mode="sunburstMode"
+          v-model:sunburst-depth="sunburstDepth"
+          v-model:sunburst-color-mode="sunburstColorMode"
+          v-model:sunburst-show-gaps="sunburstShowGaps"
+          v-model:sunburst-half-circle="sunburstHalfCircle"
+          v-model:sunburst-focus-id="sunburstFocusId"
+          :chord-data="chordData"
+          v-model:chord-mode="chordMode"
+          v-model:chord-top-n="chordTopN"
+          :sankey-data="sankeyData"
+          v-model:sankey-mode="sankeyMode"
+          v-model:sankey-exclude-stayers="sankeyExcludeStayers"
+          :circle-pack-data="circlePackData"
+          v-model:circle-pack-mode="circlePackMode"
+          :polar-rose-data="polarRoseData"
+          v-model:polar-scale-mode="polarScaleMode"
+          v-model:polar-layers="polarLayers"
+          :heatmap-data="heatmapData"
+          :streamgraph-data="streamgraphData"
+          v-model:stream-mode="streamMode"
+          v-model:stream-given-sex="streamGivenSex"
+          :force-network-data="forceNetworkData"
+          v-model:force-mode="forceMode"
+          :target-section="visualTargetSection"
+          @drilldown="openDrilldown"
+          @clear-target-section="visualTargetSection = null"
         />
       </div>
     </div>

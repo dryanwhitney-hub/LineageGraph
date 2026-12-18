@@ -1044,11 +1044,20 @@ Die Ansicht **„📊 Statistik“** wertet Ihren aktiven Stammbaum quantitativ 
    * **Zeitraum (`Von` – `Bis`):** Eingrenzung auf bestimmte Geburtsjahre.
    * **Nur exakte Daten:** Schließt ungefähre Datumsangaben (`ABT`, `BEF`, `AFT` etc.) aus.
    * **Familiengruppierung:** Gruppierung nach Elternpaaren oder Einzelpersonen.
-3. Wechseln Sie zwischen den vier Analyse-Tabs:
-   * **Demografie:** Lebenserwartung, Altersverteilung, Geburten/Sterbefälle nach Jahrhunderten und Geschlechterverteilung.
-   * **Familien:** Kinderzahl pro Familie, Heiratsalter und Generationenabstände.
-   * **Namen & Orte:** Häufigste Vor- und Nachnamen sowie Geburts- und Sterbeorte.
+3. Wechseln Sie zwischen den fünf Analyse-Tabs:
+   * **Demografie:** Lebenserwartung, Altersverteilung, Geburten/Sterbefälle nach Jahrhunderten, Sterbespitzen und Geschlechterverteilung (mit Querverweis zur Saisonalitäts-Windrose).
+   * **Familien:** Kinderzahl pro Familie, Heiratsalter, Altersunterschiede, Ehedauer und Generationenabstände (mit Querverweis zur Saisonalitäts-Windrose).
+   * **Namen & Orte:** Häufigste Vor- und Nachnamen, Geburts-, Sterbe- und Heiratsorte, Berufe sowie Ortsmobilität (mit Direktlink zu Streamgraph und Migrations-Sankey).
    * **Qualität & Struktur:** Vollständigkeit von Lebensdaten und Orten, eine detaillierte **Implex-/Ahnenschwund-Analyse** nach Generationen sowie bei gewähltem Stammahn eine **Stamm-Vergleichstabelle** (Personenzahl direkt vs. gesamt, Daten-Vollständigkeit und Ø-Lebensspanne je definiertem Stamm).
+   * **✨ Visuelle Analysen:** Acht interaktive D3-Visualisierungen mit einheitlichem Klick-Drilldown:
+     * **Ahnen- & Nachfahren-Sunburst:** 360°-Kreis oder 180°-Fächer mit Farbmodi (*Implex*, *Vollständigkeit*, *Lebensalter*, *Stamm*, *Generation*), wählbarer Tiefe (4–8) und Teilbaum-Fokus per Doppelklick.
+     * **Saisonalitäts-Windrose:** Kombinierte 12-Monats-Darstellung für Geburten, Heiraten und Sterbefälle (absolut oder relativ in %).
+     * **Sterbealter-Heatmap:** 2D-Matrix *Geburtsjahrhundert × Lebensalter-Klasse*.
+     * **Namens- & Orts-Streamgraph:** Zeitlicher Verlauf von Top-Nachnamen, Vornamen (inkl. Geschlechtsfilter) und Geburtsorten über Jahrhunderte.
+     * **Migrations- & Berufsfluss (Sankey):** 3-Spalten-Ortsmigration (*Geburtsort → Heiratsort → Sterbeort*, optional ohne Gleichbleiber) sowie 2-Spalten-Berufsvererbung (*Elternberuf → Kindberuf*).
+     * **Heirats-Allianzen (Chord-Diagramm):** Verflechtungen zwischen Nachnamen oder Orten (Top 6 / 10 / 14).
+     * **Hierarchisches Circle Packing:** Zoombare Verschachtelung (*Ort → Nachname* oder *Nachname → Vorname*).
+     * **Familien-Cluster-Netzwerk (Force-Graph):** Interaktives Kraft-Layout mit Pan/Zoom und Knoten-Drag für Nachnamen-Cluster oder Personennetze.
 4. **Drilldown:** Klicken Sie auf einen beliebigen Balken, Kurvenpunkt oder eine Tabellenzeile (inkl. Stamm-Vergleich), um die dazugehörigen Personen in der Seitenleiste anzuzeigen und direkt in die Detailansicht oder Tabelle zu springen.
 
 ### Was ist das Ergebnis?

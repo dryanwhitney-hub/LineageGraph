@@ -980,11 +980,20 @@ The **📊 Statistics** view analyzes your active family tree quantitatively and
    * **Period (`From` – `To`):** Filter by birth years.
    * **Exact dates only:** Excludes approximate dates (`ABT`, `BEF`, `AFT`, etc.).
    * **Family grouping:** Group by parent couples or individuals.
-3. Switch across the four analysis tabs:
-   * **Demographics & Lifespan:** Life expectancy, age distribution, births/deaths by century, and sex ratio.
-   * **Families:** Children per family, marriage ages, and generational spans.
-   * **Names, Places & Occupations:** Most frequent given names, surnames, birthplaces, and death places.
+3. Switch across the five analysis tabs:
+   * **Demographics & Lifespan:** Life expectancy, age distribution, births/deaths by century, mortality spikes, and sex ratio (with cross-link to the Seasonality Polar Rose).
+   * **Families:** Children per family, marriage ages, spouse age differences, marriage durations, and generational spans (with cross-link to the Seasonality Polar Rose).
+   * **Names, Places & Occupations:** Most frequent given names, surnames, birth/death/marriage places, occupations, and place mobility (with direct links to the Streamgraph and Migration Sankey).
    * **Structure & Data Quality:** Completeness of vital dates and places, a **pedigree collapse (implex) table** by generation, and—when a root ancestor is selected—a **Branch Comparison Table** (direct vs. total persons, completeness, average lifespan per branch).
+   * **✨ Visual Analytics:** Eight interactive D3 visualizations with unified click drilldown:
+     * **Ancestor & Descendant Sunburst:** 360° circle or 180° fan chart with color modes (*Implex*, *Completeness*, *Lifespan*, *Branch*, *Generation*), configurable depth (4–8), and subtree focus via double-click.
+     * **Seasonality Polar Rose:** Combined 12-month radial chart for births, marriages, and deaths (absolute counts or relative %).
+     * **Lifespan Heatmap:** 2D matrix of *Birth Century × Lifespan Class*.
+     * **Name & Place Streamgraph:** Temporal flow of top surnames, given names (with sex filter), and birthplaces across centuries.
+     * **Migration & Occupation Flow (Sankey):** 3-column place migration (*Birth Place → Marriage Place → Death Place*, optionally excluding same-place stayers) and 2-column occupation inheritance (*Parent Occupation → Child Occupation*).
+     * **Marriage Alliances (Chord Diagram):** Interconnections between surnames or places (Top 6 / 10 / 14).
+     * **Hierarchical Circle Packing:** Zoomable nested circles (*Place → Surname* or *Surname → Given Name*).
+     * **Family Cluster Network (Force Graph):** Interactive force-directed layout with pan/zoom and node dragging for surname clusters or person networks.
 4. **Drilldown:** Click any bar, line point, or table row (including branch rows) to inspect the matching individuals in the side panel and jump directly to their details or table row.
 
 ### What is the result?

@@ -1818,6 +1818,7 @@ export function useStatistics(
     resolvedBranchIndex,
     resetFilters,
     personById,
+    parsedDatesById,
     filteredPersons,
     demographics,
     families,
