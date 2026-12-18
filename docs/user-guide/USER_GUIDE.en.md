@@ -51,7 +51,8 @@ This guide walks you step by step through every feature of the application. Line
     - [2.6.3 Interactive HTML Chronicle for Web Browsers](#263-interactive-html-chronicle-for-web-browsers)
     - [2.6.4 Exporting Family Tree Images (PNG / JPG / SVG)](#264-exporting-family-tree-images-png--jpg--svg)
     - [2.6.5 Generating Print-Ready Book Chronicles with LaTeX](#265-generating-print-ready-book-chronicles-with-latex)
-      - [2.6.5.1 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)](#2651-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)
+      - [2.6.5.1 Appearance & Text Mask (LaTeX) in Detail](#2651-appearance--text-mask-latex-in-detail)
+      - [2.6.5.2 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)
   - [2.7 Research Assistant & Gap Finder](#27-research-assistant--gap-finder)
     - [2.7.1 Automatic Gap Detection & Genealogical Heuristics](#271-automatic-gap-detection--genealogical-heuristics)
     - [2.7.2 Contextual Research Recommendations & Configurable Online Archive Search](#272-contextual-research-recommendations--configurable-online-archive-search)
@@ -758,9 +759,7 @@ The **2+1 model** strictly separates generated data from your own prose:
 1. Open the **Print Format (LaTeX)** tab.
 2. Under **Data Source & Lineage**, choose your starting point (**Root Ancestor**, saved **Design Studio** state, or **Other Line**), lineage policy (*Patrilinear*, *Matrilinear*, *Oldest Branch*), and maximum generation depth. Settings are saved automatically per root ancestor.
 3. Under **Branches & Sub-Branches**, select which branches to export, assign short codes (`short_code`), or create dedicated intro files (`texte/intros/...`) with one click.
-4. Open **⚙️ Appearance & Text Mask**:
-   * In **Standard Mode**, configure **Alternate names** (call, farm/AKA, married names & `SPFX`), **Explicit name mode** (*m.* / *kept birth name*), **Parent hint** (*Off*, *For multiple marriages / unmarried*, or *For all entries*), **Partner & Spouse Row** (marriages `⚭`/`⚮`, optional leading divorce symbol with semicolon separator, and unmarried partnerships `⚯` with separation `sep.`), branch badges (`{stamm_kuerzel}` / `{stamm_name}`), generation badges, branch overview table, index generation, and intro page breaks.
-   * In **Expert Mode**, edit AST formatting masks with conditional `@if` logic and tokens (including `{trennung}`, `{trennungsdatum}`, `{, ?scheidung}`, `{, ?trennung}`) directly and save custom templates.
+4. Open **⚙️ Appearance & Text Mask** to select a preset or customize layout, name formatting rules, fields, indexes, and optional AST masks—every option in this modal is documented in [Section 2.6.5.1](#2651-appearance--text-mask-latex-in-detail).
 5. **Sync book directory (recommended):** Choose your project folder:
    * LineageGraph automatically detects any existing (even renamed) master `.tex` file. If none exists yet, create one under a custom filename via **Initialize Starter Project (Master `.tex`)…**.
    * Run **Sync to `export/`**: new or updated files under `export/` are written (with optional cleanup of obsolete `stamm_*.tex` files), while your master `.tex` file and `texte/intros/` remain untouched. Alternatively, export a standalone one-shot bundle.
@@ -770,7 +769,61 @@ A cleanly structured, endlessly updatable LaTeX book project: after adding new a
 
 ---
 
-#### 2.6.5.1 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)
+#### 2.6.5.1 Appearance & Text Mask (LaTeX) in Detail
+
+Clicking **⚙️ Appearance & Text Mask** opens the configuration modal for your family book layout. It controls both the visual typography and the exact content of every person and partner entry.
+
+##### 1. Window Layout & Live Preview
+* **Left column:** Contains all settings (templates, typography metrics, book elements, and Standard or Expert Mode).
+* **Right column (Live Preview):** Immediately reflects every change using a realistic sample family excerpt (including call name, farm name, hyphenated surname, multiple marriages, and unmarried partnership) and automatically applies your active app **date format**. Use the toggle in the top right to switch between **Visual Preview** (rendered book page) and **LaTeX Source** (`\genealogieEintrag`, `\genealogieEhe`, `\lgIndexPerson`).
+
+##### 2. Template Management
+* **Built-in presets:** Choose from ready-made style profiles, including the comprehensive **Family Book (Alternate Names & DIN Index)** preset (small-caps surnames, genealogical alternate names, parent hints for all entries, leading divorce symbol with semicolon separator, and DIN 5007 indexing).
+* **Custom templates:** Use the name field, **Save**, **Save as New (`➕`)**, and **Delete (`🗑️`)** to store custom style profiles permanently in your project without overwriting built-in presets.
+
+##### 3. Genealogical Typography Metrics & Book Elements
+* **Generation indentation (`em`):** Controls horizontal indentation per generation level.
+* **Entry spacing (`em`):** Sets the base vertical spacing between entries. Fine-tuning for deeper, same-level, shallower generations, and spouse rows is controlled via the documented multipliers (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`) in `export/lineagegraph-format.tex`.
+* **Generation badge:** Displays a compact marker such as `[Gen. 2]` per entry.
+* **Person & place index:** Automatically emits `\lgIndexPerson` and `\lgIndexPlace` entries for `imakeidx`/`makeindex`. The person index sorts strictly according to **DIN 5007 Variant 2** (`ä→ae`, `ö→oe`, `ü→ue`, `ß→ss`), places surname prefixes (`SPFX`) after the given name (`Scharffenstein!Karl von`), groups unknown persons at the end under `Unknown`, and **double-indexes** persons with a differing married name (under both birth and married surname).
+* **Branch overview table:** Inserts a summary table of all exported branches with page references at the start of `export/stammfolge.tex`.
+* **Branch heading style:** Choose between *With code & progenitor* (e.g. `Dülmen Line [12] — Name`) or *Branch name only* (falling back automatically if no custom name is set).
+* **Transition after intro files:** Choose whether branch entries start on a fresh page after a chapter introduction (*Page break before entries*) or continue directly below (*Flowing*).
+
+##### 4. Mode Switcher: Standard Mode vs. Expert Mode (AST Mask)
+* In **Standard Mode**, configure all output options with dropdowns and checkboxes; the underlying LaTeX masks are compiled automatically.
+* In **Expert Mode**, edit the AST formatting masks directly. If you make manual edits and later switch back to Standard Mode, a **confirmation warning** protects your custom masks from accidental overwrite.
+
+##### 5. Standard Mode (All 3 Sections at a Glance)
+
+* **Lineage Code & Name Display:**
+  * *Code style:* Square brackets (`[121]`), trailing dot (`121.`), or hidden.
+  * *Name style:* *Surname, Given Name*, *Given Name Surname*, or *Surname in Small Caps* (`\textsc{...}`).
+  * *Alternate names (call, farm, married names & SPFX):* 3-stage dropdown with a context-sensitive hint right below:
+
+  | Level | Main Person | Spouse / Partner |
+  | :--- | :--- | :--- |
+  | **Off** *(primary name only)* | Primary name only, no annotations | Primary name only, no annotations |
+  | **Compact (Genealogical)** | Italicized call name, quoted nickname, regular `SPFX` before small caps, farm/AKA name (`aka`), differing/hyphenated married names (`married name:` / `m.`) | Birth name + call/nick/farm name/`SPFX`, prior marriages (`wid.`/`div.`), hyphenated and differing married names (`married name:`); standard adoption of the lineage surname is not repeated redundantly |
+  | **Detailed (Explicit)** | Identical to *Compact* | Like *Compact*, additionally states adoption of the lineage surname (`m. …`) and, from 1976 onward, an explicitly kept birth name (`keeps birth name`) |
+
+* **Person Fields in Entry:**
+  * *Parent hint (`Son/Daughter of …`):* 3-stage dropdown — **Off**, **For multiple marriages / unmarried** (disambiguation only), or **For all entries**. Parent references always use birth names and never create duplicate index entries.
+  * *12 toggleable fields:* Vital dates (`*`, `†`), baptism (`≈`), burial (`▭`), occupation, residence, religion, children count, notes, GEDCOM ID (`XREF`), implex notice (pedigree collapse with page reference), branch continuation reference (jump target to split branches), and branch short code (`short_code`).
+
+* **Partner & Spouse Row:**
+  * *Automatic symbol mapping:* Marriages automatically use `⚭` (or `⚮` when divorced) and unmarried partnerships (`1 NO MARR`) automatically use `⚯`.
+  * *7 options:* Partner vital dates, partner occupation, marriage date & place *(marriage only, `⚭`)*, divorce *(marriage only, `⚮`)*, separation *(unmarried only, `sep. …`)*, lineage cross-reference (if the partner also appears in the tree), and **Leading divorce symbol (`⚮`, marriage only) & semicolon separator** (places `⚮` at the start of divorced rows and separates partner vital dates from marriage details with `;`).
+
+##### 6. Expert Mode (AST Mask Editor)
+* **Person entry mask (3 slots):** Dedicated inputs for lineage code (`#3`), name (`#4`), and details (`#5`).
+* **Partner & spouse mask:** Controls the layout of each partner row (`{ehepartner}`).
+* **Formatting & symbol toolbar:** One-click wrappers (`\textbf`, `\textit`, `\textsc`, `\underline`, `\newline`, `\quad`) plus symbol buttons for `*`, `≈`, `⚭`, `⚮`, `⚯`, and `†`.
+* **Variable & condition popovers (`➕` / `⚡`):** Provide all supported tokens—including `{name_formatiert}`, `{rufname}`, `{genannt_name}`, `{adelszusatz}`, `{ehenamen_zusatz}`, `{stamm_kuerzel}`, `{partner_name_formatiert}`, `{partner_namenszusatz}`, `{verbindung_symbol}`, `{partner_nichtehelich}`, `{trennung}`, and `{trennungsdatum}`—alongside conditional blocks (`{if ...}`, `{elseif ...}`, `{else}`, `{endif}`) and shorthand expressions like `{, ?beruf}`, `{, ?scheidung}`, or `{, ?trennung}` that only emit punctuation when the value is non-empty.
+
+---
+
+#### 2.6.5.2 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)
 
 ##### What is a .tex file?
 A `.tex` file is a plain-text source document for the **LaTeX** typesetting system. Unlike word processors such as Microsoft Word, LaTeX strictly separates content from layout and calculates margins, typography, hyphenation, and indexes automatically.

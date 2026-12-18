@@ -30,6 +30,33 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const { dateFormat } = useDateFormat();
 
+type AlternateNameMode = 'off' | 'compact' | 'explicit';
+
+const alternateNameMode = computed<AlternateNameMode>({
+  get() {
+    if (!props.template.standardOptions.showAlternateNames) return 'off';
+    return props.template.standardOptions.explicitNameMode ? 'explicit' : 'compact';
+  },
+  set(mode: AlternateNameMode) {
+    if (mode === 'off') {
+      props.template.standardOptions.showAlternateNames = false;
+      props.template.standardOptions.explicitNameMode = false;
+    } else if (mode === 'compact') {
+      props.template.standardOptions.showAlternateNames = true;
+      props.template.standardOptions.explicitNameMode = false;
+    } else {
+      props.template.standardOptions.showAlternateNames = true;
+      props.template.standardOptions.explicitNameMode = true;
+    }
+  },
+});
+
+const alternateNameModeHintKey = computed(() => {
+  if (alternateNameMode.value === 'explicit') return 'export_latex_std_alt_names_hint_explicit';
+  if (alternateNameMode.value === 'compact') return 'export_latex_std_alt_names_hint_compact';
+  return 'export_latex_std_alt_names_hint_off';
+});
+
 const latexTemplateSaveName = ref<string>(props.template.name || '');
 const modalPreviewMode = ref<'visual' | 'source'>('visual');
 const showExpertOverwriteWarn = ref(false);
@@ -543,22 +570,14 @@ function insertTokenIntoSpouseMask(token: string) {
                   </select>
                 </div>
               </div>
-              <div class="std-toggles-grid mt-xs">
-                <label class="export-checkbox-label compact">
-                  <input type="checkbox" v-model="template.standardOptions.showAlternateNames" />
-                  <span>{{ t('export_latex_std_fld_alt_names') }}</span>
-                </label>
-                <label
-                  class="export-checkbox-label compact"
-                  :class="{ disabled: !template.standardOptions.showAlternateNames }"
-                >
-                  <input
-                    type="checkbox"
-                    v-model="template.standardOptions.explicitNameMode"
-                    :disabled="!template.standardOptions.showAlternateNames"
-                  />
-                  <span>{{ t('export_latex_std_fld_explicit_names') }}</span>
-                </label>
+              <div class="param-col mt-xs">
+                <label class="mini-lbl">{{ t('export_latex_std_alt_names_mode_lbl') }}</label>
+                <select v-model="alternateNameMode" class="export-dropdown compact">
+                  <option value="off">{{ t('export_latex_std_alt_names_off') }}</option>
+                  <option value="compact">{{ t('export_latex_std_alt_names_compact') }}</option>
+                  <option value="explicit">{{ t('export_latex_std_alt_names_explicit') }}</option>
+                </select>
+                <span class="alt-name-mode-hint">{{ t(alternateNameModeHintKey) }}</span>
               </div>
             </div>
 
@@ -571,6 +590,7 @@ function insertTokenIntoSpouseMask(token: string) {
                   <option value="disambiguate">{{ t('export_latex_std_parent_hint_disambiguate') }}</option>
                   <option value="all">{{ t('export_latex_std_parent_hint_all') }}</option>
                 </select>
+                <span class="alt-name-mode-hint">{{ t('export_latex_std_parent_hint_note') }}</span>
               </div>
               <div class="std-toggles-grid">
                 <label class="export-checkbox-label compact">
@@ -1574,6 +1594,14 @@ function insertTokenIntoSpouseMask(token: string) {
 .latex-modal-visual-scroll :deep(.preview-spfx),
 .latex-modal-visual-scroll :deep(.preview-alt-name) {
   font-weight: 400;
+}
+
+.alt-name-mode-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: #64748b;
 }
 
 .latex-modal-visual-scroll :deep(.preview-sf) {

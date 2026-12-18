@@ -51,7 +51,8 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
     - [2.6.3 Interaktive HTML-Chronik für den Webbrowser](#263-interaktive-html-chronik-für-den-webbrowser)
     - [2.6.4 Stammbaum-Bilder exportieren (PNG / JPG / SVG)](#264-stammbaum-bilder-exportieren-png--jpg--svg)
     - [2.6.5 Druckfertige Buchchroniken mit LaTeX erzeugen](#265-druckfertige-buchchroniken-mit-latex-erzeugen)
-      - [2.6.5.1 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)](#2651-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)
+      - [2.6.5.1 Erscheinungsbild & Textmaske (LaTeX) im Detail](#2651-erscheinungsbild--textmaske-latex-im-detail)
+      - [2.6.5.2 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)
   - [2.7 Forschungsassistent & Lücken-Finder](#27-forschungsassistent--lücken-finder)
     - [2.7.1 Automatische Lückenerkennung & genealogische Heuristiken](#271-automatische-lückenerkennung--genealogische-heuristiken)
     - [2.7.2 Kontextuelle Recherche-Empfehlungen & konfigurierbare Online-Archiv-Suche](#272-kontextuelle-recherche-empfehlungen--konfigurierbare-online-archiv-suche)
@@ -775,9 +776,7 @@ Das **2+1-Modell** trennt automatisch generierte Daten strikt von Ihren eigenen 
 1. Wählen Sie den Reiter **„Druckformat (LaTeX)“**.
 2. Wählen Sie unter **„Datenquelle & Linienführung“** Ihren Ausgangspunkt (**Stammahn**, gespeicherter Arbeitsstand aus dem **Design Studio** oder **Andere Linie**), die Linienführung (*Patrilinear*, *Matrilinear*, *Ältester Zweig*) und die gewünschte Generationstiefe. Alle Einstellungen werden automatisch pro Stammahn in Ihrem Projekt gespeichert.
 3. Verwalten Sie im Bereich **„Stämme & Substämme“** optional die zu exportierenden Zweige, vergeben Sie Namen und Kürzel (`short_code`) oder legen Sie direkt per Klick eigene Intro-Dateien (`texte/intros/...`) an.
-4. Öffnen Sie **„⚙️ Erscheinungsbild & Textmaske“**:
-   * Im **Standard-Modus** steuern Sie übersichtlich u. a. **Alternative Namen** (Ruf-, Hof-, Ehenamen & `SPFX`), **Expliziten Namensmodus** (*verh.* / *Geburtsname beibehalten*), **Eltern-Hinweis** (*Aus*, *Bei Mehrfachehen / nicht-ehelich* oder *Für alle Einträge*), **Partner- & Ehezeile** (Ehen `⚭`/`⚮`, optional führendes Scheidungssymbol mit Semikolon, sowie nicht-eheliche Partnerschaften `⚯` inkl. Trennung `getr.`), Stamm-Kürzel-Anzeige (`{stamm_kuerzel}` / `{stamm_name}`), Generations-Badges, Stamm-Übersichtstabelle, Index-Register und den **Intro-Seitenumbruch** (*Seitenumbruch vor den Einträgen* vs. *Fließend*).
-   * Im **Experten-Modus** lassen sich eigene AST-Formatierungsmasken samt bedingter `@if`-Logik und Platzhaltern (inkl. `{trennung}`, `{trennungsdatum}`, `{, ?scheidung}`, `{, ?trennung}`) direkt bearbeiten und als eigene Vorlage speichern.
+4. Öffnen Sie **„⚙️ Erscheinungsbild & Textmaske“**, um eine Vorlage zu wählen oder Darstellung, Namensregeln, Felder, Register und optional eigene AST-Masken einzurichten – alle Optionen dieses Dialogs sind detailliert in [Kapitel 2.6.5.1](#2651-erscheinungsbild--textmaske-latex-im-detail) beschrieben.
 5. **Buchverzeichnis synchronisieren (empfohlen):** Wählen Sie Ihren Projektordner:
    * LineageGraph erkennt automatisch, ob bereits eine (auch umbenannte) Master-`.tex`-Datei vorhanden ist. Falls noch keine existiert, erstellen Sie sie bequem unter beliebigem Dateinamen über **„Starter-Projekt (Master .tex) anlegen…“**.
    * Starten Sie den **Sync nach `export/`**: Neue oder aktualisierte Dateien unter `export/` werden geschrieben; optional werden nicht mehr benötigte `stamm_*.tex`-Dateien bereinigt. Ihre Master-Datei und Ihre Dateien in `texte/intros/` bleiben unangetastet. Alternativ nutzen Sie den **Einmal-Export** für ein eigenständiges Gesamtpaket.
@@ -787,7 +786,61 @@ Ein klar strukturiertes, beliebig oft aktualisierbares LaTeX-Buchprojekt, bei de
 
 ---
 
-#### 2.6.5.1 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)
+#### 2.6.5.1 Erscheinungsbild & Textmaske (LaTeX) im Detail
+
+Über die Schaltfläche **„⚙️ Erscheinungsbild & Textmaske“** öffnen Sie das Konfigurationsmodal für den Satz Ihres Familienbuchs. Es steuert sowohl das visuelle Erscheinungsbild als auch den genauen Inhalt jedes Personen- und Partnereintrags.
+
+##### 1. Fensteraufbau & Live-Vorschau
+* **Linke Spalte:** Enthält alle Einstellungen (Vorlagen, Satzmaße, Buch-Elemente sowie Standard- oder Experten-Modus).
+* **Rechte Spalte (Live-Vorschau):** Zeigt jede Änderung sofort an einem realistischen Beispiel-Familienauszug (inkl. Rufname, Hofname, Doppelname, Mehrfachehe und nicht-ehelicher Verbindung) und übernimmt automatisch das in den App-Einstellungen gewählte **Datumsformat**. Über den Umschalter oben rechts wechseln Sie jederzeit zwischen **Visueller Vorschau** (gerendertes Buchblatt) und **LaTeX-Quelltext** (`\genealogieEintrag`, `\genealogieEhe`, `\lgIndexPerson`).
+
+##### 2. Vorlagen-Management
+* **Eingebaute Standard-Vorlagen:** Wählen Sie fertige Stilprofile, darunter das besonders umfangreiche Familienbuch-Preset **„Familienbuch (Alternativnamen & DIN-Register)“** (Kapitälchen-Nachnamen, genealogische Alternativnamen, Eltern-Hinweis für alle Einträge, führendes Scheidungssymbol mit Semikolon-Trenner und DIN-5007-Register).
+* **Eigene Vorlagen:** Über den Namen, **Speichern**, **Neu anlegen (`➕`)** und **Löschen (`🗑️`)** sichern Sie eigene Stilprofile dauerhaft in Ihrem Projekt, ohne eingebaute Vorlagen zu überschreiben.
+
+##### 3. Genealogie-Satzmaße & Buch-Elemente
+* **Generationeneinrückung (`em`):** Steuert den horizontalen Einzug pro Generationsebene.
+* **Eintragsabstand (`em`):** Definiert den Basis-Zeilenabstand zwischen Einträgen. Feinanpassungen für tiefere, gleiche, rückspringende Generationen sowie Ehezeilen lassen sich über die kommentierten Multiplikatoren (`\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`) in `export/lineagegraph-format.tex` steuern.
+* **Generations-Badge:** Blendet pro Eintrag eine dezente Markierung wie `[Gen. 2]` ein.
+* **Personen- & Ortsregister:** Schreibt automatisch `\lgIndexPerson`- und `\lgIndexPlace`-Einträge für `imakeidx`/`makeindex`. Das Personenregister sortiert streng nach **DIN 5007 Variante 2** (`ä→ae`, `ö→oe`, `ü→ue`, `ß→ss`), stellt Namenspräfixe (`SPFX`) nach dem Vornamen ein (`Scharffenstein!Karl von`), führt unbekannte Personen gesammelt unter `Unbekannt` am Ende und indiziert Personen mit abweichendem Ehenamen **doppelt** (unter Geburts- und Ehename).
+* **Stamm-Übersichtstabelle:** Erzeugt am Anfang von `export/stammfolge.tex` eine kompakte Übersicht aller exportierten Stämme mit Seitenverweisen.
+* **Stil der Stamm-Überschriften:** Wählen Sie zwischen *Mit Code & Stammvater* (z. B. `Dülmener Linie [12] — Name`) oder *Nur Stammname* (mit automatischem Fallback, falls kein Eigenname vergeben ist).
+* **Übergang nach Intro-Dateien:** Legt fest, ob die eigentlichen Stamm-Einträge nach einer vorhandenen Kapitel-Einleitung auf einer neuen Seite beginnen (*Seitenumbruch vor den Einträgen*) oder direkt darunter weiterlaufen (*Fließend*).
+
+##### 4. Modus-Umschalter: Standard-Modus vs. Experten-Modus (AST-Maske)
+* Im **Standard-Modus** steuern Sie alle Angaben bequem über Dropdowns und Checkboxen; die zugrunde liegenden LaTeX-Masken werden automatisch erzeugt.
+* Im **Experten-Modus** bearbeiten Sie die AST-Formatierungsmasken direkt. Wenn Sie dort manuelle Änderungen vornehmen und anschließend zurück in den Standard-Modus wechseln, schützt eine **Warnmeldung** Ihre manuellen Masken vor versehentlichem Überschreiben.
+
+##### 5. Standard-Modus (alle 3 Sektionen im Überblick)
+
+* **Ordnungscode & Namensdarstellung:**
+  * *Code-Stil:* Eckige Klammern (`[121]`), Punkt (`121.`) oder ohne Code.
+  * *Namensdarstellung:* *Nachname, Vorname*, *Vorname Nachname* oder *Nachname in Kapitälchen* (`\textsc{...}`).
+  * *Alternativnamen (Ruf-, Hof-, Ehenamen & SPFX):* 3-stufiges Dropdown mit kontextsensitiver Erklärung direkt im Dialog:
+
+  | Stufe | Stammperson | Ehepartner / Partner |
+  | :--- | :--- | :--- |
+  | **Aus** *(nur Primärname)* | Nur Primärname ohne Zusätze | Nur Primärname ohne Zusätze |
+  | **Kompakt (Genealogisch)** | Kursiver Rufname, Spitzname in Anführungszeichen, `SPFX` normal vor Kapitälchen, Hofname (`gen.`), abweichende/Doppel-Ehenamen (`Ehename:` bzw. `verh.`) | Geburtsname + Ruf-/Spitz-/Hofname/`SPFX`, Vor-Ehen (`verw.`/`gesch.`), Doppel- und abweichende Ehenamen (`Ehename:`); klassische Übernahme des Stammnamens wird nicht redundant wiederholt |
+  | **Ausführlich (Explizit)** | Identisch zu *Kompakt* | Wie *Kompakt*, nennt zusätzlich explizit die Übernahme des Stammnamens (`verh. …`) sowie ab 1976 einen beibehaltenen Geburtsnamen (`behält Geburtsnamen`) |
+
+* **Personendaten im Eintrag:**
+  * *Eltern-Hinweis (`Sohn/Tochter von …`):* 3-stufig wählbar — **Aus**, **Bei Mehrfachehe / unverheiratet** (nur zur eindeutigen Zuordnung) oder **Bei allen Einträgen**. Elternverweise nutzen stets die Geburtsnamen und erzeugen keine doppelten Registereinträge.
+  * *12 einblendbare Feld-Optionen:* Lebensdaten (`*`, `†`), Taufe (`≈`), Beerdigung (`▭`), Beruf, Wohnort, Religion/Konfession, Kinderanzahl, Notizen, GEDCOM-ID (`XREF`), Implex-Verweis (Ahnenschwund mit Seitenzahl), Stamm-Fortführungsverweis (Sprungziel auf ausgelagerte Stämme) und Stamm-Kürzel (`short_code`).
+
+* **Partner- & Ehepartner-Zeile:**
+  * *Automatisches Symbol-Mapping:* Ehen werden automatisch mit `⚭` (bzw. `⚮` bei Scheidung) und nicht-eheliche Verbindungen (`1 NO MARR`) mit `⚯` ausgegeben.
+  * *7 Optionen:* Lebensdaten des Partners, Beruf des Partners, Heiratsdatum & -ort *(nur Ehe, `⚭`)*, Scheidung *(nur Ehe, `⚮`)*, Trennung *(nur nicht-ehelich, `getr. …`)*, Stamm-Querverweis (falls der Partner selbst im Baum steht) sowie **Scheidungssymbol (`⚮`) führend (nur Ehe) & Semikolon-Trenner** (setzt `⚮` direkt an den Zeilenanfang geschiedener Ehen und trennt Partner-Lebensdaten per `;` von den gemeinsamen Ehedaten).
+
+##### 6. Experten-Modus (AST-Masken-Editor)
+* **Personeneintrag-Maske (3 Slots):** Getrennte Felder für Ordnungscode (`#3`), Name (`#4`) und Details (`#5`).
+* **Partner- & Ehepartner-Maske:** Definiert das Layout jeder Partnerzeile (`{ehepartner}`).
+* **Formatierungs- & Symbolleiste:** Ein-Klick-Formatierungen (`\textbf`, `\textit`, `\textsc`, `\underline`, `\newline`, `\quad`) sowie direkte Einfüge-Buttons für die Genealogie-Symbole `*`, `≈`, `⚭`, `⚮`, `⚯` und `†`.
+* **Variablen- & Bedingungs-Popovers (`➕` / `⚡`):** Bieten alle verfügbaren Platzhalter — darunter `{name_formatiert}`, `{rufname}`, `{genannt_name}`, `{adelszusatz}`, `{ehenamen_zusatz}`, `{stamm_kuerzel}`, `{partner_name_formatiert}`, `{partner_namenszusatz}`, `{verbindung_symbol}`, `{partner_nichtehelich}`, `{trennung}` und `{trennungsdatum}` — sowie fertige Bedingungsbausteine (`{if ...}`, `{elseif ...}`, `{else}`, `{endif}`) und Kurzschreibweisen wie `{, ?beruf}`, `{, ?scheidung}` oder `{, ?trennung}`, die Trennzeichen nur bei vorhandenem Wert ausgeben.
+
+---
+
+#### 2.6.5.2 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)
 
 ##### Was ist eine .tex-Datei?
 Eine Datei mit der Endung `.tex` ist ein Quelltextdokument für das professionelle Schriftsatz-System **LaTeX**. Im Unterschied zu Textverarbeitungsprogrammen wie Microsoft Word trennt LaTeX Inhalt und Gestaltung strikt voneinander: Das System berechnet Absätze, Schrifthierarchien, Umbrüche und Registereinträge nach präzisen typografischen Regeln.
