@@ -24,14 +24,30 @@ function readRegisteredLocales() {
   return codes;
 }
 
+const HTML_UNESCAPE_MAP = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+};
+
+function stripHtmlTags(text) {
+  let current = text;
+  let previous;
+  do {
+    previous = current;
+    current = current.replace(/<[^>]*>/g, '');
+  } while (current !== previous);
+  return current;
+}
+
+function unescapeHtmlEntities(text) {
+  return text.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => HTML_UNESCAPE_MAP[entity]);
+}
+
 function githubSlug(rawText, seen) {
-  const plain = rawText
-    .replace(/<[^>]*>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+  const plain = unescapeHtmlEntities(stripHtmlTags(rawText))
     .trim()
     .toLowerCase();
 
@@ -59,7 +75,7 @@ function analyzeGuideFile(filePath) {
     renderer: {
       heading({ tokens, depth }) {
         const renderedInline = this.parser.parseInline(tokens);
-        const cleanText = renderedInline.replace(/<[^>]*>/g, '').trim();
+        const cleanText = stripHtmlTags(renderedInline).trim();
         const id = githubSlug(cleanText, seenSlugs);
         headings.push({ depth, text: cleanText, id });
 

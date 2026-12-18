@@ -47,6 +47,28 @@ const ALERT_LABELS: Record<string, Record<string, string>> = {
   },
 };
 
+const HTML_UNESCAPE_MAP: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+};
+
+function stripHtmlTags(text: string): string {
+  let current = text;
+  let previous: string;
+  do {
+    previous = current;
+    current = current.replace(/<[^>]*>/g, '');
+  } while (current !== previous);
+  return current;
+}
+
+function unescapeHtmlEntities(text: string): string {
+  return text.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => HTML_UNESCAPE_MAP[entity]);
+}
+
 /**
  * GitHub-kompatible Slug-Erzeugung (entspricht github-slugger):
  * - entfernt HTML-Tags (z. B. <a id="glossar-..."></a>)
@@ -54,13 +76,7 @@ const ALERT_LABELS: Record<string, Record<string, string>> = {
  * - ersetzt jedes Leerzeichen durch '-' (behält '--' bei z. B. " & ")
  */
 function githubSlug(rawText: string, seen: Map<string, number>): string {
-  const plain = rawText
-    .replace(/<[^>]*>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+  const plain = unescapeHtmlEntities(stripHtmlTags(rawText))
     .trim()
     .toLowerCase();
 
@@ -152,7 +168,7 @@ function compileUserGuide(
     renderer: {
       heading({ tokens, depth }: Tokens.Heading): string {
         const renderedInline = this.parser.parseInline(tokens);
-        const cleanText = renderedInline.replace(/<[^>]*>/g, '').trim();
+        const cleanText = stripHtmlTags(renderedInline).trim();
         const id = githubSlug(cleanText, seenSlugs);
 
         // Das allererste H1 ist der Dokument-Haupttitel und wird in der Toolbar angezeigt,
