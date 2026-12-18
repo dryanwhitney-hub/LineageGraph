@@ -1,4 +1,4 @@
-# User Guide: LineageGraph (Froning Family Chronicle)
+# User Guide: LineageGraph
 
 **Welcome to LineageGraph!**  
 This guide walks you step by step through every feature of the application. LineageGraph is a modern, user-friendly desktop program for recording, visualizing, analyzing, and publishing your family history.

@@ -1,16 +1,16 @@
 # Technical Specification & Traceability (SPEC)
 
-**System:** LineageGraph (Froning Family Chronicle)  
+**System:** LineageGraph  
 **Document Version:** 3.4.0  
 **Status:** Released Current State  
 **Date:** December 17, 2026  
-**Referenced Documents:** [REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md), [Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md)
+**Referenced Documents:** [REQ.md](./REQ.md), [Architecture.md](./Architecture.md)
 
 ---
 
 ## 1. Introduction & Traceability
 
-This document translates the functional requirements specified in [REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md) into exact technical specifications. Each `SPEC-ID` maps directly to its corresponding `REQ-ID` and documents the architectural layer, affected source files, and concrete algorithmic and data-model implementation.
+This document translates the functional requirements specified in [REQ.md](./REQ.md) into exact technical specifications. Each `SPEC-ID` maps directly to its corresponding `REQ-ID` and documents the architectural layer, affected source files, and concrete algorithmic and data-model implementation.
 
 ---
 
@@ -19,58 +19,58 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.1 Domain: Family Tree & Workspace Management (TRM)
 
 #### SPEC-TRM-001 -> REQ-TRM-001
-- **Functional Requirement:** Multi-Tree Management & Switching ([REQ-TRM-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-001-multi-tree-management--switching))
+- **Functional Requirement:** Multi-Tree Management & Switching ([REQ-TRM-001](./REQ.md#req-trm-001-multi-tree-management--switching))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`get_trees`, `get_active_tree`, `switch_tree`, `resolve_initial_tree_name`, `persist_last_active_tree`, `StorageConfigFile`)
-  - Vue Composable: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`handleTreeSwitch`, `initTrees`, `onImportModalCompleted`)
-  - UI Component: [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`get_trees`, `get_active_tree`, `switch_tree`, `resolve_initial_tree_name`, `persist_last_active_tree`, `StorageConfigFile`)
+  - Vue Composable: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`handleTreeSwitch`, `initTrees`, `onImportModalCompleted`)
+  - UI Component: [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue)
 - **Technical Implementation:**
   `list_tree_names` scans the application data directory (`state.app_dir`), filters `.db` files, and returns a deduplicated, alphabetically sorted list of tree names. `StorageConfigFile` (`storage_config.json` in `default_app_dir`) stores `last_active_tree: Option<String>` alongside `custom_data_dir`. On startup (`run()`), `resolve_initial_tree_name` prefers `last_active_tree` if it exists in `existing_trees` and falls back to `existing_trees.first()`. `switch_tree`, `delete_tree`, `change_storage_directory_internal`, `create_tree_and_import`, `import_gedcom_file`, and `import_encrypted_project` update `last_active_tree` via `persist_last_active_tree` / `save_storage_config`. On the frontend, `initTrees()` queries `get_active_tree` whenever `activeTree` is unset or absent from `trees`, then calls `handleTreeSwitch()` to synchronize all persons, probands, and relations via `usePersons`.
 
 #### SPEC-TRM-002 -> REQ-TRM-002
-- **Functional Requirement:** Two-Step Safe Deletion with File-Lock Protection ([REQ-TRM-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-002-two-step-safe-deletion-with-file-lock-protection))
+- **Functional Requirement:** Two-Step Safe Deletion with File-Lock Protection ([REQ-TRM-002](./REQ.md#req-trm-002-two-step-safe-deletion-with-file-lock-protection))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`delete_tree`, `delete_tree_internal`)
-  - UI Component: [`src/components/modals/DeleteTreeModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/DeleteTreeModal.vue)
-  - Vue Composable: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`startDeleteTree`, `confirmDeleteTree`, `cancelDeleteTree`)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`delete_tree`, `delete_tree_internal`)
+  - UI Component: [`src/components/modals/DeleteTreeModal.vue`](../src/components/modals/DeleteTreeModal.vue)
+  - Vue Composable: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`startDeleteTree`, `confirmDeleteTree`, `cancelDeleteTree`)
 - **Technical Implementation:**
   `delete_tree_internal` flushes the SQLite connection with `PRAGMA wal_checkpoint(TRUNCATE);` and swaps the active database in the mutex to `init_in_memory_database()`, releasing all Windows OS file locks on the physical files. Afterward, `<tree>.db`, `<tree>.db-wal`, `<tree>.db-shm`, `<tree>.db-journal`, and `<tree>.sqlite*` are deleted iteratively using a 5-step retry loop with 100 ms backoff on lock errors. The frontend renders `DeleteTreeModal.vue` at `z-index: 1200` and sets DOM autofocus on the highlighted Cancel button.
 
 #### SPEC-TRM-003 -> REQ-TRM-003
-- **Functional Requirement:** Automatic Fallback & Empty State Handling ([REQ-TRM-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-003-automatic-fallback--empty-state-handling))
+- **Functional Requirement:** Automatic Fallback & Empty State Handling ([REQ-TRM-003](./REQ.md#req-trm-003-automatic-fallback--empty-state-handling))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`create_tree_and_import`)
-  - UI Orchestration: [`src/App.vue`](file:///c:/dev/Froning/app/LineageGraph/src/App.vue)
-  - UI Component: [`src/components/modals/GedcomImportModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/GedcomImportModal.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`create_tree_and_import`)
+  - UI Orchestration: [`src/App.vue`](../src/App.vue)
+  - UI Component: [`src/components/modals/GedcomImportModal.vue`](../src/components/modals/GedcomImportModal.vue)
 - **Technical Implementation:**
   `delete_tree` returns the remaining tree names. If the list is empty, the frontend sets `activeTree = ''`, clears reactive refs (`persons.value = []`, `rootAncestors.value = []`, `selectedPerson.value = null`), and hides the delete button in Settings. Calling `create_tree_and_import` validates the requested tree name, initializes the `.db` file, and imports the GEDCOM stream.
 
 #### SPEC-TRM-004 -> REQ-TRM-004
-- **Functional Requirement:** Application Updates, Version Checks & Multilingual User Guide ([REQ-TRM-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-004-application-updates-version-checks--multilingual-user-guide))
+- **Functional Requirement:** Application Updates, Version Checks & Multilingual User Guide ([REQ-TRM-004](./REQ.md#req-trm-004-application-updates-version-checks--multilingual-user-guide))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`check_internet_connection`, `check_connectivity`, `open_user_guide`, `build_user_guide_url`)
-  - Tauri Plugin & Capabilities: [`src-tauri/tauri.conf.json`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/tauri.conf.json), [`src-tauri/capabilities/default.json`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/capabilities/default.json) (`updater:default`, `opener:default`, `@tauri-apps/plugin-updater`, `@tauri-apps/plugin-opener`)
-  - Frontend Composable & Utility: [`src/composables/useAppUpdater.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useAppUpdater.ts), [`src/utils/releaseNotes.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/releaseNotes.ts) (`renderReleaseNotesHtml`, `formatReleaseDate`)
-  - UI Components: [`src/components/modals/UpdateConfirmModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/UpdateConfirmModal.vue), [`src/components/modals/WhatsNewModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/WhatsNewModal.vue), [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue), [`src/components/UserGuideWindow.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/UserGuideWindow.vue), [`src/App.vue`](file:///c:/dev/Froning/app/LineageGraph/src/App.vue)
-  - User Guide Build Plugin & Sources: [`scripts/vite-plugin-user-guide.ts`](file:///c:/dev/Froning/app/LineageGraph/scripts/vite-plugin-user-guide.ts), [`docs/user-guide/USER_GUIDE.de.md`](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md), [`docs/user-guide/USER_GUIDE.en.md`](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md)
-  - License Artifacts: [`license.txt`](file:///c:/dev/Froning/app/LineageGraph/license.txt), [`THIRD_PARTY_LICENSES.txt`](file:///c:/dev/Froning/app/LineageGraph/THIRD_PARTY_LICENSES.txt), [`scripts/generate-third-party-licenses.mjs`](file:///c:/dev/Froning/app/LineageGraph/scripts/generate-third-party-licenses.mjs)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`check_internet_connection`, `check_connectivity`, `open_user_guide`, `build_user_guide_url`)
+  - Tauri Plugin & Capabilities: [`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json), [`src-tauri/capabilities/default.json`](../src-tauri/capabilities/default.json) (`updater:default`, `opener:default`, `@tauri-apps/plugin-updater`, `@tauri-apps/plugin-opener`)
+  - Frontend Composable & Utility: [`src/composables/useAppUpdater.ts`](../src/composables/useAppUpdater.ts), [`src/utils/releaseNotes.ts`](../src/utils/releaseNotes.ts) (`renderReleaseNotesHtml`, `formatReleaseDate`)
+  - UI Components: [`src/components/modals/UpdateConfirmModal.vue`](../src/components/modals/UpdateConfirmModal.vue), [`src/components/modals/WhatsNewModal.vue`](../src/components/modals/WhatsNewModal.vue), [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue), [`src/components/UserGuideWindow.vue`](../src/components/UserGuideWindow.vue), [`src/App.vue`](../src/App.vue)
+  - User Guide Build Plugin & Sources: [`scripts/vite-plugin-user-guide.ts`](../scripts/vite-plugin-user-guide.ts), [`docs/user-guide/USER_GUIDE.de.md`](./user-guide/USER_GUIDE.de.md), [`docs/user-guide/USER_GUIDE.en.md`](./user-guide/USER_GUIDE.en.md)
+  - License Artifacts: [`license.txt`](../license.txt), [`THIRD_PARTY_LICENSES.txt`](../THIRD_PARTY_LICENSES.txt), [`scripts/generate-third-party-licenses.mjs`](../scripts/generate-third-party-licenses.mjs)
 - **Technical Implementation:**
   `check_connectivity` executes non-blocking TCP connection probes via `std::net::TcpStream::connect_timeout` (1500 ms) against DNS/HTTPS endpoints (`1.1.1.1:53`, `8.8.8.8:53`, `github.com:443`) inside `tauri::async_runtime::spawn_blocking`. When online, `useAppUpdater.checkForUpdates` calls `check()` from `@tauri-apps/plugin-updater` to compare release metadata (`latest.json` on GitHub Releases). Startup checks (`onMounted` in `App.vue`) run silently; manual checks in `SettingsModal.vue` ("ℹ️ About LineageGraph") give immediate UI feedback. When an update is available, `UpdateConfirmModal.vue` presents version, release date, and changelog, downloading and running the Windows NSIS installer via `downloadAndInstall` only upon explicit confirmation. After a version upgrade, `WhatsNewModal.vue` displays release notes using `renderReleaseNotesHtml` (XSS-escaped Markdown).
   In "About LineageGraph", users can also inspect the proprietary license (`license.txt`) and third-party notices (`THIRD_PARTY_LICENSES.txt`, generated via `npm run licenses:generate`). For the User Guide, `open_user_guide` opens a standalone Tauri window (`index.html?view=user-guide`, `UserGuideWindow.vue`). `vite-plugin-user-guide.ts` compiles all files matching `docs/user-guide/USER_GUIDE.<locale>.md` into lazy per-locale chunks (`virtual:user-guide`). `UserGuideWindow.vue` opens in `currentAppLocale` with automatic English (`en`) fallback and provides an in-memory, non-persistent language switcher in its toolbar alongside the header `📖 User Guide` button.
 
 #### SPEC-TRM-005 -> REQ-TRM-005
-- **Functional Requirement:** Configurable Storage Location & Peer Synchronization ([REQ-TRM-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-005-configurable-storage-location--peer-synchronization))
+- **Functional Requirement:** Configurable Storage Location & Peer Synchronization ([REQ-TRM-005](./REQ.md#req-trm-005-configurable-storage-location--peer-synchronization))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`get_storage_info`, `inspect_storage_directory`, `change_storage_directory`, `poll_storage_sync_state`, `close_peer_session`, `open_storage_directory`, `StorageInfoDto`, `TargetDirInspectionDto`, `StorageSyncStateDto`), [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`is_network_path`)
-  - UI Components: [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue), [`src/App.vue`](file:///c:/dev/Froning/app/LineageGraph/src/App.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`get_storage_info`, `inspect_storage_directory`, `change_storage_directory`, `poll_storage_sync_state`, `close_peer_session`, `open_storage_directory`, `StorageInfoDto`, `TargetDirInspectionDto`, `StorageSyncStateDto`), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`is_network_path`)
+  - UI Components: [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue), [`src/App.vue`](../src/App.vue)
 - **Technical Implementation:**
   `inspect_storage_directory` verifies path existence, write permissions, network-path heuristics (`is_network_path` for UNC paths and mapped drives), and existing `.db` files. `change_storage_directory` flushes the WAL, closes the SQLite connection, moves/copies/switches to the target directory, and persists the path configuration; if unreachable, fallback to `default_data_dir` activates (`is_fallback_active`, `storage_warning`). On network shares, `db.rs` switches SQLite to `PRAGMA journal_mode = DELETE`. At runtime, `App.vue` polls `poll_storage_sync_state`, detecting external edits via `genealogy_fingerprint` and `design_doc_timestamps` (triggering automatic reloads in `DesignTree.vue`), while exchanging active `PeerSessionDto` entries with configurable `peerDisplayName`. `close_peer_session` cleans up the session file on exit.
 
 #### SPEC-TRM-006 -> REQ-TRM-006
-- **Functional Requirement:** Local Tree Backups & Full Database Archive ([REQ-TRM-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-trm-006-local-tree-backups--full-database-archive))
+- **Functional Requirement:** Local Tree Backups & Full Database Archive ([REQ-TRM-006](./REQ.md#req-trm-006-local-tree-backups--full-database-archive))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`list_tree_backups`, `create_tree_backup`, `restore_tree_backup`, `delete_tree_backup`, `backup_all_databases`, `TreeBackupInfoDto`)
-  - UI Component: [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`list_tree_backups`, `create_tree_backup`, `restore_tree_backup`, `delete_tree_backup`, `backup_all_databases`, `TreeBackupInfoDto`)
+  - UI Component: [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue)
 - **Technical Implementation:**
   `create_tree_backup` runs `wal_checkpoint(TRUNCATE)` and saves a timestamped snapshot of the active `.db` file in the backup subfolder. `list_tree_backups` returns metadata (`TreeBackupInfoDto`), `delete_tree_backup` removes snapshots, and `restore_tree_backup` safely detaches the active connection, restores the backup file, and reloads the database. `backup_all_databases` copies all `.db` files in the current storage directory into a chosen target directory.
 
@@ -79,55 +79,55 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.2 Domain: Person & Relationship Master Data (DAT)
 
 #### SPEC-DAT-001 -> REQ-DAT-001
-- **Functional Requirement:** Person Entry & Incremental XREF Generation ([REQ-DAT-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-001-person-entry--incremental-xref-generation))
+- **Functional Requirement:** Person Entry & Incremental XREF Generation ([REQ-DAT-001](./REQ.md#req-dat-001-person-entry--incremental-xref-generation))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`get_next_individual_id`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`add_person`, `get_next_person_id`)
-  - UI Modal: [`src/components/modals/AddPersonModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/AddPersonModal.vue)
-  - Vue Composable: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`handleAddPerson`, `calculateNextIdFromPersons`)
+  - Rust Backend: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`get_next_individual_id`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`add_person`, `get_next_person_id`)
+  - UI Modal: [`src/components/modals/AddPersonModal.vue`](../src/components/modals/AddPersonModal.vue)
+  - Vue Composable: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`handleAddPerson`, `calculateNextIdFromPersons`)
 - **Technical Implementation:**
   `get_next_individual_id` parses existing IDs from `individuals`, extracts prefixes and numeric suffixes (`@I12@` → `I`, `12`), and computes the maximum. On creation (`add_person`), the record is inserted into `individuals` (supporting sex `M`, `F`, `X`, `U`), and when a relation (`child`, `parent`, `spouse`, or `unmarried_partner`) is provided, corresponding rows in `families` (with `is_unmarried = 1` / GEDCOM 7.0 `1 NO MARR` for unmarried partners) and `parent_child` are created atomically.
 
 #### SPEC-DAT-002 -> REQ-DAT-002
-- **Functional Requirement:** Tabular Batch Editing & Validation Engine ([REQ-DAT-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-002-tabular-batch-editing--validation-engine))
+- **Functional Requirement:** Tabular Batch Editing & Validation Engine ([REQ-DAT-002](./REQ.md#req-dat-002-tabular-batch-editing--validation-engine))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`update_persons_batch`, `update_persons_batch_internal`, `is_valid_gedcom_xref`)
-  - Vue Component: [`src/components/table/PersonTableView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/table/PersonTableView.vue)
-  - Vue Composable: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`saveChanges`, `editedPersons`)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`update_persons_batch`, `update_persons_batch_internal`, `is_valid_gedcom_xref`)
+  - Vue Component: [`src/components/table/PersonTableView.vue`](../src/components/table/PersonTableView.vue)
+  - Vue Composable: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`saveChanges`, `editedPersons`)
 - **Technical Implementation:**
   `PersonTableView` buffers edits in `editedPersons` (blocking inline edits on `RESN: LOCKED` rows unless unlocked in the details drawer) and provides an inline popover (`openAltNamePopover`) for adding/editing `person_names`. Clicking Save sends `updates: Vec<PersonUpdate>` via IPC to `update_persons_batch`. The backend validates target IDs via `is_valid_gedcom_xref`. When `original_id != person.id`, `rename_person_references` cascades the rename across `families` (`husband_id`, `wife_id`), `parent_child` (`child_id`), `events` (`owner_id`), `person_names`, `associations`, `external_ids`, `root_ancestors`, `lineage_branches`, and design tables inside a single transaction.
 
 #### SPEC-DAT-003 -> REQ-DAT-003
-- **Functional Requirement:** Parent-Child Linking with Cycle & Recursion Detection ([REQ-DAT-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-003-parent-child-linking-with-cycle--recursion-detection))
+- **Functional Requirement:** Parent-Child Linking with Cycle & Recursion Detection ([REQ-DAT-003](./REQ.md#req-dat-003-parent-child-linking-with-cycle--recursion-detection))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`check_parent_recursion`, `update_person_parents`)
-  - UI Component: [`src/components/details/PersonDetailsDrawer.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/details/PersonDetailsDrawer.vue)
-  - Vue Composable: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`savePersonParents`)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`check_parent_recursion`, `update_person_parents`)
+  - UI Component: [`src/components/details/PersonDetailsDrawer.vue`](../src/components/details/PersonDetailsDrawer.vue)
+  - Vue Composable: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`savePersonParents`)
 - **Technical Implementation:**
   `check_parent_recursion` runs an iterative BFS (`VecDeque`) over the proposed parent's ancestors. Reaching the child's ID fails the check (`Err("Recursion detected")`). On success, `update_person_parents` updates or creates the parent family in `parent_child` (preserving GEDCOM 7.0 `pedigree`, `pedigree_phrase`, and `status`) / `families` and triggers `calculate_henry_codes_internal`.
 
 #### SPEC-DAT-004 -> REQ-DAT-004
-- **Functional Requirement:** Partnership & Marriage Data Management ([REQ-DAT-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-004-partnership--marriage-data-management))
+- **Functional Requirement:** Partnership & Marriage Data Management ([REQ-DAT-004](./REQ.md#req-dat-004-partnership--marriage-data-management))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`update_family_marriage`, `update_family_marriage_internal`, `update_family_partnership_internal`, `link_spouses`, `link_spouses_internal`, `unlink_family`, `add_child_link`, `remove_child_link`)
-  - UI Components: [`src/components/details/PersonDetailsDrawer.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/details/PersonDetailsDrawer.vue), [`src/components/modals/AddPersonModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/AddPersonModal.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`update_family_marriage`, `update_family_marriage_internal`, `update_family_partnership_internal`, `link_spouses`, `link_spouses_internal`, `unlink_family`, `add_child_link`, `remove_child_link`)
+  - UI Components: [`src/components/details/PersonDetailsDrawer.vue`](../src/components/details/PersonDetailsDrawer.vue), [`src/components/modals/AddPersonModal.vue`](../src/components/modals/AddPersonModal.vue)
 - **Technical Implementation:**
   `update_family_partnership_internal` / `update_family_marriage` updates `marriage_date`, `marriage_place`, `marriage_type`, `divorce_date`, `is_divorced`, `is_unmarried` (GEDCOM 7.0 `1 NO MARR`), `is_separated`, `separation_date`, and `restriction` in `families`. Toggling between marriage and unmarried clears incompatible fields automatically while keeping all linked children intact. `link_spouses` allocates a new family ID (`F<Nr>`) linking both partners in either marriage or unmarried mode. `unlink_family` removes the family and its `parent_child` links. `add_child_link` performs cycle detection before inserting into `parent_child`.
 
 #### SPEC-DAT-005 -> REQ-DAT-005
-- **Functional Requirement:** Audit & Revision Fields (GEDCOM CHAN / UID) ([REQ-DAT-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-005-audit--revision-fields-gedcom-chan--uid))
+- **Functional Requirement:** Audit & Revision Fields (GEDCOM CHAN / UID) ([REQ-DAT-005](./REQ.md#req-dat-005-audit--revision-fields-gedcom-chan--uid))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`current_gedcom_chan`, `update_person_restriction`, `upsert_person_name`, `delete_person_name`, `upsert_person_event`, `delete_person_event`, `upsert_person_association`, `delete_person_association`, `upsert_person_external_id`, `delete_person_external_id`)
-  - Schema Setup: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`ensure_gedcom7_schema`: `person_names`, `associations`, `external_ids`, extended `individuals`/`families`/`parent_child`/`events`)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`current_gedcom_chan`, `update_person_restriction`, `upsert_person_name`, `delete_person_name`, `upsert_person_event`, `delete_person_event`, `upsert_person_association`, `delete_person_association`, `upsert_person_external_id`, `delete_person_external_id`)
+  - Schema Setup: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`ensure_gedcom7_schema`: `person_names`, `associations`, `external_ids`, extended `individuals`/`families`/`parent_child`/`events`)
 - **Technical Implementation:**
   `current_gedcom_chan()` generates a standard-compliant JSON object with `DATE` (`DD MMM YYYY`) and `TIME` (`HH:MM:SS`) via `chrono::Local::now()`, stored under `CHAN` in `individuals.json_data`. Missing UIDs are populated using `uuid::Uuid::new_v4()` in `individuals.uid` and `_UID`. `ensure_gedcom7_schema` idempotently migrates the GEDCOM 7.0 tables (`person_names`, `associations`, `external_ids`) and extended columns (`individuals.restriction`, `individuals.uid`, `families.marriage_place`/`marriage_type`/`restriction`/`is_unmarried`/`is_separated`/`separation_date`, `parent_child.pedigree`/`pedigree_phrase`/`status`, and `events.event_kind`/`event_type`/`value_text`/`sort_date`/`date_time`/`place_lat`/`place_lng`/`cause`/`age`/`agency`/`restriction`/`is_primary`/`sort_order`). Dedicated IPC commands manage CRUD operations for privacy restrictions (`RESN`), alternate names, typed events/attributes/negative assertions (`NO`), associations (`ASSO`+`ROLE`), and external IDs (`EXID`/`REFN`).
 
 #### SPEC-DAT-006 -> REQ-DAT-006
-- **Functional Requirement:** Single & Branch Deletion with Automatic Backup ([REQ-DAT-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-006-single--branch-deletion-with-automatic-backup))
+- **Functional Requirement:** Single & Branch Deletion with Automatic Backup ([REQ-DAT-006](./REQ.md#req-dat-006-single--branch-deletion-with-automatic-backup))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`backup_current_tree_db`, `delete_person`, `delete_persons_batch`, `delete_persons_batch_internal`)
-  - UI Modal: [`src/components/modals/DeletePersonModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/DeletePersonModal.vue)
-  - Vue Composable: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`deletePerson`, `deletePersonsBatch`)
-  - UI Triggers: [`src/components/research/ResearchAssistantView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/research/ResearchAssistantView.vue), [`src/components/details/PersonDetailsDrawer.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/details/PersonDetailsDrawer.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`backup_current_tree_db`, `delete_person`, `delete_persons_batch`, `delete_persons_batch_internal`)
+  - UI Modal: [`src/components/modals/DeletePersonModal.vue`](../src/components/modals/DeletePersonModal.vue)
+  - Vue Composable: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`deletePerson`, `deletePersonsBatch`)
+  - UI Triggers: [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue), [`src/components/details/PersonDetailsDrawer.vue`](../src/components/details/PersonDetailsDrawer.vue)
 - **Technical Implementation:**
   1. `backup_current_tree_db` copies the active SQLite file to `<tree_name>_<action>_<timestamp>.db.bak` before deletion.
   2. `delete_persons_batch_internal` cascades deletes across `research_tasks`, `events`, `person_names`, `associations`, `external_ids`, `parent_child`, nulls/clears spouse refs in `families`, removes orphaned empty families, deletes from `root_ancestors`, `lineage_branches`, and `proband_henry_codes`, and deletes from `individuals`.
@@ -135,12 +135,12 @@ This document translates the functional requirements specified in [REQ.md](file:
   4. `DeletePersonModal` enforces a 2-step confirmation with autofocus on Cancel.
 
 #### SPEC-DAT-007 -> REQ-DAT-007
-- **Functional Requirement:** Selective Person Merge with Conflict Resolution ([REQ-DAT-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-007-selective-person-merge-with-conflict-resolution))
+- **Functional Requirement:** Selective Person Merge with Conflict Resolution ([REQ-DAT-007](./REQ.md#req-dat-007-selective-person-merge-with-conflict-resolution))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`merge_persons`, `merge_persons_internal`, `get_person_events_internal`, `backup_current_tree_db`)
-  - UI Modals: [`src/components/modals/PersonMergeModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/PersonMergeModal.vue), `merge-picker-modal` in [`src/App.vue`](file:///c:/dev/Froning/app/LineageGraph/src/App.vue)
-  - Vue Composable: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`mergePersons`, `getPersonEvents`)
-  - Quick Inspector: [`src/components/research/ResearchAssistantView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/research/ResearchAssistantView.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`merge_persons`, `merge_persons_internal`, `get_person_events_internal`, `backup_current_tree_db`)
+  - UI Modals: [`src/components/modals/PersonMergeModal.vue`](../src/components/modals/PersonMergeModal.vue), `merge-picker-modal` in [`src/App.vue`](../src/App.vue)
+  - Vue Composable: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`mergePersons`, `getPersonEvents`)
+  - Quick Inspector: [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue)
 - **Technical Implementation:**
   1. Automatic `.bak` snapshot via `backup_current_tree_db(..., "merge")`.
   2. `merge_persons_internal` copies selected attributes (`given_name`, `surname`, `sex`, `birth_date`, `birth_place`, `death_date`, `death_place`) to the target record.
@@ -150,11 +150,11 @@ This document translates the functional requirements specified in [REQ.md](file:
   6. Automatic Henry code recalculation across all probands.
 
 #### SPEC-DAT-008 -> REQ-DAT-008
-- **Functional Requirement:** Multilingual Date Normalization & Configurable Formatting ([REQ-DAT-008](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dat-008-multilingual-date-normalization--configurable-formatting))
+- **Functional Requirement:** Multilingual Date Normalization & Configurable Formatting ([REQ-DAT-008](./REQ.md#req-dat-008-multilingual-date-normalization--configurable-formatting))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/gedcom_date.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_date.rs) (`SimpleDate`, `GedcomDateExpr`, `parse_month_token`), [`src-tauri/src/parser.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/parser.rs), [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs), [`src-tauri/src/gedcom_import_merge.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs)
-  - Frontend Composable & Component: [`src/composables/useDateFormat.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDateFormat.ts) (`useDateFormat`, `formatDisplayDate`, `normalizeDateInputToGedcom`, `resolveEffectiveFormat`), [`src/components/common/DateInput.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/common/DateInput.vue)
-  - UI Integration: [`src/components/modals/AddPersonModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/AddPersonModal.vue), [`src/components/details/PersonDetailsDrawer.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/details/PersonDetailsDrawer.vue), [`src/components/table/PersonTableView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/table/PersonTableView.vue), [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue)
+  - Rust Backend: [`src-tauri/src/gedcom_date.rs`](../src-tauri/src/gedcom_date.rs) (`SimpleDate`, `GedcomDateExpr`, `parse_month_token`), [`src-tauri/src/parser.rs`](../src-tauri/src/parser.rs), [`src-tauri/src/gedcom_export.rs`](../src-tauri/src/gedcom_export.rs), [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs)
+  - Frontend Composable & Component: [`src/composables/useDateFormat.ts`](../src/composables/useDateFormat.ts) (`useDateFormat`, `formatDisplayDate`, `normalizeDateInputToGedcom`, `resolveEffectiveFormat`), [`src/components/common/DateInput.vue`](../src/components/common/DateInput.vue)
+  - UI Integration: [`src/components/modals/AddPersonModal.vue`](../src/components/modals/AddPersonModal.vue), [`src/components/details/PersonDetailsDrawer.vue`](../src/components/details/PersonDetailsDrawer.vue), [`src/components/table/PersonTableView.vue`](../src/components/table/PersonTableView.vue), [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue)
 - **Technical Implementation:**
   `gedcom_date.rs` parses multilingual month names (DE/EN/FR/PT), numeric date formats, and GEDCOM expressions (`ABT`, `CAL`, `EST`, `BEF`, `AFT`, `BET ... AND ...`, `FROM ... TO ...`, `INT`, phrases) into a structured `GedcomDateExpr` and canonicalizes them via `to_gedcom()` into GEDCOM 5.5.1 / 7.0 (including `DATE` + `PHRASE` support). On the frontend, `DateInput.vue` normalizes user input via `normalizeDateInputToGedcom` and renders values via `formatDisplayDate` according to the `DateFormatOption` (`locale`, `dd.mm.yyyy`, `yyyy-mm-dd`, `dd/mm/yyyy`, `mm/dd/yyyy`, `dd_mmm_yyyy`, `gedcom`) persisted in `localStorage` (`lineagegraph_date_format`).
 
@@ -163,27 +163,27 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.3 Domain: Genealogical Calculations & Algorithms (ALG)
 
 #### SPEC-ALG-001 -> REQ-ALG-001
-- **Functional Requirement:** Multi-Proband Management (Multi-Root) & Central Branches ([REQ-ALG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-001-multi-proband-management-multi-root--central-branches))
+- **Functional Requirement:** Multi-Proband Management (Multi-Root) & Central Branches ([REQ-ALG-001](./REQ.md#req-alg-001-multi-proband-management-multi-root--central-branches))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend & DB: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`root_ancestors`, `lineage_branches`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`get_root_ancestors`, `add_root_ancestor`, `update_root_ancestor_metadata`, `remove_root_ancestor`, `get_lineage_branches`, `upsert_lineage_branch`, `delete_lineage_branch`, `bulk_create_lineage_branches`, `cleanup_orphaned_lineage_branches`)
-  - Frontend Domain & Composable: [`src/domain/lineage/branchHierarchy.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/lineage/branchHierarchy.ts) (`resolveLineageBranchIndex`, `LINEAGE_BRANCH_COLOR_PALETTE`, `formatBranchRefLabel`, `formatBranchHeadingTitle`, `matchesLineageBranchFilter`, `formatBranchHierarchyTooltip`), [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts) (`useLineageBranches`, `useResolvedBranchIndex`), [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`rootAncestors`, `activeProbandTab`)
-  - UI Navigation & Settings: [`src/App.vue`](file:///c:/dev/Froning/app/LineageGraph/src/App.vue), [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue)
+  - Rust Backend & DB: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`root_ancestors`, `lineage_branches`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`get_root_ancestors`, `add_root_ancestor`, `update_root_ancestor_metadata`, `remove_root_ancestor`, `get_lineage_branches`, `upsert_lineage_branch`, `delete_lineage_branch`, `bulk_create_lineage_branches`, `cleanup_orphaned_lineage_branches`)
+  - Frontend Domain & Composable: [`src/domain/lineage/branchHierarchy.ts`](../src/domain/lineage/branchHierarchy.ts) (`resolveLineageBranchIndex`, `LINEAGE_BRANCH_COLOR_PALETTE`, `formatBranchRefLabel`, `formatBranchHeadingTitle`, `matchesLineageBranchFilter`, `formatBranchHierarchyTooltip`), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts) (`useLineageBranches`, `useResolvedBranchIndex`), [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`rootAncestors`, `activeProbandTab`)
+  - UI Navigation & Settings: [`src/App.vue`](../src/App.vue), [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue)
 - **Technical Implementation:**
   `root_ancestors` stores `person_id`, `starting_code`, and optional main-branch metadata (`name`, `short_code`, `color`, `notes`). `lineage_branches` manages named branches/sub-branches per (`root_person_id`, `anchor_person_id`) with `ON UPDATE CASCADE ON DELETE CASCADE` foreign keys referencing `individuals(id)`. During person merges (`merge_persons_internal`), `lineage_branches` and `root_ancestors` re-point to the target person. On the frontend, `resolveLineageBranchIndex` reactively computes the hierarchical branch structure (`parentBranchId`, `depth`), propagates branch membership through `personToBranchMap` along the selected `LineagePolicy`, and provides shared helpers for filters, badges, and tooltips across all views. `proband_henry_codes` continues to hold Henry codes and generation numbers per proband.
 
 #### SPEC-ALG-002 -> REQ-ALG-002
-- **Functional Requirement:** Chronological & Patrilinear/Matrilinear Henry Code Calculation ([REQ-ALG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-002-chronological--patrilinearmatrilinear-henry-code-calculation))
+- **Functional Requirement:** Chronological & Patrilinear/Matrilinear Henry Code Calculation ([REQ-ALG-002](./REQ.md#req-alg-002-chronological--patrilinearmatrilinear-henry-code-calculation))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`generate_next_henry_code`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`calculate_henry_codes_internal`, `parse_birth_sort_key`)
+  - Rust Backend: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`generate_next_henry_code`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`calculate_henry_codes_internal`, `parse_birth_sort_key`)
 - **Technical Implementation:**
   `calculate_henry_codes_internal` clears `proband_henry_codes` and runs a BFS queue per configured proband. Children are collected primarily from families where the person is father (`husband_id`), falling back to mother (`wife_id`) when absent or female proband. Siblings are sorted chronologically using `parse_birth_sort_key` (year, month, day; undated individuals ordered by ID). `generate_next_henry_code` formats the hierarchical code without dot separators.
 
 #### SPEC-ALG-003 -> REQ-ALG-003
-- **Functional Requirement:** Shortest Relationship Path (A* & BFS Graph Search) ([REQ-ALG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-alg-003-shortest-relationship-path-a--bfs-graph-search))
+- **Functional Requirement:** Shortest Relationship Path (A* & BFS Graph Search) ([REQ-ALG-003](./REQ.md#req-alg-003-shortest-relationship-path-a--bfs-graph-search))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`find_relationship_path`)
-  - Frontend Composable: [`src/composables/useShortestPath.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useShortestPath.ts) (`findShortestPathWithSpouses`, `buildAncestorPathsMap`)
-  - UI Modal: [`src/components/modals/ShortestPathModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/ShortestPathModal.vue)
+  - Rust Backend: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`find_relationship_path`)
+  - Frontend Composable: [`src/composables/useShortestPath.ts`](../src/composables/useShortestPath.ts) (`findShortestPathWithSpouses`, `buildAncestorPathsMap`)
+  - UI Modal: [`src/components/modals/ShortestPathModal.vue`](../src/components/modals/ShortestPathModal.vue)
 - **Technical Implementation:**
   The backend constructs a `petgraph::graph::DiGraph` of all persons and edges and computes the shortest path via `petgraph::algo::astar`. On the frontend, `useShortestPath.ts` performs client-side BFS (`findShortestPathWithSpouses`) including affinity links and highlights matching node IDs via `highlightedPathIds`.
 
@@ -192,51 +192,51 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.4 Domain: User Interface & Views (UI)
 
 #### SPEC-UI-001 -> REQ-UI-001
-- **Functional Requirement:** Interactive Data Table with Sorting & Multi-Filters ([REQ-UI-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-001-interactive-data-table-with-sorting--multi-filters))
+- **Functional Requirement:** Interactive Data Table with Sorting & Multi-Filters ([REQ-UI-001](./REQ.md#req-ui-001-interactive-data-table-with-sorting--multi-filters))
 - **Architectural Layer & Component Mapping:**
-  - Vue Components: [`src/components/table/PersonTableView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/table/PersonTableView.vue), [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue) (`Table View` attribute matrix with Pointer-Events Drag & Drop and `▲`/`▼` reordering), [`src/components/common/GlobalTooltip.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/common/GlobalTooltip.vue)
-  - Vue Composables & Domain: [`src/composables/usePersons.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/usePersons.ts) (`filteredPersons`, `branchFilter`, `includeSubBranches`, `sortKey`, `sortAsc`, `columnFilters`, `moveColumn`, `reorderColumn`, `reorderColumnByKey`), [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts), [`src/domain/lineage/branchHierarchy.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/lineage/branchHierarchy.ts) (`matchesLineageBranchFilter`, `BRANCH_FILTER_UNASSIGNED`)
+  - Vue Components: [`src/components/table/PersonTableView.vue`](../src/components/table/PersonTableView.vue), [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue) (`Table View` attribute matrix with Pointer-Events Drag & Drop and `▲`/`▼` reordering), [`src/components/common/GlobalTooltip.vue`](../src/components/common/GlobalTooltip.vue)
+  - Vue Composables & Domain: [`src/composables/usePersons.ts`](../src/composables/usePersons.ts) (`filteredPersons`, `branchFilter`, `includeSubBranches`, `sortKey`, `sortAsc`, `columnFilters`, `moveColumn`, `reorderColumn`, `reorderColumnByKey`), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/domain/lineage/branchHierarchy.ts`](../src/domain/lineage/branchHierarchy.ts) (`matchesLineageBranchFilter`, `BRANCH_FILTER_UNASSIGNED`)
 - **Technical Implementation:**
   `PersonTableView` drives a reactive filter pipeline over `usePersons.ts`. Alongside per-column `columnFilters` (text, date popover, and multi-select `selectedValues` for `generation` with dynamic generation counts from the active proband pool), `filteredPersons` evaluates `branchFilter` and `includeSubBranches` via `matchesLineageBranchFilter` when a proband is active and exposes sortable columns for `branch` (color dot + label), `alt_names` (with inline popover editor via `upsert_person_name`), `restriction` (`RESN` badges), and `events_count`. Sorting handles numeric values (generation), dates, and locale-aware string comparisons (`localeCompare`). Column headers (`.th-header`) support Pointer-Events Drag & Drop (6 px movement threshold to preserve click-to-sort, floating ghost preview, left/right drop indicator, horizontal edge auto-scroll, and `Escape` cancellation), emitting `reorder-column` to `reorderColumnByKey` in `usePersons.ts` so hidden columns remain intact and the order stays synchronized with `SettingsModal.vue` and `localStorage` (`stammbaum_columns_config`). In `SettingsModal.vue` (`activeTab === 'table_view'`), attributes can likewise be reordered via Pointer-Events Drag & Drop (6-dot grip handle with floating ghost preview, top/bottom insertion indicator, edge auto-scroll, and `Escape` cancellation) or `▲`/`▼` buttons, invoking `reorderColumn` / `moveColumn`.
 
 #### SPEC-UI-002 -> REQ-UI-002
-- **Functional Requirement:** Infinite-Canvas Family Tree Visualization ([REQ-UI-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-002-infinite-canvas-family-tree-visualization))
+- **Functional Requirement:** Infinite-Canvas Family Tree Visualization ([REQ-UI-002](./REQ.md#req-ui-002-infinite-canvas-family-tree-visualization))
 - **Architectural Layer & Component Mapping:**
-  - Vue Components: [`src/components/tree/TreeCanvasView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/tree/TreeCanvasView.vue), [`src/components/TreeNode.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/TreeNode.vue)
-  - Branch Index: [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts), [`src/domain/lineage/branchHierarchy.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/lineage/branchHierarchy.ts) (`formatBranchHierarchyTooltip`)
+  - Vue Components: [`src/components/tree/TreeCanvasView.vue`](../src/components/tree/TreeCanvasView.vue), [`src/components/TreeNode.vue`](../src/components/TreeNode.vue)
+  - Branch Index: [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/domain/lineage/branchHierarchy.ts`](../src/domain/lineage/branchHierarchy.ts) (`formatBranchHierarchyTooltip`)
 - **Technical Implementation:**
   `TreeCanvasView` wraps a pan/zoom viewport via CSS `transform: translate(x, y) scale(zoom)`, integrates `useResolvedBranchIndex` when `activeProbandTab` is set, and provides a hierarchical jump menu (`🌿 Jump to Branch…`) to focus `branch.anchor_person_id`. `TreeNode.vue` recursively renders descendants and side clusters, displaying a colored badge (`short_code || name` with hierarchy tooltip) on branch anchors, a left accent stripe (`border-left-color`) on descendants, GEDCOM 7.0 visual indicators (`sex-x-card` for Sex `X`, `pedi-non-birth-card` for non-birth pedigree, `tree-resn-dot` `🔐`/`🔒`, `alt_names_summary`), and distinct partner styling for unmarried/separated partnerships (`⚯`, dashed/dotted connectors) with `GlobalTooltip` tooltips.
 
 #### SPEC-UI-003 -> REQ-UI-003
-- **Functional Requirement:** Slide-Over Detail Drawer & Kinship Inspector ([REQ-UI-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-003-slide-over-detail-drawer--kinship-inspector))
+- **Functional Requirement:** Slide-Over Detail Drawer & Kinship Inspector ([REQ-UI-003](./REQ.md#req-ui-003-slide-over-detail-drawer--kinship-inspector))
 - **Architectural Layer & Component Mapping:**
-  - Vue Components & Utilities: [`src/components/details/PersonDetailsDrawer.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/details/PersonDetailsDrawer.vue), [`src/components/details/PersonGedcom7Tabs.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/details/PersonGedcom7Tabs.vue), [`src/utils/sanitizeGedcomHtml.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/sanitizeGedcomHtml.ts) (`sanitizeGedcomHtml`), [`src/components/common/GlobalTooltip.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/common/GlobalTooltip.vue)
-  - Branch Composable & Rust Backend: [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`get_person_details`, `update_person_restriction`, `upsert_person_name`, `delete_person_name`, `upsert_person_event`, `delete_person_event`, `upsert_person_association`, `delete_person_association`, `upsert_person_external_id`, `delete_person_external_id`, `upsert_lineage_branch`, `delete_lineage_branch`)
+  - Vue Components & Utilities: [`src/components/details/PersonDetailsDrawer.vue`](../src/components/details/PersonDetailsDrawer.vue), [`src/components/details/PersonGedcom7Tabs.vue`](../src/components/details/PersonGedcom7Tabs.vue), [`src/utils/sanitizeGedcomHtml.ts`](../src/utils/sanitizeGedcomHtml.ts) (`sanitizeGedcomHtml`), [`src/components/common/GlobalTooltip.vue`](../src/components/common/GlobalTooltip.vue)
+  - Branch Composable & Rust Backend: [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`get_person_details`, `update_person_restriction`, `upsert_person_name`, `delete_person_name`, `upsert_person_event`, `delete_person_event`, `upsert_person_association`, `delete_person_association`, `upsert_person_external_id`, `delete_person_external_id`, `upsert_lineage_branch`, `delete_lineage_branch`)
 - **Technical Implementation:**
   `get_person_details` fetches parents (incl. `pedigree`/`status`), siblings, partners (marriages & unmarried partnerships with place/type/separation), children, alternate names (`person_names`), structured `events` (events, attributes, and `NO` negative assertions), `associations`, `external_ids`, notes, and `json_data`. The drawer mounts exclusively in `table` and `tree` views (`0px` when collapsed) across three tabs: **Overview** (`PersonDetailsDrawer.vue`: core vitals, Sex `X`, Other Names editor, `RESN` write-protection banner with temporary per-session unlock, Parents, Partnerships, Children, and Central Branch management), **Timeline** (`PersonGedcom7Tabs.vue` in `timeline` mode: chronological events, facts/attributes, and `NO` assertions), and **Assoc. & Notes** (`PersonGedcom7Tabs.vue` in `notes_asso` mode: `ASSO`+`ROLE` links, `EXID`/`REFN` external IDs, and allowlist-sanitized GEDCOM 7.0 `MIME text/html` notes via `sanitizeGedcomHtml` allowing only `<b>`, `<i>`, `<u>`, `<s>`, `<sup>`, `<sub>`, `<p>`, `<br>` without attributes or scripts). Relative and association cards emit `@jump-to`, and `saveChanges` atomically persists vital data, parents, and partnerships.
 
 #### SPEC-UI-004 -> REQ-UI-004
-- **Functional Requirement:** Free Quick Query Modal ([REQ-UI-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-004-free-quick-query-modal))
+- **Functional Requirement:** Free Quick Query Modal ([REQ-UI-004](./REQ.md#req-ui-004-free-quick-query-modal))
 - **Architectural Layer & Component Mapping:**
-  - UI Modal: [`src/components/modals/FreeQueryModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/FreeQueryModal.vue)
+  - UI Modal: [`src/components/modals/FreeQueryModal.vue`](../src/components/modals/FreeQueryModal.vue)
 - **Technical Implementation:**
   Modal dialog with isolated event bubbling (`@mousedown.stop`, `@wheel.stop`). A combined filter predicate searches surname, given name, birth dates, and ID, returning up to 30 hits for direct selection.
 
 #### SPEC-UI-005 -> REQ-UI-005
-- **Functional Requirement:** Full Internationalization (DE / EN / FR / PT) ([REQ-UI-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-005-full-internationalization-de--en--fr--pt))
+- **Functional Requirement:** Full Internationalization (DE / EN / FR / PT) ([REQ-UI-005](./REQ.md#req-ui-005-full-internationalization-de--en--fr--pt))
 - **Architectural Layer & Component Mapping:**
-  - Frontend Config & Registry: [`src/i18n.ts`](file:///c:/dev/Froning/app/LineageGraph/src/i18n.ts) (`setAppLocale`, `tLocale`), [`src/locales/registry.ts`](file:///c:/dev/Froning/app/LineageGraph/src/locales/registry.ts) (`SUPPORTED_LOCALES`, `resolveLocale`, `getLocaleDefinition`)
-  - Locale Files: [`src/locales/de.json`](file:///c:/dev/Froning/app/LineageGraph/src/locales/de.json), [`src/locales/en.json`](file:///c:/dev/Froning/app/LineageGraph/src/locales/en.json), [`src/locales/fr.json`](file:///c:/dev/Froning/app/LineageGraph/src/locales/fr.json), [`src/locales/pt.json`](file:///c:/dev/Froning/app/LineageGraph/src/locales/pt.json)
-  - UI Components & Build Checks: [`src/components/common/LanguageSelector.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/common/LanguageSelector.vue), [`src/components/common/ExportLanguageSelect.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/common/ExportLanguageSelect.vue), [`src/components/common/GlobalTooltip.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/common/GlobalTooltip.vue), [`src/components/UserGuideWindow.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/UserGuideWindow.vue), [`scripts/vite-plugin-user-guide.ts`](file:///c:/dev/Froning/app/LineageGraph/scripts/vite-plugin-user-guide.ts), [`scripts/check-locales.mjs`](file:///c:/dev/Froning/app/LineageGraph/scripts/check-locales.mjs), [`scripts/check-user-guide.mjs`](file:///c:/dev/Froning/app/LineageGraph/scripts/check-user-guide.mjs)
+  - Frontend Config & Registry: [`src/i18n.ts`](../src/i18n.ts) (`setAppLocale`, `tLocale`), [`src/locales/registry.ts`](../src/locales/registry.ts) (`SUPPORTED_LOCALES`, `resolveLocale`, `getLocaleDefinition`)
+  - Locale Files: [`src/locales/de.json`](../src/locales/de.json), [`src/locales/en.json`](../src/locales/en.json), [`src/locales/fr.json`](../src/locales/fr.json), [`src/locales/pt.json`](../src/locales/pt.json)
+  - UI Components & Build Checks: [`src/components/common/LanguageSelector.vue`](../src/components/common/LanguageSelector.vue), [`src/components/common/ExportLanguageSelect.vue`](../src/components/common/ExportLanguageSelect.vue), [`src/components/common/GlobalTooltip.vue`](../src/components/common/GlobalTooltip.vue), [`src/components/UserGuideWindow.vue`](../src/components/UserGuideWindow.vue), [`scripts/vite-plugin-user-guide.ts`](../scripts/vite-plugin-user-guide.ts), [`scripts/check-locales.mjs`](../scripts/check-locales.mjs), [`scripts/check-user-guide.mjs`](../scripts/check-user-guide.mjs)
 - **Technical Implementation:**
   Uses `vue-i18n` v11 (`useI18n()`). `SUPPORTED_LOCALES` in `registry.ts` registers `de`, `en`, `fr`, and `pt` with endonym, BCP-47 tag, and `latexBabel` mapping. `setAppLocale` persists selection in `localStorage` (`lineagegraph.locale`) and updates `<html lang="...">`. `tLocale` translates export payloads into target languages without mutating global UI state. `GlobalTooltip.vue` (mounted once in `src/App.vue`) intercepts `data-tooltip` hover/focus targets across Table, Tree, Design Studio, Details Drawer, and D3 charts with a 380 ms delay, automatic viewport edge clamping (`8px` margin), and top/bottom/left/right flipping. `npm run check:locales` (`scripts/check-locales.mjs`) enforces 100% key parity before builds, and `npm run check:guide` (`scripts/check-user-guide.mjs`) validates section numbers, glossary anchors, and internal links in `docs/user-guide/USER_GUIDE.<locale>.md`. `UserGuideWindow.vue` opens in `currentAppLocale` (with English fallback) and offers a non-persistent language switcher in its toolbar.
 
 #### SPEC-UI-006 -> REQ-UI-006
-- **Functional Requirement:** Genealogical Statistics & Analytics View ([REQ-UI-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-ui-006-genealogical-statistics--analytics-view))
+- **Functional Requirement:** Genealogical Statistics & Analytics View ([REQ-UI-006](./REQ.md#req-ui-006-genealogical-statistics--analytics-view))
 - **Architectural Layer & Component Mapping:**
-  - Composable & Date Parser: [`src/composables/useStatistics.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useStatistics.ts), [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts), [`src/domain/lineage/branchHierarchy.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/lineage/branchHierarchy.ts), [`src/utils/gedcomDate.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/gedcomDate.ts)
-  - Main View & Tabs: [`src/components/stats/StatisticsView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/StatisticsView.vue), [`src/components/stats/tabs/DemographicsTab.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/tabs/DemographicsTab.vue), [`src/components/stats/tabs/FamiliesTab.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/tabs/FamiliesTab.vue), [`src/components/stats/tabs/NamesPlacesTab.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/tabs/NamesPlacesTab.vue), [`src/components/stats/tabs/QualityStructureTab.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/tabs/QualityStructureTab.vue)
-  - D3 Charts: [`src/components/stats/charts/D3BarChart.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/charts/D3BarChart.vue), [`src/components/stats/charts/D3GroupedBarChart.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/charts/D3GroupedBarChart.vue), [`src/components/stats/charts/D3LineChart.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/stats/charts/D3LineChart.vue)
+  - Composable & Date Parser: [`src/composables/useStatistics.ts`](../src/composables/useStatistics.ts), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/domain/lineage/branchHierarchy.ts`](../src/domain/lineage/branchHierarchy.ts), [`src/utils/gedcomDate.ts`](../src/utils/gedcomDate.ts)
+  - Main View & Tabs: [`src/components/stats/StatisticsView.vue`](../src/components/stats/StatisticsView.vue), [`src/components/stats/tabs/DemographicsTab.vue`](../src/components/stats/tabs/DemographicsTab.vue), [`src/components/stats/tabs/FamiliesTab.vue`](../src/components/stats/tabs/FamiliesTab.vue), [`src/components/stats/tabs/NamesPlacesTab.vue`](../src/components/stats/tabs/NamesPlacesTab.vue), [`src/components/stats/tabs/QualityStructureTab.vue`](../src/components/stats/tabs/QualityStructureTab.vue)
+  - D3 Charts: [`src/components/stats/charts/D3BarChart.vue`](../src/components/stats/charts/D3BarChart.vue), [`src/components/stats/charts/D3GroupedBarChart.vue`](../src/components/stats/charts/D3GroupedBarChart.vue), [`src/components/stats/charts/D3LineChart.vue`](../src/components/stats/charts/D3LineChart.vue)
 - **Technical Implementation:**
   `useStatistics.ts` reactively computes metrics, buckets (`StatBucket`, `GroupedSeriesBucket`, `LineSeries`, `ImplexGenerationRow`), Sex `X` demographic shares (`DemographicsTab.vue`), and—when a proband is active—`branchComparison` (`BranchComparisonRow[]` with direct vs. total count, completeness, and average lifespan per branch) from `persons`, `rootAncestors`, and `resolvedBranchIndex` under `StatisticsFilterState` (`probandId`, `branchId`, `includeSubBranches`, `sex`, `yearFrom`, `yearTo`, `onlyExactDates`, `familyGrouping`). `gedcomDate.ts` extracts years, ages (`computeAgeYears`), intervals (`computeIntervalYears`), and centuries (`getCentury`). D3 charts integrate `GlobalTooltip` for hover readouts; clicking chart bars, line points, implex rows, or branch comparison rows opens the drilldown panel in `StatisticsView.vue` with jump actions (`select-person`, `open-in-table`).
 
@@ -245,56 +245,56 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.5 Domain: Family Tree Design Studio (DSG)
 
 #### SPEC-DSG-001 -> REQ-DSG-001
-- **Functional Requirement:** Automatic Hierarchical Pedigree Layout & Growth Direction ([REQ-DSG-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-001-automatic-hierarchical-pedigree-layout--growth-direction))
+- **Functional Requirement:** Automatic Hierarchical Pedigree Layout & Growth Direction ([REQ-DSG-001](./REQ.md#req-dsg-001-automatic-hierarchical-pedigree-layout--growth-direction))
 - **Architectural Layer & Component Mapping:**
-  - Domain Layout Engine: [`src/domain/design/contourLayoutEngine.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/contourLayoutEngine.ts), [`src/domain/design/lineageResolver.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/lineageResolver.ts) (`resolveGenealogyTree`), [`src/domain/design/sceneGraphBuilder.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/sceneGraphBuilder.ts) (`buildDesignSceneGraph`), [`src/domain/design/groupWrapper.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/groupWrapper.ts)
-  - State Store & UI: [`src/composables/useDesignStudioStore.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignStudioStore.ts), [`src/components/DesignTree.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/DesignTree.vue), [`src/components/design/DesignCanvas.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignCanvas.vue)
+  - Domain Layout Engine: [`src/domain/design/contourLayoutEngine.ts`](../src/domain/design/contourLayoutEngine.ts), [`src/domain/design/lineageResolver.ts`](../src/domain/design/lineageResolver.ts) (`resolveGenealogyTree`), [`src/domain/design/sceneGraphBuilder.ts`](../src/domain/design/sceneGraphBuilder.ts) (`buildDesignSceneGraph`), [`src/domain/design/groupWrapper.ts`](../src/domain/design/groupWrapper.ts)
+  - State Store & UI: [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/components/DesignTree.vue`](../src/components/DesignTree.vue), [`src/components/design/DesignCanvas.vue`](../src/components/design/DesignCanvas.vue)
 - **Technical Implementation:**
   `lineageResolver.ts` resolves the genealogy tree from `rootPersonId` according to `LineagePolicy` (`patrilinear`, `matrilinear`, `oldest_branch`). `contourLayoutEngine.ts` computes collision-free horizontal coordinates for partner and sibling groups using contour placement (`BRANCH_GAP_X`, `DOCKED_GROUP_GAP_X`), arranges generations per `GrowthDirection` (`bottom_up` or `top_down`), and applies `GroupDesignRule` (`maxColumnsPerRow`, `relativeDeltaX`, `dockTargetGroupKey`, `levelOverride`). `sceneGraphBuilder.ts` outputs the complete `DesignSceneGraph`.
 
 #### SPEC-DSG-002 -> REQ-DSG-002
-- **Functional Requirement:** Orthogonal & Organic Edge Routing, Track Assignment & Line Bridges ([REQ-DSG-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-002-orthogonal--organic-edge-routing-track-assignment--line-bridges))
+- **Functional Requirement:** Orthogonal & Organic Edge Routing, Track Assignment & Line Bridges ([REQ-DSG-002](./REQ.md#req-dsg-002-orthogonal--organic-edge-routing-track-assignment--line-bridges))
 - **Architectural Layer & Component Mapping:**
-  - Domain Edge Router: [`src/domain/design/edgeRouter.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/edgeRouter.ts)
-  - Export Utility: [`src/utils/designSceneExport.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/designSceneExport.ts)
-  - Vue Component: [`src/components/design/DesignConnectorLayer.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignConnectorLayer.vue)
+  - Domain Edge Router: [`src/domain/design/edgeRouter.ts`](../src/domain/design/edgeRouter.ts)
+  - Export Utility: [`src/utils/designSceneExport.ts`](../src/utils/designSceneExport.ts)
+  - Vue Component: [`src/components/design/DesignConnectorLayer.vue`](../src/components/design/DesignConnectorLayer.vue)
 - **Technical Implementation:**
   1. **Parent Resolution & Child Groupings:** `lineageResolver.ts` and `edgeRouter.ts` determine the active parent link per visible card according to `lineagePolicy` or explicit `implexActiveParentId` (`PersonDesignRule`). Children of the same parent on a level merge into contiguous child groupings.
   2. **Routing Modes & Track Assignment (`edgeRouter.ts`):** Supports `orthogonal_bus` (greedy track assignment preventing horizontal interval overlaps and vertical drop crossings) and `organic_bezier` (curved Bezier paths). Manual adjustments apply via `EdgeWaypointRule` (`laneOffsetDelta`, `verticalChannelDeltaX`).
   3. **Line Bridges (`enableLineBridges`):** Remaining crossings between horizontal and vertical segments insert SVG semicircular arc commands (`A radius radius ...`).
 
 #### SPEC-DSG-003 -> REQ-DSG-003
-- **Functional Requirement:** Fully Configurable Person Cards & Density Profiles ([REQ-DSG-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-003-fully-configurable-person-cards--density-profiles))
+- **Functional Requirement:** Fully Configurable Person Cards & Density Profiles ([REQ-DSG-003](./REQ.md#req-dsg-003-fully-configurable-person-cards--density-profiles))
 - **Architectural Layer & Component Mapping:**
-  - Domain & Types: [`src/domain/design/cardMetrics.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/cardMetrics.ts), [`src/domain/design/sceneTypes.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/sceneTypes.ts) (`CardDensityProfile`), [`src/types/design.ts`](file:///c:/dev/Froning/app/LineageGraph/src/types/design.ts)
-  - Vue Components: [`src/components/design/DesignPersonCard.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignPersonCard.vue), [`src/components/design/DesignSidebar.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignSidebar.vue), [`src/components/design/DesignCanvas.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignCanvas.vue)
+  - Domain & Types: [`src/domain/design/cardMetrics.ts`](../src/domain/design/cardMetrics.ts), [`src/domain/design/sceneTypes.ts`](../src/domain/design/sceneTypes.ts) (`CardDensityProfile`), [`src/types/design.ts`](../src/types/design.ts)
+  - Vue Components: [`src/components/design/DesignPersonCard.vue`](../src/components/design/DesignPersonCard.vue), [`src/components/design/DesignSidebar.vue`](../src/components/design/DesignSidebar.vue), [`src/components/design/DesignCanvas.vue`](../src/components/design/DesignCanvas.vue)
 - **Technical Implementation:**
   `cardMetrics.ts` calculates dynamic card dimensions and row contents from `CardDensityProfile` (`detail`, `standard`, `compact_years`, `narrow`) and `DesignCardConfig`. `DesignPersonCard.vue` renders cards cleanly including `sex-x` styling for `X` and distinct partner symbols (`⚯` for unmarried partnerships vs. `⚭`/`⚮` for marriages/divorces). `DesignSidebar.vue` configures rows, colors, density profiles, and routing/bridge options with live canvas preview, while contextual card/group actions live in the floating HUD inside `DesignCanvas.vue` with `GlobalTooltip` hints.
 
 #### SPEC-DSG-004 -> REQ-DSG-004
-- **Functional Requirement:** Background Styling & Media Asset Persistence ([REQ-DSG-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-004-background-styling--media-asset-persistence))
+- **Functional Requirement:** Background Styling & Media Asset Persistence ([REQ-DSG-004](./REQ.md#req-dsg-004-background-styling--media-asset-persistence))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/design_repo.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_repo.rs), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`upload_design_media_asset`, `get_design_media_asset`)
-  - SQLite Schema: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`media_assets`)
-  - Frontend Store & UI: [`src/composables/useDesignStudioStore.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignStudioStore.ts), [`src/components/design/DesignSidebar.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignSidebar.vue)
+  - Rust Backend: [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`upload_design_media_asset`, `get_design_media_asset`)
+  - SQLite Schema: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`media_assets`)
+  - Frontend Store & UI: [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/components/design/DesignSidebar.vue`](../src/components/design/DesignSidebar.vue)
 - **Technical Implementation:**
   Background images (PNG, JPG, SVG) are stored via `upload_design_media_asset` in `media_assets` (with `sha256` deduplication, MIME type, dimensions, and binary payload) and referenced via `bg_asset_id` on `DesignDocumentModel`. `get_design_media_asset` serves data URLs to the frontend. Opacity (0–100%), positioning, and scale are configured via `DesignBackgroundConfig`.
 
 #### SPEC-DSG-005 -> REQ-DSG-005
-- **Functional Requirement:** Document Persistence (v2), File I/O & Undo/Redo History ([REQ-DSG-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-005-document-persistence-v2-file-io--undoredo-history))
+- **Functional Requirement:** Document Persistence (v2), File I/O & Undo/Redo History ([REQ-DSG-005](./REQ.md#req-dsg-005-document-persistence-v2-file-io--undoredo-history))
 - **Architectural Layer & Component Mapping:**
-  - Frontend Store & Views: [`src/composables/useDesignStudioStore.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignStudioStore.ts), [`src/components/design/DesignSidebar.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignSidebar.vue), [`src/components/design/DesignCanvas.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignCanvas.vue)
-  - Rust Backend: [`src-tauri/src/design_repo.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_repo.rs), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`list_design_documents`, `load_design_tree_bundle`, `save_design_document_v2`, `delete_design_document_v2`, `read_design_file`, `save_design_file`, and legacy `save_design_layout`, `get_design_layouts`, `delete_design_layout`)
-  - SQLite Schema: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`design_documents`, `design_person_rules`, `design_group_rules`, `design_subtree_mounts`, `design_edge_waypoints`, `design_layouts`)
+  - Frontend Store & Views: [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/components/design/DesignSidebar.vue`](../src/components/design/DesignSidebar.vue), [`src/components/design/DesignCanvas.vue`](../src/components/design/DesignCanvas.vue)
+  - Rust Backend: [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`list_design_documents`, `load_design_tree_bundle`, `save_design_document_v2`, `delete_design_document_v2`, `read_design_file`, `save_design_file`, and legacy `save_design_layout`, `get_design_layouts`, `delete_design_layout`)
+  - SQLite Schema: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`design_documents`, `design_person_rules`, `design_group_rules`, `design_subtree_mounts`, `design_edge_waypoints`, `design_layouts`)
 - **Technical Implementation:**
   `useDesignStudioStore.ts` manages the active `DesignDocumentModel`, Undo/Redo stacks, and backend persistence via `design_repo.rs`. Documents persist relationally across `design_documents` and rule tables (`design_person_rules`, `design_group_rules`, `design_subtree_mounts`, `design_edge_waypoints`). `list_design_documents` filters strictly by `root_person_id`, while `read_design_file` and `save_design_file` handle JSON file import/export via native dialogs.
 
 #### SPEC-DSG-006 -> REQ-DSG-006
-- **Functional Requirement:** Hierarchical Master & Subtree Layouts (Subtree Composition) ([REQ-DSG-006](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition))
+- **Functional Requirement:** Hierarchical Master & Subtree Layouts (Subtree Composition) ([REQ-DSG-006](./REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition))
 - **Architectural Layer & Component Mapping:**
-  - Domain & Types: [`src/domain/design/sceneTypes.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/sceneTypes.ts) (`SubtreeMountRule`, `SubtreeDisplayMode`, `DesignTreeBundle`), [`src/domain/design/sceneGraphBuilder.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/sceneGraphBuilder.ts), [`src/domain/design/contourLayoutEngine.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/design/contourLayoutEngine.ts)
-  - Frontend Store & UI: [`src/composables/useDesignStudioStore.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignStudioStore.ts), [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts), [`src/components/DesignTree.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/DesignTree.vue), [`src/components/design/DesignSidebar.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignSidebar.vue), [`src/components/design/DesignCanvas.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignCanvas.vue), [`src/components/design/DesignInspectorDock.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignInspectorDock.vue), [`src/components/design/DesignPersonCard.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/design/DesignPersonCard.vue)
-  - Rust Backend: [`src-tauri/src/design_repo.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_repo.rs), [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`design_documents`, `design_subtree_mounts`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`load_design_tree_bundle`, `save_design_document_v2`)
+  - Domain & Types: [`src/domain/design/sceneTypes.ts`](../src/domain/design/sceneTypes.ts) (`SubtreeMountRule`, `SubtreeDisplayMode`, `DesignTreeBundle`), [`src/domain/design/sceneGraphBuilder.ts`](../src/domain/design/sceneGraphBuilder.ts), [`src/domain/design/contourLayoutEngine.ts`](../src/domain/design/contourLayoutEngine.ts)
+  - Frontend Store & UI: [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/components/DesignTree.vue`](../src/components/DesignTree.vue), [`src/components/design/DesignSidebar.vue`](../src/components/design/DesignSidebar.vue), [`src/components/design/DesignCanvas.vue`](../src/components/design/DesignCanvas.vue), [`src/components/design/DesignInspectorDock.vue`](../src/components/design/DesignInspectorDock.vue), [`src/components/design/DesignPersonCard.vue`](../src/components/design/DesignPersonCard.vue)
+  - Rust Backend: [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`design_documents`, `design_subtree_mounts`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`load_design_tree_bundle`, `save_design_document_v2`)
 - **Technical Implementation:**
   1. **Backend & Persistence:** Subtree documents (`document_kind = 'subtree'`) bind to a master document via `design_subtree_mounts` (`anchor_person_id`, `sub_document_id`, `display_mode`: `'inline' | 'capsule'`, `relative_delta_x`). `load_design_tree_bundle` loads the master document plus all recursively mounted `subDocuments`, `mediaAssets`, and `mediaMetas` in a single call.
   2. **Scene Composition & Outward Push:** `sceneGraphBuilder.ts` and `contourLayoutEngine.ts` isolate anchor nodes, embed the subtree relative to its anchor (`inline` full or `capsule` summary), and push neighboring master groups outward without collisions.
@@ -302,11 +302,11 @@ This document translates the functional requirements specified in [REQ.md](file:
   4. **Bidirectional Branch Sync (`useLineageBranches`):** `useDesignStudioStore.ts` resolves `resolvedBranchIndex` for `activeDocument.rootPersonId`. In `DesignSidebar.vue`, central branches can be exported individually or in bulk (`createAndMountSubtree(anchorPersonId, branch.name)`), and `saveSubtreeAnchorAsCentralBranch` promotes unregistered subtree anchors into `lineage_branches`. `unmountSubtree` removes only the `subtreeMount`, preserving central branch definitions. `DesignPersonCard.vue` optionally displays anchor badges and left accent stripes.
 
 #### SPEC-DSG-007 -> REQ-DSG-007
-- **Functional Requirement:** Encrypted Project Export & Import (.lgproj) ([REQ-DSG-007](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-dsg-007-encrypted-project-export--import-lgproj))
+- **Functional Requirement:** Encrypted Project Export & Import (.lgproj) ([REQ-DSG-007](./REQ.md#req-dsg-007-encrypted-project-export--import-lgproj))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/design_repo.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/design_repo.rs) (`LGPROJ_MAGIC`, `PBKDF2_ITERS`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`export_encrypted_project`, `import_encrypted_project`)
-  - Cryptography Crates: `aes-gcm`, `pbkdf2`, `hmac`, `sha2`, `rand`, `base64` ([`src-tauri/Cargo.toml`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/Cargo.toml))
-  - Frontend Store: [`src/composables/useDesignStudioStore.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useDesignStudioStore.ts)
+  - Rust Backend: [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs) (`LGPROJ_MAGIC`, `PBKDF2_ITERS`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`export_encrypted_project`, `import_encrypted_project`)
+  - Cryptography Crates: `aes-gcm`, `pbkdf2`, `hmac`, `sha2`, `rand`, `base64` ([`src-tauri/Cargo.toml`](../src-tauri/Cargo.toml))
+  - Frontend Store: [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts)
 - **Technical Implementation:**
   `export_encrypted_project` serializes the full design bundle (documents, rules, subtree mounts, media assets) to JSON, derives a 256-bit key from the user password and random salt via `PBKDF2-HMAC-SHA256` (`100_000` iterations), and encrypts payloads with `Aes256Gcm` prefixed by the 8-byte header `LGPROJ01`. `import_encrypted_project` verifies the header, authenticates decryption, and imports documents and media assets transactionally into the active SQLite database.
 
@@ -315,24 +315,24 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.6 Domain: Import & Differential Data Reconciliation (IMP)
 
 #### SPEC-IMP-001 -> REQ-IMP-001
-- **Functional Requirement:** Atomic Full GEDCOM & GEDZIP Import (5.5 – 7.0.x) ([REQ-IMP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x))
+- **Functional Requirement:** Atomic Full GEDCOM & GEDZIP Import (5.5 – 7.0.x) ([REQ-IMP-001](./REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/gedcom_core.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_core.rs) (`parse_gedcom_file`), [`src-tauri/src/parser.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/parser.rs) (`import_gedcom`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`import_gedcom_file`, `create_tree_and_import`)
+  - Rust Backend: [`src-tauri/src/gedcom_core.rs`](../src-tauri/src/gedcom_core.rs) (`parse_gedcom_file`), [`src-tauri/src/parser.rs`](../src-tauri/src/parser.rs) (`import_gedcom`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`import_gedcom_file`, `create_tree_and_import`)
 - **Technical Implementation:**
   `gedcom_core::parse_gedcom_file` handles `.ged`, `.gedcom`, and `.gdz` (GEDZIP) inputs, decodes UTF-8/BOM, UTF-16 LE/BE, Windows-1252, and ANSEL with automatic fallback, detects `HEAD.GEDC.VERS` (5.5, 5.5.1, 5.5EL, 5.5.5, 7.0.x), rejects GEDCOM 6.0 XML, and extracts structured GEDCOM 7.0 entities (`ParsedName`, `ParsedEvent`, `ParsedAssociation`, `ParsedFamcLink`, `ParsedExternalId`, `RESN`, `SEX X`, `NO MARR` & legacy unmarried fallbacks, `CONT`/`CONC`, `@`-escaping, `@VOID@`, `_LOC`, `SNOTE`/`NOTE`, and `DATE`+`PHRASE`). `parser::import_gedcom` clears existing tables and inserts `individuals`, `families`, `parent_child`, `events`, `person_names`, `associations`, and `external_ids` inside a single transaction.
 
 #### SPEC-IMP-002 -> REQ-IMP-002
-- **Functional Requirement:** Smart GEDCOM Staging & Matching ([REQ-IMP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-002-smart-gedcom-staging--matching))
+- **Functional Requirement:** Smart GEDCOM Staging & Matching ([REQ-IMP-002](./REQ.md#req-imp-002-smart-gedcom-staging--matching))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/gedcom_import_merge.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_import_merge.rs) (`stage_gedcom_for_merge`)
+  - Rust Backend: [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs) (`stage_gedcom_for_merge`)
 - **Technical Implementation:**
   `stage_gedcom_for_merge` loads the GEDCOM file into memory (`StagedGedcomData`) and scores matches against `individuals` (identical XREF = 100 pts, exact name + dates = 80 pts, phonetic/partial matches = 50–70 pts), returning a `GedcomMergePlan` to the frontend.
 
 #### SPEC-IMP-003 -> REQ-IMP-003
-- **Functional Requirement:** Differential 3-Way Merge with Conflict Resolution ([REQ-IMP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution))
+- **Functional Requirement:** Differential 3-Way Merge with Conflict Resolution ([REQ-IMP-003](./REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/gedcom_import_merge.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_import_merge.rs) (`apply_gedcom_merge`)
-  - UI Modal: [`src/components/modals/GedcomImportModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/GedcomImportModal.vue)
+  - Rust Backend: [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs) (`apply_gedcom_merge`)
+  - UI Modal: [`src/components/modals/GedcomImportModal.vue`](../src/components/modals/GedcomImportModal.vue)
 - **Technical Implementation:**
   `GedcomImportModal.vue` offers `new`, `replace`, and `merge` modes. In merge mode, a side-by-side diff lets the user choose per field (`fieldChoices`) and per record which value wins; records marked `RESN: LOCKED` in the database default all fields to DB and are skipped by bulk *"Adopt All Import Values"*. `apply_gedcom_merge` applies instructions atomically in SQLite and returns `MergeResultStats`.
 
@@ -341,27 +341,27 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.7 Domain: Multi-Format Export & Chronicle Generation (EXP)
 
 #### SPEC-EXP-001 -> REQ-EXP-001
-- **Functional Requirement:** Scoped GEDCOM 7.0 & GEDZIP Export ([REQ-EXP-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export))
+- **Functional Requirement:** Scoped GEDCOM 7.0 & GEDZIP Export ([REQ-EXP-001](./REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/gedcom_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/gedcom_export.rs) (`generate_gedcom`, `build_gedzip_bytes`, `resolve_scope_person_ids`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`preview_gedcom_export`, `export_gedcom_to_file`, `export_gedzip_bytes`)
-  - UI Component: [`src/components/export/GedcomExportPane.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/GedcomExportPane.vue)
+  - Rust Backend: [`src-tauri/src/gedcom_export.rs`](../src-tauri/src/gedcom_export.rs) (`generate_gedcom`, `build_gedzip_bytes`, `resolve_scope_person_ids`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`preview_gedcom_export`, `export_gedcom_to_file`, `export_gedzip_bytes`)
+  - UI Component: [`src/components/export/GedcomExportPane.vue`](../src/components/export/GedcomExportPane.vue)
 - **Technical Implementation:**
   `resolve_scope_person_ids` computes the target person set via BFS according to scope (`All`, `Descendants`, `Ancestors`, `SpecificList`). `generate_gedcom` emits a GEDCOM 7.0 file (`2 VERS 7.0`, `1 SCHMA` for extension tags, `CONT`-only line wrapping, `PHRASE` date substructures, `UID`, `RESN`, `SEX X`, `person_names`, structured `events`/`FACT`/`NO`, `ASSO`/`ROLE`, `EXID`/`REFN`, `PEDI`/`STAT`, `1 NO MARR` for unmarried partnerships, `0 TRLR`). `export_gedcom_to_file` writes `.ged` directly or packages `gedcom.ged` into a `.gdz` GEDZIP archive.
 
 #### SPEC-EXP-002 -> REQ-EXP-002
-- **Functional Requirement:** Structured CSV Export ([REQ-EXP-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-002-structured-csv-export))
+- **Functional Requirement:** Structured CSV Export ([REQ-EXP-002](./REQ.md#req-exp-002-structured-csv-export))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/csv_export.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/csv_export.rs) (`generate_csv`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`preview_csv_export`, `export_csv_to_file`)
-  - UI Component: [`src/components/export/CsvExportPane.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/CsvExportPane.vue)
+  - Rust Backend: [`src-tauri/src/csv_export.rs`](../src-tauri/src/csv_export.rs) (`generate_csv`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`preview_csv_export`, `export_csv_to_file`)
+  - UI Component: [`src/components/export/CsvExportPane.vue`](../src/components/export/CsvExportPane.vue)
 - **Technical Implementation:**
   `generate_csv` filters persons by scope, resolves father and mother full names via an in-memory map, escapes fields (`escape_csv_field`), and prepends UTF-8 BOM `\u{FEFF}` when `include_bom` is enabled. `CsvExportPane.vue` switches between rendered table preview (`parsedCsvTable`) and raw `.csv` text.
 
 #### SPEC-EXP-003 -> REQ-EXP-003
-- **Functional Requirement:** Self-Contained Interactive HTML Chronicle ([REQ-EXP-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-003-self-contained-interactive-html-chronicle))
+- **Functional Requirement:** Self-Contained Interactive HTML Chronicle ([REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle))
 - **Architectural Layer & Component Mapping:**
-  - Frontend Utility & Assets: [`src/utils/htmlExport.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/htmlExport.ts) (`buildInteractiveExportTree`, `generateInteractiveTreeHtml`), [`src/assets/faviconIconLight.ts`](file:///c:/dev/Froning/app/LineageGraph/src/assets/faviconIconLight.ts)
-  - Vendor Assets: [`src/assets/vendor/d3.v7.min.ts`](file:///c:/dev/Froning/app/LineageGraph/src/assets/vendor/d3.v7.min.ts)
-  - UI Components: [`src/components/export/HtmlExportPane.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/HtmlExportPane.vue), [`src/components/common/ExportLanguageSelect.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/common/ExportLanguageSelect.vue)
+  - Frontend Utility & Assets: [`src/utils/htmlExport.ts`](../src/utils/htmlExport.ts) (`buildInteractiveExportTree`, `generateInteractiveTreeHtml`), [`src/assets/faviconIconLight.ts`](../src/assets/faviconIconLight.ts)
+  - Vendor Assets: [`src/assets/vendor/d3.v7.min.ts`](../src/assets/vendor/d3.v7.min.ts)
+  - UI Components: [`src/components/export/HtmlExportPane.vue`](../src/components/export/HtmlExportPane.vue), [`src/components/common/ExportLanguageSelect.vue`](../src/components/common/ExportLanguageSelect.vue)
 - **Technical Implementation:**
   `htmlExport.ts` compiles all person data, relationships, and tree branches into a self-contained HTML5 string with embedded CSS, inline favicon (`faviconIconLight.ts`), SVG icons, and vanilla JS for search, selection, collapsible details drawer (`#sidebar`), and jump links (`jumpToHenry`) with zero external dependencies:
   - **Multilingualism, Creator Metadata & Feedback Form:** `ExportLanguageSelect.vue` + `tLocale` target any export language (`de`, `en`, `fr`, `pt`). `HtmlExportPane.vue` provides Desktop/Mobile preview (`previewViewport`, `mobileOrientation`), creator name/contact fields, and an optional embedded **Info & Feedback** form (tabs for person data, spouse, child, general note; submission via `mailto:` or clipboard copy).
@@ -372,19 +372,19 @@ This document translates the functional requirements specified in [REQ.md](file:
   - **Tauri Production Security & Preview CSP:** `src-tauri/tauri.conf.json` configures `csp` (`script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; frame-src 'self' blob: data:; ...`) so in-app preview iframes run cleanly in production WebView2 builds.
 
 #### SPEC-EXP-004 -> REQ-EXP-004
-- **Functional Requirement:** High-Resolution Image & Vector Tree Export ([REQ-EXP-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-004-high-resolution-image--vector-tree-export))
+- **Functional Requirement:** High-Resolution Image & Vector Tree Export ([REQ-EXP-004](./REQ.md#req-exp-004-high-resolution-image--vector-tree-export))
 - **Architectural Layer & Component Mapping:**
-  - Frontend Utility: [`src/utils/designSceneExport.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/designSceneExport.ts)
-  - UI Component: [`src/components/export/DesignImageExportPane.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/DesignImageExportPane.vue)
+  - Frontend Utility: [`src/utils/designSceneExport.ts`](../src/utils/designSceneExport.ts)
+  - UI Component: [`src/components/export/DesignImageExportPane.vue`](../src/components/export/DesignImageExportPane.vue)
 - **Technical Implementation:**
   `designSceneExport.ts` renders the computed `DesignSceneGraph` (cards, orthogonal/organic connectors, line bridges, and embedded background images) directly into sanitized SVG XML. For PNG/JPG output, the SVG is rasterized onto an offscreen HTML5 `<canvas>` at the requested scale factor (e.g., 1x or 2x) via `canvas.toBlob(...)`.
 
 #### SPEC-EXP-005 -> REQ-EXP-005
-- **Functional Requirement:** 2+1 LaTeX Family Book, AST Masks & Protected Book Directory Sync ([REQ-EXP-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync))
+- **Functional Requirement:** 2+1 LaTeX Family Book, AST Masks & Protected Book Directory Sync ([REQ-EXP-005](./REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync))
 - **Architectural Layer & Component Mapping:**
-  - Frontend Domain & Utilities: [`src/domain/lineage/nameNormalization.ts`](file:///c:/dev/Froning/app/LineageGraph/src/domain/lineage/nameNormalization.ts) (`normalizePersonNames`, `normalizeNameToken`), [`src/utils/latexExport.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/latexExport.ts) (`generateLatexExport`, `generateStarterMainTex`, `compileStandardOptionsToMasks`, `resolveIntroPathForPerson`, `LatexStandardStyleOptions`), [`src/utils/latexAst.ts`](file:///c:/dev/Froning/app/LineageGraph/src/utils/latexAst.ts) (`AstNode`, `KNOWN_LATEX_VAR_NAMES` including `eltern_hinweis`, `stamm_kuerzel`, `stamm_name`, `trennung`, `trennungsdatum`, `parseMaskAst`, `evaluateMaskAst`, `evaluateConditionExpr`)
-  - Rust Backend & DB: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`latex_export_templates`, `latex_book_configs`), [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`inspect_latex_book_directory`, `detect_latex_master_files`, `is_latex_master_file_candidate`, `validate_latex_master_filename`, `sync_latex_export_directory`, `init_latex_starter_project`, `create_or_open_latex_intro_file`, `export_latex_one_shot_bundle`, `get_latex_book_config`, `save_latex_book_config`, `validate_latex_export_subpath`, `validate_latex_intro_subpath`, `extract_latex_intro_anchor`)
-  - UI Components: [`src/components/export/LatexExportPane.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/LatexExportPane.vue), [`src/components/export/LatexConfigModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/LatexConfigModal.vue), [`src/components/export/LatexStarterProjectModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/export/LatexStarterProjectModal.vue)
+  - Frontend Domain & Utilities: [`src/domain/lineage/nameNormalization.ts`](../src/domain/lineage/nameNormalization.ts) (`normalizePersonNames`, `normalizeNameToken`), [`src/utils/latexExport.ts`](../src/utils/latexExport.ts) (`generateLatexExport`, `generateStarterMainTex`, `compileStandardOptionsToMasks`, `resolveIntroPathForPerson`, `LatexStandardStyleOptions`), [`src/utils/latexAst.ts`](../src/utils/latexAst.ts) (`AstNode`, `KNOWN_LATEX_VAR_NAMES` including `eltern_hinweis`, `stamm_kuerzel`, `stamm_name`, `trennung`, `trennungsdatum`, `parseMaskAst`, `evaluateMaskAst`, `evaluateConditionExpr`)
+  - Rust Backend & DB: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`latex_export_templates`, `latex_book_configs`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`inspect_latex_book_directory`, `detect_latex_master_files`, `is_latex_master_file_candidate`, `validate_latex_master_filename`, `sync_latex_export_directory`, `init_latex_starter_project`, `create_or_open_latex_intro_file`, `export_latex_one_shot_bundle`, `get_latex_book_config`, `save_latex_book_config`, `validate_latex_export_subpath`, `validate_latex_intro_subpath`, `extract_latex_intro_anchor`)
+  - UI Components: [`src/components/export/LatexExportPane.vue`](../src/components/export/LatexExportPane.vue), [`src/components/export/LatexConfigModal.vue`](../src/components/export/LatexConfigModal.vue), [`src/components/export/LatexStarterProjectModal.vue`](../src/components/export/LatexStarterProjectModal.vue)
 - **Technical Implementation:**
   - **2+1 File Model & Sync:** `generateLatexExport` emits `export/lineagegraph-format.tex` (conflict-free `\providecommand` macros and documented spacing multipliers `\lgSepDeeperFactor`, `\lgSepSameFactor`, `\lgSepShallowerFactor`, `\lgSepMarriageFactor`, `stammEinleitung`, `\lgAfterIntroSep`, `\lgBranchHeading`), `export/stammfolge.tex` (chapter sequence, optional branch overview table, `\lgLoadIntroIfExists{texte/intros/...}`, and flat `\input{export/stammbaum/...}`), and modular branch files `export/stammbaum/stamm_*.tex` (`stamm_vorfahren.tex`, `stamm_hauptstamm.tex`, `stamm_<code_slug>.tex`). `sync_latex_export_directory` validates paths strictly via `validate_latex_export_subpath` (`export/` only) and optionally removes obsolete `export/stammbaum/stamm_*.tex` files (`pruneObsoleteFiles`), leaving master `.tex` files and `texte/intros/*.tex` untouched.
   - **Stable Intro Anchors (`% lg-anchor:`):** `create_or_open_latex_intro_file` (`ensure_latex_intro_file_impl`) creates missing intro files at `texte/intros/intro_<branch-name>.tex` (fallback `intro_<henry>_<name>.tex`, guarded by `validate_latex_intro_subpath`) with `% lg-anchor: <person_id>` on line 1. `inspect_latex_book_directory` extracts `existing_intro_anchors` so `resolveIntroPathForPerson` preserves bindings even after branch renames.
@@ -396,11 +396,11 @@ This document translates the functional requirements specified in [REQ.md](file:
 ### 2.8 Domain: Research Assistant & Genealogical Gap Finder (RES)
 
 #### SPEC-RES-001 -> REQ-RES-001
-- **Functional Requirement:** Rule-Based Gap Detection & Heuristics ([REQ-RES-001](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-001-rule-based-gap-detection--heuristics))
+- **Functional Requirement:** Rule-Based Gap Detection & Heuristics ([REQ-RES-001](./REQ.md#req-res-001-rule-based-gap-detection--heuristics))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/research.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/research.rs) (`analyze_gaps`, `extract_year`, `parse_date_fractional_year`)
-  - Tauri Command: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`analyze_research_gaps`, `get_research_statistics`)
-  - Types & Composables: [`src/types/research.ts`](file:///c:/dev/Froning/app/LineageGraph/src/types/research.ts), [`src/composables/useResearchAssistant.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useResearchAssistant.ts), [`src/composables/useLineageBranches.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useLineageBranches.ts)
+  - Rust Backend: [`src-tauri/src/research.rs`](../src-tauri/src/research.rs) (`analyze_gaps`, `extract_year`, `parse_date_fractional_year`)
+  - Tauri Command: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`analyze_research_gaps`, `get_research_statistics`)
+  - Types & Composables: [`src/types/research.ts`](../src/types/research.ts), [`src/composables/useResearchAssistant.ts`](../src/composables/useResearchAssistant.ts), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts)
 - **Technical Implementation:**
   `analyze_gaps` iterates over the scoped person set running four deterministic heuristics:
   1. `MISSING_PARENTS`: checks missing `father_id` / `mother_id` (line dead ends or single unknown parent).
@@ -410,45 +410,45 @@ This document translates the functional requirements specified in [REQ.md](file:
   On the frontend, `useResearchAssistant.ts` supports branch filtering (`selectedBranchId`, `includeSubBranches`) via `matchesLineageBranchFilter` when `scopeType === 'proband'` and renders branch badges on dossiers in `ResearchAssistantView.vue`.
 
 #### SPEC-RES-002 -> REQ-RES-002
-- **Functional Requirement:** Contextual Research Recommendations & Archive Links ([REQ-RES-002](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-002-contextual-research-recommendations--archive-links))
+- **Functional Requirement:** Contextual Research Recommendations & Archive Links ([REQ-RES-002](./REQ.md#req-res-002-contextual-research-recommendations--archive-links))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/research.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/research.rs) (`generate_archive_links`, `url_encode`)
-  - UI Component: [`src/components/research/ResearchAssistantView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/research/ResearchAssistantView.vue)
+  - Rust Backend: [`src-tauri/src/research.rs`](../src-tauri/src/research.rs) (`generate_archive_links`, `url_encode`)
+  - UI Component: [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue)
 - **Technical Implementation:**
   `generate_archive_links` builds URL-encoded queries for FamilySearch (`q.givenName`, `q.surname`, `q.birthLikePlace`, `[year-2, year+2]`), Matricula Online, Archion, and Meyers Gazetteer, opened via `@tauri-apps/plugin-opener`. Contextual hints differentiate civil registry vs. parish record eras (e.g., 1874/1876 cutoff in Germany).
 
 #### SPEC-RES-003 -> REQ-RES-003
-- **Functional Requirement:** Priority Scoring & Persistent Task Management ([REQ-RES-003](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-003-priority-scoring--persistent-task-management))
+- **Functional Requirement:** Priority Scoring & Persistent Task Management ([REQ-RES-003](./REQ.md#req-res-003-priority-scoring--persistent-task-management))
 - **Architectural Layer & Component Mapping:**
-  - SQLite Schema: [`src-tauri/src/db.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/db.rs) (`research_tasks` table and indexes)
-  - Rust Backend: [`src-tauri/src/research.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/research.rs) (`calculate_priority_score`, `upsert_task_status`, `load_persisted_tasks`)
-  - Tauri Command: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`update_research_task_status`)
-  - Frontend View & Navigation: [`src/components/research/ResearchAssistantView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/research/ResearchAssistantView.vue), [`src/App.vue`](file:///c:/dev/Froning/app/LineageGraph/src/App.vue)
+  - SQLite Schema: [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) (`research_tasks` table and indexes)
+  - Rust Backend: [`src-tauri/src/research.rs`](../src-tauri/src/research.rs) (`calculate_priority_score`, `upsert_task_status`, `load_persisted_tasks`)
+  - Tauri Command: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`update_research_task_status`)
+  - Frontend View & Navigation: [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue), [`src/App.vue`](../src/App.vue)
 - **Technical Implementation:**
   - **Scoring:** Base score by gap type (`MISSING_PARENTS`: 70, `CHILD_GAP`: 55, `MISSING_DEATH`: 50, `MISSING_PLACE`: 40), boosted for direct ancestral lines (+20) and context availability (+10). Tiers: `>= 85` (Urgent), `65–84` (High), `45–64` (Medium), `< 45` (Low).
   - **Persistence & Cascades:** `research_tasks` enforces `FOREIGN KEY(person_id) REFERENCES individuals(id) ON DELETE CASCADE` and upserts via `ON CONFLICT(id) DO UPDATE`.
   - **Hybrid Completion:** Tasks omitted in subsequent scans automatically resolve to `completed`, paired with manual status updates and notes.
 
 #### SPEC-RES-004 -> REQ-RES-004
-- **Functional Requirement:** Configurable Research Portals & Person-Centered Research Dossier ([REQ-RES-004](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-004-configurable-research-portals--person-centered-research-dossier))
+- **Functional Requirement:** Configurable Research Portals & Person-Centered Research Dossier ([REQ-RES-004](./REQ.md#req-res-004-configurable-research-portals--person-centered-research-dossier))
 - **Architectural Layer & Component Mapping:**
-  - Types: [`src/types/research.ts`](file:///c:/dev/Froning/app/LineageGraph/src/types/research.ts) (`ResearchPortalConfig`, `PortalAccessType`, `ResearchSettings`)
-  - Composable: [`src/composables/useResearchPortals.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useResearchPortals.ts) (`generatePortalUrl`, `loadStoredPortals`, `savePortals`, `resetToDefaults`)
-  - Settings: [`src/components/modals/SettingsModal.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/modals/SettingsModal.vue) (`Research Assistant` tab → portal catalog)
-  - UI Dossier & Gap Matrix: [`src/components/research/ResearchAssistantView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/research/ResearchAssistantView.vue)
+  - Types: [`src/types/research.ts`](../src/types/research.ts) (`ResearchPortalConfig`, `PortalAccessType`, `ResearchSettings`)
+  - Composable: [`src/composables/useResearchPortals.ts`](../src/composables/useResearchPortals.ts) (`generatePortalUrl`, `loadStoredPortals`, `savePortals`, `resetToDefaults`)
+  - Settings: [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue) (`Research Assistant` tab → portal catalog)
+  - UI Dossier & Gap Matrix: [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue)
 - **Technical Implementation:**
   - **Portal Configuration:** 9 preconfigured portals (`familysearch`, `matricula`, `archion`, `ancestry`, `myheritage`, `compgen_gedbas`, `meyers`, `findagrave`, `geneanet`) with access badges (`free`, `free_registration`, `subscription`, `freemium`); paid portals default to disabled.
   - **URL Interpolation:** `generatePortalUrl` interpolates URL-encoded placeholders (`{given}`, `{surname}`, `{place}`, `{birth_place}`, `{death_place}`, `{birth_year}`, `{death_year}`, `{birth_from}`, `{birth_to}`) and strips empty parameters.
   - **Person-Centered Dossier:** Centralized portal bar per person header, compact checklist rows with 1-click status pill, expandable advice/notes accordion, batch action `Mark All Completed`, `Hide Completed` filter, and 1-click navigation (`navigate-tree`, `navigate-table`, `open-details`).
 
 #### SPEC-RES-005 -> REQ-RES-005
-- **Functional Requirement:** Isolated Branch Detection & Analysis (Island Finder) ([REQ-RES-005](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder))
+- **Functional Requirement:** Isolated Branch Detection & Analysis (Island Finder) ([REQ-RES-005](./REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder))
 - **Architectural Layer & Component Mapping:**
-  - Rust Backend: [`src-tauri/src/research.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/research.rs) (`find_isolated_branches`, `calc_branch_depth`, `make_person_summary`)
-  - Tauri Command: [`src-tauri/src/lib.rs`](file:///c:/dev/Froning/app/LineageGraph/src-tauri/src/lib.rs) (`get_isolated_branches`)
-  - Types: [`src/types/research.ts`](file:///c:/dev/Froning/app/LineageGraph/src/types/research.ts) (`IsolatedBranchesResultDto`, `IsolatedBranchDto`, `BranchPersonSummary`, `SuggestedConnection`)
-  - Composable: [`src/composables/useResearchAssistant.ts`](file:///c:/dev/Froning/app/LineageGraph/src/composables/useResearchAssistant.ts) (`isolatedBranchesData`, `loadIsolatedBranches`)
-  - UI Component: [`src/components/research/ResearchAssistantView.vue`](file:///c:/dev/Froning/app/LineageGraph/src/components/research/ResearchAssistantView.vue)
+  - Rust Backend: [`src-tauri/src/research.rs`](../src-tauri/src/research.rs) (`find_isolated_branches`, `calc_branch_depth`, `make_person_summary`)
+  - Tauri Command: [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`get_isolated_branches`)
+  - Types: [`src/types/research.ts`](../src/types/research.ts) (`IsolatedBranchesResultDto`, `IsolatedBranchDto`, `BranchPersonSummary`, `SuggestedConnection`)
+  - Composable: [`src/composables/useResearchAssistant.ts`](../src/composables/useResearchAssistant.ts) (`isolatedBranchesData`, `loadIsolatedBranches`)
+  - UI Component: [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue)
 - **Technical Implementation:**
   - **Graph Connectivity & BFS:** Models an undirected adjacency graph over `parent_ids`, `children_ids`, and `spouses`; BFS segments connected components.
   - **Main Tree Identification:** The component containing `active_proband_id` (or largest component when unset) becomes `main_tree`; remaining components are isolated branches.

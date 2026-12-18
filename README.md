@@ -1,4 +1,4 @@
-# LineageGraph (Froning Family Chronicle)
+# LineageGraph
 
 A cross-platform desktop application for recording, managing, computationally analyzing, visually designing, and publishing family histories.
 
@@ -10,14 +10,14 @@ A cross-platform desktop application for recording, managing, computationally an
 
 ## Documentation & ALM Specifications
 
-The full documentation suite is modularly structured and accessible via the central **[INDEX.md](file:///c:/dev/Froning/app/LineageGraph/INDEX.md)**:
+The full documentation suite is modularly structured and accessible via the central **[INDEX.md](INDEX.md)**:
 
-- **[INDEX.md](file:///c:/dev/Froning/app/LineageGraph/INDEX.md):** Central Documentation & Navigation Hub
-- **[USER_GUIDE.md](file:///c:/dev/Froning/app/LineageGraph/USER_GUIDE.md):** Multilingual User Guide ([Deutsch](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.de.md) · [English](file:///c:/dev/Froning/app/LineageGraph/docs/user-guide/USER_GUIDE.en.md)) for end users & genealogists
-- **[REQ.md](file:///c:/dev/Froning/app/LineageGraph/docs/REQ.md):** Functional Requirements Specification
-- **[SPEC.md](file:///c:/dev/Froning/app/LineageGraph/docs/SPEC.md):** Technical Specification & Component Mapping
-- **[Architecture.md](file:///c:/dev/Froning/app/LineageGraph/docs/Architecture.md):** C4/Component Architecture Diagram, ERD & Traceability Matrix
-- **[TEST_CASES.md](file:///c:/dev/Froning/app/LineageGraph/docs/TEST_CASES.md):** Test & Quality Assurance Specification (Unit, Component & Integration Tests)
+- **[INDEX.md](INDEX.md):** Central Documentation & Navigation Hub
+- **[USER_GUIDE.md](USER_GUIDE.md):** Multilingual User Guide ([Deutsch](docs/user-guide/USER_GUIDE.de.md) · [English](docs/user-guide/USER_GUIDE.en.md)) for end users & genealogists
+- **[REQ.md](docs/REQ.md):** Functional Requirements Specification
+- **[SPEC.md](docs/SPEC.md):** Technical Specification & Component Mapping
+- **[Architecture.md](docs/Architecture.md):** C4/Component Architecture Diagram, ERD & Traceability Matrix
+- **[TEST_CASES.md](docs/TEST_CASES.md):** Test & Quality Assurance Specification (Unit, Component & Integration Tests)
 
 ---
 
@@ -26,7 +26,7 @@ The full documentation suite is modularly structured and accessible via the cent
 - `npm run dev` starts the Vite development server for the frontend.
 - `npm run check:locales` verifies full key parity across all UI locale files (`de`, `en`, `fr`, `pt`).
 - `npm run check:guide` verifies section parity, glossary anchors, and internal links across all user guide translations (`docs/user-guide/USER_GUIDE.<locale>.md`).
-- `npm run licenses:generate` regenerates [THIRD_PARTY_LICENSES.txt](file:///c:/dev/Froning/app/LineageGraph/THIRD_PARTY_LICENSES.txt) from installed dependencies.
+- `npm run licenses:generate` regenerates [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) from installed dependencies.
 - `npm run build` runs `check:locales`, `check:guide`, TypeScript verification (`vue-tsc`), and the frontend production build.
 - `npm run tauri dev` launches the full desktop application in development mode.
 - `cargo test --manifest-path src-tauri/Cargo.toml` executes all Rust backend tests.
@@ -35,5 +35,5 @@ The full documentation suite is modularly structured and accessible via the cent
 
 ## License & Security
 
-- **License:** Proprietary (All rights reserved) — see [license.txt](file:///c:/dev/Froning/app/LineageGraph/license.txt). Notices for included open-source components are documented in [THIRD_PARTY_LICENSES.txt](file:///c:/dev/Froning/app/LineageGraph/THIRD_PARTY_LICENSES.txt).
-- **Security Analysis:** Automated CodeQL scans for JavaScript/TypeScript and Rust configured in [`.github/workflows/codeql.yml`](file:///c:/dev/Froning/app/LineageGraph/.github/workflows/codeql.yml).
+- **License:** Proprietary (All rights reserved) — see [license.txt](license.txt). Notices for included open-source components are documented in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+- **Security Analysis:** Automated CodeQL scans for JavaScript/TypeScript and Rust configured in [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml).

@@ -4971,15 +4971,15 @@ mod tests {
         conn.execute_batch(
             "
             INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, death_date, json_data) VALUES
-              ('I1', 'I1', 'Heinrich', 'Froning', 'M', '1850', '1920', '{}'),
-              ('I2', 'I2', 'Maria', 'Froning', 'F', '1854', '1928', '{}'),
-              ('I3', 'I3', 'Wilhelm', 'Froning', 'M', '1880', '1950', '{}'),
-              ('I4', 'I4', 'Anna', 'Froning', 'F', '1883', '1958', '{}'),
-              ('I5', 'I5', 'Karl', 'Froning', 'M', '1886', '1962', '{}'),
-              ('I6', 'I6', 'Bernard', 'Froning', 'M', '1910', '1980', '{}'),
-              ('I7', 'I7', 'Clara', 'Froning', 'F', '1914', '1992', '{}'),
-              ('I8', 'I8', 'Emil', 'Froning', 'M', '1912', '1985', '{}'),
-              ('I9', 'I9', 'Luise', 'Froning', 'F', '1916', '1999', '{}');
+              ('I1', 'I1', 'Heinrich', 'Weber', 'M', '1850', '1920', '{}'),
+              ('I2', 'I2', 'Maria', 'Weber', 'F', '1854', '1928', '{}'),
+              ('I3', 'I3', 'Wilhelm', 'Weber', 'M', '1880', '1950', '{}'),
+              ('I4', 'I4', 'Anna', 'Weber', 'F', '1883', '1958', '{}'),
+              ('I5', 'I5', 'Karl', 'Weber', 'M', '1886', '1962', '{}'),
+              ('I6', 'I6', 'Bernard', 'Weber', 'M', '1910', '1980', '{}'),
+              ('I7', 'I7', 'Clara', 'Weber', 'F', '1914', '1992', '{}'),
+              ('I8', 'I8', 'Emil', 'Weber', 'M', '1912', '1985', '{}'),
+              ('I9', 'I9', 'Luise', 'Weber', 'F', '1916', '1999', '{}');
 
             INSERT INTO families (id, xref_id, husband_id, wife_id, marriage_date, is_divorced, json_data) VALUES
               ('F1', 'F1', 'I1', 'I2', '1878', 0, '{}');
@@ -5353,7 +5353,7 @@ mod tests {
         conn.execute_batch(
             "
             INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, json_data)
-            VALUES ('I10', 'I10', 'Neugeborenes', 'Froning', 'M', '1920', '{}');
+            VALUES ('I10', 'I10', 'Neugeborenes', 'Weber', 'M', '1920', '{}');
             INSERT INTO parent_child (family_id, child_id) VALUES ('F2', 'I10');
             ",
         )
@@ -5648,7 +5648,7 @@ mod tests {
         conn.execute_batch(
             "
             INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, json_data)
-            VALUES ('I11', 'I11', 'Nachkomme', 'Froning', 'F', '1945', '{}');
+            VALUES ('I11', 'I11', 'Nachkomme', 'Weber', 'F', '1945', '{}');
             INSERT INTO families (id, xref_id, husband_id, wife_id, json_data) VALUES ('F4', 'F4', 'I6', NULL, '{}');
             INSERT INTO parent_child (family_id, child_id) VALUES ('F4', 'I11');
             ",
@@ -5700,8 +5700,8 @@ mod tests {
         // (Kinder von I3: I6, I7; Kinder von I4: I20, I21; Kinder von I5: I8, I9)
         conn.execute_batch(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, json_data) VALUES
-                ('I20', 'I20', 'Franz', 'Froning', 'M', '1911', '{}'),
-                ('I21', 'I21', 'Greta', 'Froning', 'F', '1915', '{}');
+                ('I20', 'I20', 'Franz', 'Weber', 'M', '1911', '{}'),
+                ('I21', 'I21', 'Greta', 'Weber', 'F', '1915', '{}');
              INSERT INTO families (id, xref_id, husband_id, json_data) VALUES ('F_I4', 'F_I4', 'I4', '{}');
              INSERT INTO parent_child (family_id, child_id) VALUES ('F_I4', 'I20'), ('F_I4', 'I21');",
         )
@@ -5775,10 +5775,10 @@ mod tests {
         // 6 Geschwister unter I3 (I6, I7 + I30..I33) -> Gesamtbreite ~1090px
         conn.execute_batch(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
-                ('I30', 'I30', 'Kind3', 'Froning', 'M', '{}'),
-                ('I31', 'I31', 'Kind4', 'Froning', 'F', '{}'),
-                ('I32', 'I32', 'Kind5', 'Froning', 'M', '{}'),
-                ('I33', 'I33', 'Kind6', 'Froning', 'F', '{}');
+                ('I30', 'I30', 'Kind3', 'Weber', 'M', '{}'),
+                ('I31', 'I31', 'Kind4', 'Weber', 'F', '{}'),
+                ('I32', 'I32', 'Kind5', 'Weber', 'M', '{}'),
+                ('I33', 'I33', 'Kind6', 'Weber', 'F', '{}');
              INSERT INTO parent_child (family_id, child_id) VALUES
                 ('F2', 'I30'), ('F2', 'I31'), ('F2', 'I32'), ('F2', 'I33');",
         )
@@ -5837,8 +5837,8 @@ mod tests {
         // 4 Kinder unter I3: I6 & I7 bleiben im Verband; I30 & I31 sind manuell als Einzelkacheln herausgelöst
         conn.execute_batch(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
-                ('I30', 'I30', 'DetachedA', 'Froning', 'M', '{}'),
-                ('I31', 'I31', 'DetachedB', 'Froning', 'F', '{}');
+                ('I30', 'I30', 'DetachedA', 'Weber', 'M', '{}'),
+                ('I31', 'I31', 'DetachedB', 'Weber', 'F', '{}');
              INSERT INTO parent_child (family_id, child_id) VALUES
                 ('F2', 'I30'), ('F2', 'I31');",
         )
@@ -6408,7 +6408,7 @@ mod tests {
         for &id in ids {
             conn.execute(
                 "INSERT OR IGNORE INTO individuals (id, xref_id, given_name, surname, sex, json_data)
-                 VALUES (?1, ?1, ?1, 'Froning', 'M', '{}')",
+                 VALUES (?1, ?1, ?1, 'Weber', 'M', '{}')",
                 [id],
             )
             .unwrap();

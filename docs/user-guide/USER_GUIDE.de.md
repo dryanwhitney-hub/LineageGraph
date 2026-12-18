@@ -1,4 +1,4 @@
-# Anwenderhandbuch: LineageGraph (Froning Familienbuch)
+# Anwenderhandbuch: LineageGraph
 
 **Willkommen bei LineageGraph!**  
 Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwendung. LineageGraph ist ein modernes, benutzerfreundliches Programm zur Erfassung, Visualisierung, computergestützten Auswertung und ansprechenden Veröffentlichung Ihrer Familiengeschichte.

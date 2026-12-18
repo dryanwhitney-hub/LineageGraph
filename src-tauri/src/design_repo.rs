@@ -2477,8 +2477,8 @@ mod tests {
             );
 
             INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
-            VALUES ('I1', 'I1', 'Ahn', 'Froning', 'M', '{}'),
-                   ('I2', 'I2', 'Kind', 'Froning', 'F', '{}');
+            VALUES ('I1', 'I1', 'Ahn', 'Weber', 'M', '{}'),
+                   ('I2', 'I2', 'Kind', 'Weber', 'F', '{}');
 
             INSERT INTO design_documents (
                 id, name, root_person_id, document_kind, growth_direction, lineage_policy,
@@ -2521,7 +2521,7 @@ mod tests {
         let mut conn = crate::db::init_in_memory_database().unwrap();
         conn.execute(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
-             VALUES ('I1', 'I1', 'Johann', 'Froning', 'M', '{}')",
+             VALUES ('I1', 'I1', 'Johann', 'Weber', 'M', '{}')",
             [],
         )
         .unwrap();
@@ -2652,8 +2652,8 @@ mod tests {
         conn.execute_batch(
             "
             INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
-            VALUES ('I1', 'I1', 'Vater', 'Froning', 'M', '{}'),
-                   ('I2', 'I2', 'Kind', 'Froning', 'F', '{}');
+            VALUES ('I1', 'I1', 'Vater', 'Weber', 'M', '{}'),
+                   ('I2', 'I2', 'Kind', 'Weber', 'F', '{}');
             ",
         )
         .unwrap();
@@ -2763,9 +2763,9 @@ mod tests {
         conn.execute_batch(
             "
             INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
-            VALUES ('I1', 'I1', 'Stamm', 'Froning', 'M', '{}'),
-                   ('I2', 'I2', 'ZweigAnker', 'Froning', 'M', '{}'),
-                   ('I3', 'I3', 'NeuKind', 'Froning', 'F', '{}');
+            VALUES ('I1', 'I1', 'Stamm', 'Weber', 'M', '{}'),
+                   ('I2', 'I2', 'ZweigAnker', 'Weber', 'M', '{}'),
+                   ('I3', 'I3', 'NeuKind', 'Weber', 'F', '{}');
             ",
         )
         .unwrap();

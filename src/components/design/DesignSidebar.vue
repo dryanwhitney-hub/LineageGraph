@@ -1007,7 +1007,7 @@ async function executeCryptoAction() {
             <button type="button" class="m-btn" @click="pickLgprojFile">Durchsuchen…</button>
           </div>
           <label>Neuer lokaler Stammbaum-Name:</label>
-          <input v-model="cryptoImportTreeName" type="text" class="modal-input" placeholder="z. B. Chronik_Froning_Kopie" />
+          <input v-model="cryptoImportTreeName" type="text" class="modal-input" placeholder="z. B. Familienchronik_Kopie" />
           <label>Entschlüsselungs-Passwort:</label>
           <input v-model="cryptoPassword" type="password" class="modal-input" placeholder="Passwort eingeben" />
         </div>

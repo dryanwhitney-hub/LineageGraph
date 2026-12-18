@@ -261,7 +261,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_nachname',
     labelDe: 'Nachname',
     labelEn: 'Surname',
-    example: 'Froning',
+    example: 'Weber',
     category: 'identity',
   },
   {
@@ -278,7 +278,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_vollname',
     labelDe: 'Vor- & Nachname',
     labelEn: 'Full Name',
-    example: 'Johann Henrich Froning',
+    example: 'Johann Henrich Weber',
     category: 'identity',
   },
   {
@@ -318,7 +318,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_ehenamen_zusatz',
     labelDe: 'Ehenamen-Zusatz der Stammperson',
     labelEn: 'Married name suffix of main person',
-    example: '(Ehename: Froning)',
+    example: '(Ehename: Weber)',
     category: 'identity',
   },
   {
@@ -390,7 +390,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_stamm_name',
     labelDe: 'Stammname (aus Stammdaten)',
     labelEn: 'Branch Name (from lineage metadata)',
-    example: 'Hauptstamm Froning',
+    example: 'Hauptstamm Weber',
     category: 'identity',
   },
   {
@@ -518,7 +518,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_eltern_hinweis',
     labelDe: 'Eltern-Hinweis (bei Mehrfachehe / unverheirateten Eltern)',
     labelEn: 'Parent Hint (multi-marriage / unmarried parents)',
-    example: 'Sohn von Johann Henrich Froning und Anna Maria Meyer',
+    example: 'Sohn von Johann Henrich Weber und Anna Maria Meyer',
     category: 'family',
   },
   {
@@ -534,7 +534,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_eltern_namen',
     labelDe: 'Namen beider Eltern (Vater und Mutter)',
     labelEn: 'Names of both parents (father and mother)',
-    example: 'Johann Henrich Froning und Anna Maria Meyer',
+    example: 'Johann Henrich Weber und Anna Maria Meyer',
     category: 'family',
   },
   {
@@ -542,7 +542,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_vater_name',
     labelDe: 'Name des Vaters',
     labelEn: 'Father’s Name',
-    example: 'Johann Henrich Froning',
+    example: 'Johann Henrich Weber',
     category: 'family',
   },
   {
@@ -585,7 +585,7 @@ export const LATEX_VARIABLE_DEFINITIONS: LatexVariableDefinition[] = [
     labelKey: 'var_notizen',
     labelDe: 'Notizen / Anmerkungen (Rohwert)',
     labelEn: 'Notes (Raw)',
-    example: 'Pächter auf Hof Schulze',
+    example: 'Pächter auf dem Lindenhof',
     category: 'extra',
   },
 ];
@@ -3192,7 +3192,7 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
   {
     id: 'I_SAMPLE_1',
     given_name: 'Johann Henrich',
-    surname: 'Froning',
+    surname: 'Weber',
     sex: 'M',
     birth_date: '12.04.1820',
     birth_place: 'Coesfeld',
@@ -3224,7 +3224,7 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
         is_primary: true,
         name_type: 'BIRTH',
         given_name: 'Johann Henrich',
-        surname: 'Froning',
+        surname: 'Weber',
         nickname: 'Henrich',
       },
       {
@@ -3268,7 +3268,7 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
         is_primary: false,
         name_type: 'MARRIED',
         given_name: 'Anna Maria',
-        surname: 'Froning-Meyer',
+        surname: 'Weber-Meyer',
       },
     ],
     gedcom_extra: {},
@@ -3298,7 +3298,7 @@ export const LATEX_SAMPLE_PERSONS: ExportPersonInput[] = [
   {
     id: 'I_SAMPLE_2',
     given_name: 'Bernard Heinrich',
-    surname: 'Froning',
+    surname: 'Weber',
     sex: 'M',
     birth_date: '15.03.1846',
     birth_place: 'Coesfeld',
@@ -3328,9 +3328,9 @@ export function generateSampleLatexPreview(
         person_id: 'I_SAMPLE_1',
         starting_code: '1',
         given_name: 'Johann Henrich',
-        surname: 'Froning',
-        name: 'Hauptstamm Froning',
-        short_code: 'HF',
+        surname: 'Weber',
+        name: 'Hauptstamm Weber',
+        short_code: 'HW',
       },
     ],
     maxGenerations: 5,

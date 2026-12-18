@@ -1921,7 +1921,7 @@ mod tests {
 0 @L1@ _LOC\n\
 1 NAME Münster, Westfalen\n\
 0 @I1@ INDI\n\
-1 NAME Anna /Froning/\n\
+1 NAME Anna /Weber/\n\
 1 BIRT\n\
 2 DATE 1900\n\
 2 PLAC\n\
@@ -2003,10 +2003,10 @@ mod tests {
 2 VERS 5.5.1
 0 @I1@ INDI
 1 NAME Anna Maria /Meyer/
-2 _MARNM Froning
+2 _MARNM Weber
 2 _AKA Hofname Schulte
 0 @I2@ INDI
-1 NAME Johann /Froning/
+1 NAME Johann /Weber/
 0 @F1@ FAM
 1 HUSB @I2@
 1 WIFE @I1@
@@ -2029,7 +2029,7 @@ mod tests {
         assert_eq!(anna.names.len(), 3);
         assert!(anna.names[0].is_primary);
         assert_eq!(anna.names[1].name_type.as_deref(), Some("MARRIED"));
-        assert_eq!(anna.names[1].surname.as_deref(), Some("Froning"));
+        assert_eq!(anna.names[1].surname.as_deref(), Some("Weber"));
         assert_eq!(anna.names[1].given_name.as_deref(), Some("Anna Maria"));
         assert_eq!(anna.names[2].name_type.as_deref(), Some("AKA"));
         assert_eq!(anna.names[2].surname.as_deref(), Some("Hofname Schulte"));

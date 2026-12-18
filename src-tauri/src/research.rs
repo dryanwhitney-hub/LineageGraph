@@ -1541,7 +1541,7 @@ mod tests {
             Person {
                 id: "I1".to_string(),
                 given_name: Some("Anton".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: Some("1820-05-10".to_string()),
                 birth_place: Some("Münster".to_string()),
@@ -1559,7 +1559,7 @@ mod tests {
             Person {
                 id: "I2".to_string(),
                 given_name: Some("Bernhard".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: Some("1850-01-01".to_string()),
                 birth_place: None, // Missing place
@@ -1577,7 +1577,7 @@ mod tests {
             Person {
                 id: "I3".to_string(),
                 given_name: Some("Clara".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("F".to_string()),
                 birth_date: Some("1856-06-01".to_string()), // Gap to I2 = 6.5 years (> 3.5)
                 birth_place: Some("Münster".to_string()),
@@ -1631,7 +1631,7 @@ mod tests {
             Person {
                 id: "I1".to_string(),
                 given_name: Some("Anton".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: Some("1820-05-10".to_string()),
                 birth_place: Some("Münster".to_string()),
@@ -1649,7 +1649,7 @@ mod tests {
             Person {
                 id: "I2".to_string(),
                 given_name: Some("Bernhard".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: Some("1850-01-01".to_string()),
                 birth_place: None,
@@ -1667,7 +1667,7 @@ mod tests {
             Person {
                 id: "I3".to_string(),
                 given_name: Some("Clara".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("F".to_string()),
                 birth_date: Some("1880-01-01".to_string()),
                 birth_place: Some("Münster".to_string()),
@@ -1712,7 +1712,7 @@ mod tests {
             Person {
                 id: "I1".to_string(),
                 given_name: Some("Anton".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: Some("1820-05-10".to_string()),
                 birth_place: Some("Münster".to_string()),
@@ -1730,7 +1730,7 @@ mod tests {
             Person {
                 id: "I2".to_string(),
                 given_name: Some("Bernhard".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: Some("1850-01-01".to_string()),
                 birth_place: Some("Münster".to_string()),
@@ -1748,7 +1748,7 @@ mod tests {
             Person {
                 id: "I3".to_string(),
                 given_name: Some("Clara".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("F".to_string()),
                 birth_date: Some("1880-01-01".to_string()),
                 birth_place: Some("Münster".to_string()),
@@ -1800,11 +1800,11 @@ mod tests {
                 gedcom_extra: serde_json::json!({}),
                 ..Default::default()
             },
-            // Isolated single person: S1 (Surname Froning, Place Münster -> connection hint!)
+            // Isolated single person: S1 (Surname Weber, Place Münster -> connection hint!)
             Person {
                 id: "S1".to_string(),
                 given_name: Some("Franz".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: Some("1825-03-01".to_string()),
                 birth_place: Some("Münster".to_string()),
@@ -1841,7 +1841,7 @@ mod tests {
         let s1 = &result.branches[1];
         assert_eq!(s1.person_count, 1);
         assert_eq!(s1.generation_depth, 1);
-        assert!(s1.name.contains("Franz Froning"));
+        assert!(s1.name.contains("Franz Weber"));
         assert!(!s1.suggested_connections.is_empty());
         assert_eq!(s1.suggested_connections[0].isolated_person_id, "S1");
         assert!(s1.suggested_connections[0].confidence_score >= 65);

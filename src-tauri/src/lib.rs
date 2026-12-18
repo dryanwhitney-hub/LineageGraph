@@ -7820,17 +7820,17 @@ mod tests {
     #[test]
     fn test_gedcom_merge_matching_diff_and_execution() {
         let mut conn = db::init_in_memory_database().unwrap();
-        // 1. Vorhandene Person in DB: I10 mit Johann Heinrich Froning, geboren 1850 in Münster
+        // 1. Vorhandene Person in DB: I10 mit Johann Heinrich Weber, geboren 1850 in Münster
         conn.execute(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, birth_place, json_data) 
-             VALUES ('I10', 'I10', 'Johann Heinrich', 'Froning', 'M', '1850', 'Münster', '{\"_UID\":{\"_val\":\"UID12345\"},\"NOTE\":{\"_val\":\"Alte Notiz\"}}')",
+             VALUES ('I10', 'I10', 'Johann Heinrich', 'Weber', 'M', '1850', 'Münster', '{\"_UID\":{\"_val\":\"UID12345\"},\"NOTE\":{\"_val\":\"Alte Notiz\"}}')",
             [],
         ).unwrap();
 
         // Kind C1 von I10 in DB
         conn.execute(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) 
-             VALUES ('C1', 'C1', 'Kind', 'Froning', 'M', '{}')",
+             VALUES ('C1', 'C1', 'Kind', 'Weber', 'M', '{}')",
             [],
         ).unwrap();
         conn.execute(
@@ -7841,13 +7841,13 @@ mod tests {
         conn.execute("INSERT INTO parent_child (family_id, child_id) VALUES ('FAM_DB', 'C1')", []).unwrap();
 
         // 2. GEDCOM zum Importieren erzeugen:
-        // - @IMP1@: UID12345 (Match mit I10), Name "Johann Froning" (Teilvorname!), Geburtsdatum "15 MAI 1850", Sterbedatum "1920" (Neu)
+        // - @IMP1@: UID12345 (Match mit I10), Name "Johann Weber" (Teilvorname!), Geburtsdatum "15 MAI 1850", Sterbedatum "1920" (Neu)
         // - @IMP2@: Neue Person "Maria Meier"
         // - Familie @F_IMP@ mit IMP1 + IMP2, Kind @C1@ (hat schon Eltern) und Kind @NEW_C@
         let gedcom_content = "0 HEAD\n\
 1 SOUR TEST\n\
 0 @IMP1@ INDI\n\
-1 NAME Johann /Froning/\n\
+1 NAME Johann /Weber/\n\
 1 SEX M\n\
 1 BIRT\n\
 2 DATE 15 MAI 1850\n\
@@ -7861,11 +7861,11 @@ mod tests {
 1 SEX F\n\
 1 FAMS @F_IMP@\n\
 0 @NEW_C@ INDI\n\
-1 NAME Anna /Froning/\n\
+1 NAME Anna /Weber/\n\
 1 SEX F\n\
 1 FAMC @F_IMP@\n\
 0 @C1@ INDI\n\
-1 NAME Kind /Froning/\n\
+1 NAME Kind /Weber/\n\
 1 SEX M\n\
 1 FAMC @F_IMP@\n\
 0 @F_IMP@ FAM\n\
@@ -8071,7 +8071,7 @@ mod tests {
 
         // 1. Setup I1 (husband), I2 (wife), I3 (child) and family F1
         conn.execute("INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', 'I1', 'Johann', 'Meier', 'M', '{}')", []).unwrap();
-        conn.execute("INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I2', 'I2', 'Maria', 'Schulze', 'F', '{}')", []).unwrap();
+        conn.execute("INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I2', 'I2', 'Maria', 'Lindner', 'F', '{}')", []).unwrap();
         conn.execute("INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I3', 'I3', 'Fritz', 'Meier', 'M', '{}')", []).unwrap();
 
         conn.execute("INSERT INTO families (id, xref_id, husband_id, wife_id, json_data) VALUES ('F1', 'F1', 'I1', 'I2', '{}')", []).unwrap();
@@ -8563,7 +8563,7 @@ mod tests {
         {
             let tx = db::begin_write_tx(&mut conn_b).unwrap();
             tx.execute(
-                "UPDATE individuals SET surname = 'Froning' WHERE id = 'I1'",
+                "UPDATE individuals SET surname = 'Weber' WHERE id = 'I1'",
                 [],
             )
             .unwrap();
@@ -8747,7 +8747,7 @@ mod tests {
             None,
             None,
             "Anna".to_string(),
-            "Froning".to_string(),
+            "Weber".to_string(),
             "F".to_string(),
             None,
             None,
@@ -8766,7 +8766,7 @@ mod tests {
             None,
             None,
             "Bernd".to_string(),
-            "Froning".to_string(),
+            "Weber".to_string(),
             "M".to_string(),
             None,
             None,
@@ -8784,7 +8784,7 @@ mod tests {
             None,
             None,
             "Bernd".to_string(),
-            "Froning".to_string(),
+            "Weber".to_string(),
             "M".to_string(),
             None,
             None,
@@ -8806,7 +8806,7 @@ mod tests {
             person: Person {
                 id: "I2".to_string(),
                 given_name: Some("Bernd-Neu".to_string()),
-                surname: Some("Froning".to_string()),
+                surname: Some("Weber".to_string()),
                 sex: Some("M".to_string()),
                 birth_date: None,
                 birth_place: None,
@@ -8911,16 +8911,16 @@ mod tests {
             PathBuf::from("export").join("lineagegraph-format.tex")
         );
         assert_eq!(
-            validate_latex_export_subpath("export/stammbaum/stamm_12_Froning.tex").unwrap(),
-            PathBuf::from("export").join("stammbaum").join("stamm_12_Froning.tex")
+            validate_latex_export_subpath("export/stammbaum/stamm_12_Weber.tex").unwrap(),
+            PathBuf::from("export").join("stammbaum").join("stamm_12_Weber.tex")
         );
         assert!(validate_latex_export_subpath("main.tex").is_err());
-        assert!(validate_latex_export_subpath("texte/intros/intro_I1_Froning.tex").is_err());
+        assert!(validate_latex_export_subpath("texte/intros/intro_I1_Weber.tex").is_err());
         assert!(validate_latex_export_subpath("export/../main.tex").is_err());
 
         assert_eq!(
-            validate_latex_intro_subpath("texte/intros/intro_I12_Froning.tex").unwrap(),
-            PathBuf::from("texte").join("intros").join("intro_I12_Froning.tex")
+            validate_latex_intro_subpath("texte/intros/intro_I12_Weber.tex").unwrap(),
+            PathBuf::from("texte").join("intros").join("intro_I12_Weber.tex")
         );
         assert!(validate_latex_intro_subpath("texte/intros/other.tex").is_err());
         assert!(validate_latex_intro_subpath("export/stammbaum/intro_I12.tex").is_err());
@@ -8951,7 +8951,7 @@ mod tests {
         // 2. Intro file created once with lg-anchor header and never overwritten
         let intro1 = ensure_latex_intro_file_impl(
             &base_temp,
-            "texte/intros/intro_I12_Froning.tex",
+            "texte/intros/intro_I12_Weber.tex",
             "Stamm [12]",
             Some("I12"),
         )
@@ -8967,7 +8967,7 @@ mod tests {
         .unwrap();
         let intro2 = ensure_latex_intro_file_impl(
             &base_temp,
-            "texte/intros/intro_I12_Froning.tex",
+            "texte/intros/intro_I12_Weber.tex",
             "Stamm [12]",
             Some("I12"),
         )
@@ -8995,7 +8995,7 @@ mod tests {
                     content: "% main\n".into(),
                 },
                 LatexExportFilePayload {
-                    file_name: "export/stammbaum/stamm_12_Froning.tex".into(),
+                    file_name: "export/stammbaum/stamm_12_Weber.tex".into(),
                     content: "% 12\n".into(),
                 },
             ],
@@ -9005,7 +9005,7 @@ mod tests {
         assert_eq!(sync1.written_files.len(), 4);
         assert!(sync1.deleted_files.is_empty());
 
-        // 4. Inspect detects obsolete stamm_12_Froning.tex and existing intro + main.tex
+        // 4. Inspect detects obsolete stamm_12_Weber.tex and existing intro + main.tex
         let insp = inspect_latex_book_directory_impl(
             &base_temp,
             vec![
@@ -9025,17 +9025,17 @@ mod tests {
         )
         .unwrap();
         assert!(insp.main_tex_exists);
-        assert_eq!(insp.obsolete_files, vec!["export/stammbaum/stamm_12_Froning.tex"]);
-        assert_eq!(insp.existing_intro_files, vec!["texte/intros/intro_I12_Froning.tex"]);
+        assert_eq!(insp.obsolete_files, vec!["export/stammbaum/stamm_12_Weber.tex"]);
+        assert_eq!(insp.existing_intro_files, vec!["texte/intros/intro_I12_Weber.tex"]);
         assert_eq!(
             insp.existing_intro_anchors,
             vec![LatexIntroAnchorDto {
-                rel_path: "texte/intros/intro_I12_Froning.tex".into(),
+                rel_path: "texte/intros/intro_I12_Weber.tex".into(),
                 anchor_person_id: "I12".into(),
             }]
         );
 
-        // 5. Second sync prunes obsolete stamm_12_Froning.tex without touching main.tex or intro
+        // 5. Second sync prunes obsolete stamm_12_Weber.tex without touching main.tex or intro
         let sync2 = sync_latex_export_directory_impl(
             &base_temp,
             vec![
@@ -9055,8 +9055,8 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!(sync2.deleted_files, vec!["export/stammbaum/stamm_12_Froning.tex"]);
-        assert!(!base_temp.join("export/stammbaum/stamm_12_Froning.tex").exists());
+        assert_eq!(sync2.deleted_files, vec!["export/stammbaum/stamm_12_Weber.tex"]);
+        assert!(!base_temp.join("export/stammbaum/stamm_12_Weber.tex").exists());
         assert_eq!(fs::read_to_string(base_temp.join("main.tex")).unwrap(), "% main v1\n");
         assert_eq!(
             fs::read_to_string(&intro1.file_path).unwrap(),
@@ -9097,17 +9097,17 @@ mod tests {
 
         // 2. Umbenannte Master-Datei via aktivem \input{export/stammfolge}
         fs::write(
-            base_temp.join("familienbuch_froning.tex"),
+            base_temp.join("familienbuch_beispiel.tex"),
             "\\documentclass{scrbook}\n\\begin{document}\n  \\input{export/stammfolge} % Auto-Sync\n\\end{document}\n",
         )
         .unwrap();
         let insp_input = inspect_latex_book_directory_impl(&base_temp, vec![]).unwrap();
         assert!(insp_input.main_tex_exists);
-        assert_eq!(insp_input.master_tex_name.as_deref(), Some("familienbuch_froning.tex"));
-        assert_eq!(insp_input.detected_master_files, vec!["familienbuch_froning.tex"]);
+        assert_eq!(insp_input.master_tex_name.as_deref(), Some("familienbuch_beispiel.tex"));
+        assert_eq!(insp_input.detected_master_files, vec!["familienbuch_beispiel.tex"]);
 
         // 3. Umbenannte Master-Datei via % lg-master Header-Marker (ohne \input)
-        fs::remove_file(base_temp.join("familienbuch_froning.tex")).unwrap();
+        fs::remove_file(base_temp.join("familienbuch_beispiel.tex")).unwrap();
         fs::write(
             base_temp.join("chronik_marker.tex"),
             "% lg-master\n\\documentclass{scrbook}\n\\begin{document}\nEntwurf\n\\end{document}\n",
@@ -9161,16 +9161,16 @@ mod tests {
             &base_temp,
             "% lg-master\n",
             false,
-            Some("band_2_froning.tex"),
+            Some("band_2_beispiel.tex"),
         )
         .unwrap();
         assert!(custom_starter.created_main);
-        assert!(base_temp.join("band_2_froning.tex").exists());
+        assert!(base_temp.join("band_2_beispiel.tex").exists());
         assert!(init_latex_starter_project_impl(
             &base_temp,
             "% overwrite",
             false,
-            Some("band_2_froning.tex"),
+            Some("band_2_beispiel.tex"),
         )
         .is_err());
 
@@ -9181,7 +9181,7 @@ mod tests {
     fn test_latex_book_config_sqlite_roundtrip() {
         let conn = db::init_in_memory_database().unwrap();
         conn.execute(
-            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}')",
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', '@I1@', 'Johann', 'Weber', 'M', '{}')",
             [],
         )
         .unwrap();
@@ -9199,7 +9199,7 @@ mod tests {
             max_generations: 18,
             include_ancestors_block: true,
             export_locale: "de".into(),
-            book_title: "Chronik Froning".into(),
+            book_title: "Chronik Weber".into(),
             book_subtitle: "Familienbuch".into(),
             updated_at: "2026-12-07T16:00:00Z".into(),
         };
@@ -9215,7 +9215,7 @@ mod tests {
         );
         assert_eq!(loaded.max_generations, 18);
         assert!(loaded.include_ancestors_block);
-        assert_eq!(loaded.book_title, "Chronik Froning");
+        assert_eq!(loaded.book_title, "Chronik Weber");
     }
 
     #[test]
@@ -9240,7 +9240,7 @@ mod tests {
                     book_subtitle TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL
                  );
-                 INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}');
+                 INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES ('I1', '@I1@', 'Johann', 'Weber', 'M', '{}');
                  INSERT INTO latex_book_configs (root_person_id, updated_at) VALUES ('I1', '2026-01-01T00:00:00Z');",
             )
             .unwrap();
@@ -9267,9 +9267,9 @@ mod tests {
         let conn = db::init_in_memory_database().unwrap();
         conn.execute_batch(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
-                ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
-                ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
-                ('I121', '@I121@', 'Heinrich', 'Froning', 'M', '{}');",
+                ('I1', '@I1@', 'Johann', 'Weber', 'M', '{}'),
+                ('I12', '@I12@', 'Bernard', 'Weber', 'M', '{}'),
+                ('I121', '@I121@', 'Heinrich', 'Weber', 'M', '{}');",
         )
         .unwrap();
 
@@ -9348,9 +9348,9 @@ mod tests {
                     updated_at TEXT NOT NULL
                  );
                  INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
-                    ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
-                    ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
-                    ('I13', '@I13@', 'Hermann', 'Froning', 'M', '{}');
+                    ('I1', '@I1@', 'Johann', 'Weber', 'M', '{}'),
+                    ('I12', '@I12@', 'Bernard', 'Weber', 'M', '{}'),
+                    ('I13', '@I13@', 'Hermann', 'Weber', 'M', '{}');
                  INSERT INTO latex_book_configs (root_person_id, selected_branch_ids_json, updated_at)
                  VALUES ('I1', '[\"I12\",\"I13\"]', '2026-10-01T10:00:00Z');",
             )
@@ -9386,10 +9386,10 @@ mod tests {
         let mut conn = db::init_in_memory_database().unwrap();
         conn.execute_batch(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
-                ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
-                ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
-                ('I12_DUP', '@I12_DUP@', 'Bernard', 'Froning', 'M', '{}'),
-                ('I13', '@I13@', 'Hermann', 'Froning', 'M', '{}');",
+                ('I1', '@I1@', 'Johann', 'Weber', 'M', '{}'),
+                ('I12', '@I12@', 'Bernard', 'Weber', 'M', '{}'),
+                ('I12_DUP', '@I12_DUP@', 'Bernard', 'Weber', 'M', '{}'),
+                ('I13', '@I13@', 'Hermann', 'Weber', 'M', '{}');",
         )
         .unwrap();
 
@@ -9473,9 +9473,9 @@ mod tests {
         let conn = db::init_in_memory_database().unwrap();
         conn.execute_batch(
             "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
-                ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}'),
+                ('I1', '@I1@', 'Johann', 'Weber', 'M', '{}'),
                 ('I2', '@I2@', 'Anton', 'Meyer', 'M', '{}'),
-                ('I12', '@I12@', 'Bernard', 'Froning', 'M', '{}'),
+                ('I12', '@I12@', 'Bernard', 'Weber', 'M', '{}'),
                 ('I22', '@I22@', 'Josef', 'Meyer', 'M', '{}');
              INSERT INTO root_ancestors (person_id, starting_code) VALUES ('I1', '1'), ('I2', '1');",
         )
@@ -9487,7 +9487,7 @@ mod tests {
                 id: None,
                 root_person_id: "I1".into(),
                 anchor_person_id: "I12".into(),
-                name: "Froning Dülmen".into(),
+                name: "Weber Dülmen".into(),
                 short_code: "".into(),
                 color: "".into(),
                 notes: "".into(),
@@ -9537,7 +9537,7 @@ mod tests {
                     starting_code TEXT NOT NULL
                  );
                  INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data) VALUES
-                    ('I1', '@I1@', 'Johann', 'Froning', 'M', '{}');
+                    ('I1', '@I1@', 'Johann', 'Weber', 'M', '{}');
                  INSERT INTO root_ancestors (person_id, starting_code) VALUES ('I1', '1');",
             )
             .unwrap();
@@ -9591,20 +9591,20 @@ mod tests {
         assert_eq!(legacy.last_active_tree, None);
 
         // Persisting last_active_tree preserves custom_data_dir
-        persist_last_active_tree(&base_temp, Some("froning"));
+        persist_last_active_tree(&base_temp, Some("chronik_a"));
         let updated = load_storage_config(&base_temp);
         assert_eq!(updated.custom_data_dir.as_deref(), Some("D:\\Genealogy"));
-        assert_eq!(updated.last_active_tree.as_deref(), Some("froning"));
+        assert_eq!(updated.last_active_tree.as_deref(), Some("chronik_a"));
 
         // Startup resolution prefers last_active_tree when present
         let trees = vec![
             "alpha".to_string(),
-            "froning".to_string(),
+            "chronik_a".to_string(),
             "zeta".to_string(),
         ];
         assert_eq!(
             resolve_initial_tree_name(&trees, updated.last_active_tree.as_deref()),
-            Some("froning".to_string())
+            Some("chronik_a".to_string())
         );
 
         // Falls back to lexicographically first tree if last_active_tree was removed or blank
@@ -9623,7 +9623,7 @@ mod tests {
 
         // Empty tree list yields None
         assert_eq!(
-            resolve_initial_tree_name(&[], Some("froning")),
+            resolve_initial_tree_name(&[], Some("chronik_a")),
             None
         );
 
