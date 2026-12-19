@@ -8,8 +8,9 @@ import type {
   ResearchPortalConfig,
   IsolatedBranchesResultDto,
   IsolatedBranchDto,
-  SuggestedConnection,
+  IsolatedBranchStatus,
 } from '../../types/research';
+import type { Person } from '../../composables/usePersons';
 import { useResearchPortals } from '../../composables/useResearchPortals';
 import { formatDisplayDate } from '../../composables/useDateFormat';
 import {
@@ -18,17 +19,7 @@ import {
   type LineageBranchIndex,
   type ResolvedLineageBranch,
 } from '../../domain/lineage/branchHierarchy';
-
-interface PersonCandidate {
-  id: string;
-  given_name: string | null;
-  surname: string | null;
-  birth_date?: string | null;
-  birth_place?: string | null;
-  death_date?: string | null;
-  death_place?: string | null;
-  sex?: string | null;
-}
+import IsolatedBranchesPane from './IsolatedBranchesPane.vue';
 
 interface RootAncestorConfig {
   person_id: string;
@@ -70,11 +61,12 @@ const props = defineProps<{
   };
   isLoading: boolean;
   error: string | null;
-  persons: PersonCandidate[];
+  persons: Person[];
   rootAncestors: RootAncestorConfig[];
   activeProbandId: string | null;
   selectedPersonId: string | null;
   scopeType: string;
+  scopeLabel?: string | null;
   selectedGapType: string;
   selectedStatus: string;
   selectedBranchId?: string;
@@ -99,25 +91,31 @@ const emit = defineEmits<{
   (e: 'update:sortBy', val: 'priority' | 'name' | 'generation'): void;
   (e: 'refresh'): void;
   (e: 'refresh-isolated'): void;
+  (e: 'set-person-ids-scope', ids: string[], label: string): void;
+  (e: 'clear-person-ids-scope'): void;
   (e: 'update-task', task: ResearchTaskDto, status: TaskStatus, notes?: string | null): void;
+  (e: 'update-branch-state', branch: IsolatedBranchDto, status: IsolatedBranchStatus, notes?: string | null): void;
   (e: 'navigate-tree', personId: string): void;
   (e: 'navigate-table', personId: string): void;
+  (e: 'navigate-table-branch', branch: IsolatedBranchDto, displayLabel?: string): void;
   (e: 'open-details', personId: string, taskId?: string): void;
-  (e: 'request-delete-branch', branch: IsolatedBranchDto): void;
+  (e: 'request-delete-branch', branch: IsolatedBranchDto, displayLabel?: string): void;
+  (e: 'request-delete-persons-batch', personIds: string[], label: string): void;
   (e: 'request-merge-persons', targetId: string, sourceId: string): void;
+  (e: 'request-link-persons', payload: {
+    isolatedPersonId: string;
+    mainPersonId: string;
+    relation: 'main_is_parent' | 'isolated_is_parent' | 'spouse';
+  }): void;
 }>();
 
 // Subtab Switcher: 'gaps' (Genealogische Lücken) vs. 'isolated' (Isolierte Zweige & Inseln)
 const activeSubTab = ref<'gaps' | 'isolated'>('gaps');
-
-// Isolated branches filter states
-const filterBranchType = ref<'all' | 'multi_gen' | 'large' | 'small' | 'single'>('all');
-const filterGenMode = ref<'all' | 'exact_1' | 'le_n' | 'ge_n' | 'exact_n'>('all');
-const filterGenN = ref<number>(2);
-const filterSearchBranch = ref<string>('');
+const onlyBranchesWithSuggestions = ref<boolean>(false);
 
 const isolatedCount = computed(() => {
-  return props.isolatedBranchesData?.branches?.length ?? 0;
+  const list = props.isolatedBranchesData?.branches ?? [];
+  return list.filter(b => !b.is_configured_tree && b.status === 'open').length;
 });
 
 function handleSwitchToIsolated() {
@@ -127,64 +125,10 @@ function handleSwitchToIsolated() {
   }
 }
 
-const filteredBranches = computed<IsolatedBranchDto[]>(() => {
-  if (!props.isolatedBranchesData?.branches) return [];
-  let list = props.isolatedBranchesData.branches;
-
-  // Type filter
-  if (filterBranchType.value === 'multi_gen') {
-    list = list.filter(b => b.generation_depth >= 2);
-  } else if (filterBranchType.value === 'large') {
-    list = list.filter(b => b.person_count > 5);
-  } else if (filterBranchType.value === 'small') {
-    list = list.filter(b => b.person_count >= 2 && b.person_count <= 5);
-  } else if (filterBranchType.value === 'single') {
-    list = list.filter(b => b.person_count === 1);
-  }
-
-  // Generation filter ("n Generationen")
-  const n = filterGenN.value || 1;
-  if (filterGenMode.value === 'exact_1') {
-    list = list.filter(b => b.generation_depth === 1);
-  } else if (filterGenMode.value === 'le_n') {
-    list = list.filter(b => b.generation_depth <= n);
-  } else if (filterGenMode.value === 'ge_n') {
-    list = list.filter(b => b.generation_depth >= n);
-  } else if (filterGenMode.value === 'exact_n') {
-    list = list.filter(b => b.generation_depth === n);
-  }
-
-  // Search query filter
-  const q = filterSearchBranch.value.trim().toLowerCase();
-  if (q) {
-    list = list.filter(b =>
-      b.name.toLowerCase().includes(q) ||
-      b.top_surnames.some(s => s.toLowerCase().includes(q)) ||
-      b.top_places.some(p => p.toLowerCase().includes(q)) ||
-      b.root_ancestors.some(r => r.name.toLowerCase().includes(q)) ||
-      b.persons.some(p => p.name.toLowerCase().includes(q))
-    );
-  }
-
-  return list;
-});
-
-function handleAnalyzeBranch(rootPersonId: string) {
-  emit('update:selectedPersonId', rootPersonId);
-  emit('update:scopeType', 'person_descendants');
+function handleAnalyzeBranch(branch: IsolatedBranchDto, displayLabel: string) {
+  const ids = branch.persons.map(p => p.id);
+  emit('set-person-ids-scope', ids, displayLabel);
   activeSubTab.value = 'gaps';
-  emit('refresh');
-}
-
-const inspectingConnectionKey = ref<string | null>(null);
-
-function toggleInspectConnection(conn: SuggestedConnection) {
-  const key = `${conn.isolated_person_id}_${conn.main_person_id}`;
-  inspectingConnectionKey.value = inspectingConnectionKey.value === key ? null : key;
-}
-
-function getPersonSummary(personId: string) {
-  return props.persons.find(p => p.id === personId) || null;
 }
 
 // Darstellungsmodus: 'grouped' (nach Personen-Dossier) oder 'list' (flache Liste)
@@ -516,7 +460,7 @@ function getGapTypeName(type: string) {
         </div>
       </div>
 
-      <!-- KPI Dashboard Kacheln (Isolierte Zweige) -->
+      <!-- KPI Dashboard Kacheln (Isolierte Zweige – 5 Spalten) -->
       <div v-else class="kpi-grid">
         <div class="kpi-card kpi-total">
           <span class="kpi-label">{{ t('research.statTotalPersons', 'Personen gesamt') }}</span>
@@ -533,12 +477,27 @@ function getGapTypeName(type: string) {
         </div>
         <div class="kpi-card kpi-open">
           <span class="kpi-label">{{ t('research.statIsolatedBranches', 'Isolierte Zweige') }}</span>
-          <span class="kpi-value text-amber">{{ isolatedBranchesData?.isolated_branches_count ?? 0 }}</span>
+          <span class="kpi-value text-amber">
+            {{ isolatedBranchesData?.isolated_branches_count ?? 0 }}
+            <span v-if="(isolatedBranchesData?.isolated_persons_total ?? 0) > 0" class="kpi-sub-muted">
+              ({{ isolatedBranchesData?.isolated_persons_total }} {{ t('research.isolatedPersonsShort', 'Pers.') }})
+            </span>
+          </span>
         </div>
         <div class="kpi-card kpi-progress">
           <span class="kpi-label">{{ t('research.statIsolatedIndividuals', 'Einzelpersonen') }}</span>
           <span class="kpi-value text-blue">{{ isolatedBranchesData?.isolated_individuals_count ?? 0 }}</span>
         </div>
+        <button
+          type="button"
+          class="kpi-card kpi-suggestions kpi-clickable"
+          :class="{ 'is-active': onlyBranchesWithSuggestions }"
+          @click="onlyBranchesWithSuggestions = !onlyBranchesWithSuggestions"
+          :title="t('research.onlyWithSuggestions', 'Nur mit Vorschlägen')"
+        >
+          <span class="kpi-label">💡 {{ t('research.statWithSuggestions', 'Mit Vorschlägen') }}</span>
+          <span class="kpi-value text-purple">{{ isolatedBranchesData?.branches_with_suggestions_count ?? 0 }}</span>
+        </button>
       </div>
     </header>
 
@@ -563,7 +522,23 @@ function getGapTypeName(type: string) {
               <option value="person_ancestors">{{ t('research.scopePersonAncestors', 'Vorfahren der gewählten Person') }}</option>
               <option value="person_descendants">{{ t('research.scopePersonDescendants', 'Nachkommen der gewählten Person') }}</option>
             </optgroup>
+            <option v-if="scopeType === 'person_ids'" value="person_ids">
+              🏝️ {{ scopeLabel || t('research.scopeIsolatedBranch', 'Isolierter Zweig') }}
+            </option>
           </select>
+        </div>
+
+        <!-- Aktiver Insel-Bereich Chip -->
+        <div v-if="scopeType === 'person_ids'" class="scope-island-chip">
+          <span>🏝️ {{ scopeLabel || t('research.scopeIsolatedBranch', 'Isolierter Zweig') }}</span>
+          <button
+            type="button"
+            class="btn-clear-scope-chip"
+            @click="emit('clear-person-ids-scope')"
+            :title="t('close', 'Schließen')"
+          >
+            ✕
+          </button>
         </div>
 
         <!-- Proband-Auswahl (aktiv bei Probanden-Scope) -->
@@ -1222,344 +1197,25 @@ function getGapTypeName(type: string) {
       </div>
     </main>
 
-    <!-- 2b. Filter- & Werkzeugleiste (Isolierte Zweige) -->
-    <div v-if="activeSubTab === 'isolated'" class="research-toolbar">
-      <div class="toolbar-left">
-        <!-- Zweig-Typ / Größe Filter -->
-        <div class="filter-group">
-          <label class="filter-label">{{ t('research.filterBranchType', 'Zweig-Typ:') }}</label>
-          <select v-model="filterBranchType" class="filter-select">
-            <option value="all">{{ t('research.filterBranchAll', 'Alle Zweige & Inseln') }}</option>
-            <option value="multi_gen">{{ t('research.filterBranchMultiGen', 'Mehrgenerationen (≥ 2 Gen.)') }}</option>
-            <option value="large">{{ t('research.filterBranchLarge', 'Große Familien (> 5 Personen)') }}</option>
-            <option value="small">{{ t('research.filterBranchSmall', 'Kleinfragmente (2–5 Personen)') }}</option>
-            <option value="single">{{ t('research.filterBranchSingle', 'Nur Einzelpersonen (1 Person)') }}</option>
-          </select>
-        </div>
-
-        <!-- Generations-Filter ("n Generationen") -->
-        <div class="filter-group">
-          <label class="filter-label">📈 {{ t('research.filterGenLabel', 'Generationen:') }}</label>
-          <select v-model="filterGenMode" class="filter-select">
-            <option value="all">{{ t('research.filterGenAll', 'Alle Generationen') }}</option>
-            <option value="exact_1">{{ t('research.filterGenExact1', '1 Generation (Einzelpersonen)') }}</option>
-            <option value="le_n">{{ t('research.filterGenLeN', 'Bis zu n Generationen (≤ n)') }}</option>
-            <option value="ge_n">{{ t('research.filterGenGeN', 'Ab n Generationen (≥ n)') }}</option>
-            <option value="exact_n">{{ t('research.filterGenExactN', 'Genau n Generationen (= n)') }}</option>
-          </select>
-          <input
-            v-if="filterGenMode === 'le_n' || filterGenMode === 'ge_n' || filterGenMode === 'exact_n'"
-            type="number"
-            min="1"
-            max="50"
-            v-model.number="filterGenN"
-            class="filter-input-number"
-            :title="t('research.filterGenNPlaceholder', 'n')"
-          />
-        </div>
-      </div>
-
-      <div class="toolbar-right">
-        <!-- Freitext-Suchfeld -->
-        <div class="search-wrap">
-          <span class="search-icon">🔍</span>
-          <input
-            type="text"
-            v-model="filterSearchBranch"
-            :placeholder="t('research.filterSearchPlaceholder', 'Nachname, Ort oder Ahne suchen...')"
-            class="search-input"
-          />
-          <button
-            v-if="filterSearchBranch"
-            type="button"
-            @click="filterSearchBranch = ''"
-            class="btn-clear-search"
-          >
-            ✕
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 3b. Haupt-Inhaltsbereich (Isolierte Zweige) -->
-    <main v-if="activeSubTab === 'isolated'" class="research-content">
-      <!-- Loading State -->
-      <div v-if="isLoadingBranches" class="loading-state">
-        <span class="refresh-spinner is-spinning">↻</span>
-        <p>{{ t('common.loading', 'Lade isolierte Zweige...') }}</p>
-      </div>
-
-      <!-- Error State -->
-      <div v-else-if="errorBranches" class="alert-box alert-error">
-        <span>⚠️ {{ errorBranches }}</span>
-        <button type="button" @click="emit('refresh-isolated')" class="btn-retry">
-          {{ t('common.retry', 'Erneut versuchen') }}
-        </button>
-      </div>
-
-      <!-- Empty State: Keine isolierten Zweige in der gesamten Datenbank -->
-      <div
-        v-else-if="props.isolatedBranchesData && props.isolatedBranchesData.branches.length === 0"
-        class="celebration-box"
-      >
-        <span class="celebration-icon">🎉</span>
-        <h3 class="celebration-title">{{ t('research.noIsolatedBranchesFound', 'Keine isolierten Zweige gefunden') }}</h3>
-        <p class="celebration-text">
-          {{ t('research.noIsolatedBranchesHint', 'Alle erfassten Personen sind lückenlos über Verwandtschaftsbeziehungen mit dem Hauptstamm verbunden.') }}
-        </p>
-      </div>
-
-      <!-- Empty State: Keine Treffer mit aktuellem Filter -->
-      <div v-else-if="filteredBranches.length === 0" class="empty-state">
-        <span class="empty-icon">🔎</span>
-        <h3>{{ t('research.noBranchesMatchFilter', 'Keine Zweige entsprechen den gewählten Filterkriterien.') }}</h3>
-      </div>
-
-      <!-- Zweig-Karten Liste -->
-      <div v-else class="branch-cards-grid">
-        <div
-          v-for="branch in filteredBranches"
-          :key="branch.id"
-          class="branch-card"
-        >
-          <!-- Card Header -->
-          <div class="branch-card-header">
-            <div class="branch-header-left">
-              <span class="branch-type-icon">{{ branch.person_count === 1 ? '👤' : '🏝️' }}</span>
-              <div class="branch-title-wrap">
-                <h3 class="branch-title">{{ branch.name }}</h3>
-                <div class="branch-meta-badges">
-                  <span class="branch-badge badge-count">
-                    👥 {{ branch.person_count }} {{ t('research.isolatedPersons', 'Personen') }}
-                  </span>
-                  <span class="branch-badge badge-depth">
-                    📈 {{ branch.generation_depth }} {{ t('research.isolatedGenerations', 'Generationen') }}
-                  </span>
-                  <span v-if="branch.earliest_year || branch.latest_year" class="branch-badge badge-years">
-                    📅 {{ branch.earliest_year ?? '?' }} – {{ branch.latest_year ?? '?' }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Card Actions -->
-            <div class="branch-actions">
-              <button
-                type="button"
-                @click="emit('navigate-tree', branch.root_ancestors[0]?.id || branch.persons[0]?.id)"
-                class="btn-action"
-                :title="t('research.jumpTreeTitle', 'Im Stammbaum anzeigen')"
-              >
-                🌳 {{ t('research.jumpTree', 'Im Baum zeigen') }}
-              </button>
-              <button
-                type="button"
-                @click="emit('navigate-table', branch.root_ancestors[0]?.id || branch.persons[0]?.id)"
-                class="btn-action"
-                :title="t('research.jumpTableTitle', 'In Tabelle filtern')"
-              >
-                📋 {{ t('research.jumpTable', 'In Tabelle zeigen') }}
-              </button>
-              <button
-                type="button"
-                @click="handleAnalyzeBranch(branch.root_ancestors[0]?.id || branch.persons[0]?.id)"
-                class="btn-action btn-action-primary"
-                :title="t('research.analyzeBranchGaps', 'Lücken dieses Zweigs analysieren')"
-              >
-                🔬 {{ t('research.analyzeBranchGaps', 'Lücken analysieren') }}
-              </button>
-              <button
-                type="button"
-                @click="emit('request-delete-branch', branch)"
-                class="btn-action btn-action-danger"
-                :title="branch.person_count === 1 ? t('delete_person_btn', 'Person löschen') : t('delete_branch_btn', 'Zweig löschen')"
-              >
-                🗑️ {{ branch.person_count === 1 ? t('delete_person_btn', 'Person löschen') : t('delete_branch_btn', 'Zweig löschen') }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Card Body -->
-          <div class="branch-card-body">
-            <!-- Spitzenahnen -->
-            <div v-if="branch.root_ancestors.length > 0" class="branch-section">
-              <span class="branch-section-label">👑 {{ t('research.rootAncestors', 'Spitzenahnen:') }}</span>
-              <div class="branch-chips-list">
-                <div
-                  v-for="root in branch.root_ancestors"
-                  :key="root.id"
-                  class="person-chip root-chip"
-                  @click="emit('open-details', root.id)"
-                  :title="t('research.openDrawerTitle', 'Details anzeigen')"
-                >
-                  <span class="chip-gender">{{ root.sex === 'F' ? '♀' : '♂' }}</span>
-                  <span class="chip-name">{{ root.name }}</span>
-                  <span v-if="root.birth_date || root.death_date" class="chip-dates">
-                    ({{ root.birth_date || '?' }} – {{ root.death_date || '?' }})
-                  </span>
-                  <span v-if="root.birth_place || root.death_place" class="chip-place">
-                    📍 {{ root.birth_place || root.death_place }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Wichtigste Orte -->
-            <div v-if="branch.top_places.length > 0" class="branch-section">
-              <span class="branch-section-label">📍 {{ t('research.topPlaces', 'Wichtigste Orte:') }}</span>
-              <div class="places-pills-list">
-                <span v-for="place in branch.top_places" :key="place" class="place-pill">
-                  {{ place }}
-                </span>
-              </div>
-            </div>
-
-            <!-- Personen im Zweig Vorschau -->
-            <div class="branch-section">
-              <span class="branch-section-label">👥 {{ t('research.personsPreview', 'Personen im Zweig:') }}</span>
-              <div class="branch-chips-list">
-                <div
-                  v-for="p in branch.persons.slice(0, 8)"
-                  :key="p.id"
-                  class="person-chip"
-                  @click="emit('open-details', p.id)"
-                  :title="t('research.openDrawerTitle', 'Details anzeigen')"
-                >
-                  <span class="chip-name">{{ p.name }}</span>
-                  <span v-if="p.birth_date" class="chip-sub">(* {{ p.birth_date }})</span>
-                </div>
-                <span v-if="branch.persons.length > 8" class="chip-more">
-                  {{ t('research.andMore', { count: branch.persons.length - 8 }) }}
-                </span>
-              </div>
-            </div>
-
-            <!-- Mögliche Anknüpfungspunkte an Hauptstamm (Heuristik) -->
-            <div v-if="branch.suggested_connections.length > 0" class="suggested-connections-box">
-              <div class="suggested-header">
-                <span class="suggested-title">{{ t('research.suggestedConnectionsTitle', '💡 Mögliche Anknüpfungspunkte an den Hauptstamm:') }}</span>
-              </div>
-              <div class="suggested-list">
-                <div
-                  v-for="conn in branch.suggested_connections"
-                  :key="conn.isolated_person_id + '_' + conn.main_person_id"
-                  class="suggested-item-wrapper"
-                >
-                  <div class="suggested-item">
-                    <div class="suggested-item-left">
-                      <span class="confidence-badge" :class="{ 'high-conf': conn.confidence_score >= 80 }">
-                        {{ t('research.candidateConfidence', { score: conn.confidence_score }) }}
-                      </span>
-                      <span class="suggested-text">
-                        <strong>{{ conn.isolated_person_name }}</strong>
-                        <span class="arrow-sep">↔</span>
-                        <strong>{{ conn.main_person_name }}</strong>
-                        <span class="suggested-reason">({{ conn.match_reason }})</span>
-                      </span>
-                    </div>
-                    <div class="suggested-item-actions">
-                      <button
-                        type="button"
-                        class="btn-candidate-jump"
-                        @click="toggleInspectConnection(conn)"
-                        :title="t('research.viewCandidate', 'Kandidat ansehen')"
-                      >
-                        🔍 {{ inspectingConnectionKey === (conn.isolated_person_id + '_' + conn.main_person_id) ? t('close', 'Schließen') : t('research.viewCandidate', 'Kandidat ansehen') }}
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Zweistufige Quick-Inspector Vorschaukarte -->
-                  <div
-                    v-if="inspectingConnectionKey === (conn.isolated_person_id + '_' + conn.main_person_id)"
-                    class="quick-inspector-card"
-                  >
-                    <div class="inspector-grid">
-                      <!-- Links: Person aus isoliertem Zweig -->
-                      <div class="inspector-col isolated-col">
-                        <span class="col-kicker">🏝️ {{ t('research.isolatedCandidate', 'Isolierter Zweig') }}</span>
-                        <h4 class="inspector-person-name">
-                          {{ conn.isolated_person_name }}
-                          <span class="sub-id">({{ conn.isolated_person_id }})</span>
-                        </h4>
-                        <div v-if="getPersonSummary(conn.isolated_person_id)" class="inspector-details">
-                          <div class="detail-row" v-if="getPersonSummary(conn.isolated_person_id)?.birth_date || getPersonSummary(conn.isolated_person_id)?.birth_place">
-                            <span class="det-icon">⭐</span>
-                            <span>{{ getPersonSummary(conn.isolated_person_id)?.birth_date || '?' }}</span>
-                            <span v-if="getPersonSummary(conn.isolated_person_id)?.birth_place"> in {{ getPersonSummary(conn.isolated_person_id)?.birth_place }}</span>
-                          </div>
-                          <div class="detail-row" v-if="getPersonSummary(conn.isolated_person_id)?.death_date || getPersonSummary(conn.isolated_person_id)?.death_place">
-                            <span class="det-icon">✝</span>
-                            <span>{{ getPersonSummary(conn.isolated_person_id)?.death_date || '?' }}</span>
-                            <span v-if="getPersonSummary(conn.isolated_person_id)?.death_place"> in {{ getPersonSummary(conn.isolated_person_id)?.death_place }}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <!-- Mitte: Match-Indikator -->
-                      <div class="inspector-middle">
-                        <span class="match-score-badge" :class="{ high: conn.confidence_score >= 80 }">
-                          {{ conn.confidence_score }}% Match
-                        </span>
-                        <span class="match-reason-text">{{ conn.match_reason }}</span>
-                      </div>
-
-                      <!-- Rechts: Person aus Hauptstamm -->
-                      <div class="inspector-col main-col">
-                        <span class="col-kicker">🌳 {{ t('research.mainTreeCandidate', 'Hauptstammbaum') }}</span>
-                        <h4 class="inspector-person-name">
-                          {{ conn.main_person_name }}
-                          <span class="sub-id">({{ conn.main_person_id }})</span>
-                        </h4>
-                        <div v-if="getPersonSummary(conn.main_person_id)" class="inspector-details">
-                          <div class="detail-row" v-if="getPersonSummary(conn.main_person_id)?.birth_date || getPersonSummary(conn.main_person_id)?.birth_place">
-                            <span class="det-icon">⭐</span>
-                            <span>{{ getPersonSummary(conn.main_person_id)?.birth_date || '?' }}</span>
-                            <span v-if="getPersonSummary(conn.main_person_id)?.birth_place"> in {{ getPersonSummary(conn.main_person_id)?.birth_place }}</span>
-                          </div>
-                          <div class="detail-row" v-if="getPersonSummary(conn.main_person_id)?.death_date || getPersonSummary(conn.main_person_id)?.death_place">
-                            <span class="det-icon">✝</span>
-                            <span>{{ getPersonSummary(conn.main_person_id)?.death_date || '?' }}</span>
-                            <span v-if="getPersonSummary(conn.main_person_id)?.death_place"> in {{ getPersonSummary(conn.main_person_id)?.death_place }}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- Aktionen für den inspizierten Kandidaten -->
-                    <div class="inspector-actions">
-                      <button
-                        type="button"
-                        class="btn-inspect-action btn-tree"
-                        @click="emit('navigate-tree', conn.main_person_id)"
-                        :title="t('research.viewCandidateInTree', 'Im Stammbaum öffnen')"
-                      >
-                        🌳 {{ t('research.viewCandidateInTree', 'Im Stammbaum öffnen') }}
-                      </button>
-                      <button
-                        type="button"
-                        class="btn-inspect-action btn-merge"
-                        @click="emit('request-merge-persons', conn.main_person_id, conn.isolated_person_id)"
-                        :title="t('research.mergeCandidates', 'Zusammenführen...')"
-                      >
-                        🔀 {{ t('research.mergeCandidates', 'Zusammenführen...') }}
-                      </button>
-                      <button
-                        type="button"
-                        class="btn-inspect-action btn-close-inspect"
-                        @click="inspectingConnectionKey = null"
-                      >
-                        ✕ {{ t('close', 'Schließen') }}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </main>
+    <!-- 2b & 3b. Überarbeitete Master-Detail-Ansicht für Isolierte Zweige & Inseln -->
+    <IsolatedBranchesPane
+      v-if="activeSubTab === 'isolated'"
+      :data="isolatedBranchesData ?? null"
+      :is-loading="Boolean(isLoadingBranches)"
+      :error="errorBranches ?? null"
+      :persons="persons"
+      v-model:only-with-suggestions="onlyBranchesWithSuggestions"
+      @refresh-isolated="emit('refresh-isolated')"
+      @update-branch-state="(branch, status, notes) => emit('update-branch-state', branch, status, notes)"
+      @analyze-branch="(branch, label) => handleAnalyzeBranch(branch, label)"
+      @navigate-tree="pid => emit('navigate-tree', pid)"
+      @navigate-table-branch="(branch, label) => emit('navigate-table-branch', branch, label)"
+      @open-details="pid => emit('open-details', pid)"
+      @request-delete-branch="(branch, label) => emit('request-delete-branch', branch, label)"
+      @request-delete-persons-batch="(ids, label) => emit('request-delete-persons-batch', ids, label)"
+      @request-merge-persons="(targetId, sourceId) => emit('request-merge-persons', targetId, sourceId)"
+      @request-link-persons="payload => emit('request-link-persons', payload)"
+    />
   </div>
 </template>
 
@@ -1660,7 +1316,51 @@ function getGapTypeName(type: string) {
 .text-amber { color: #d97706; }
 .text-blue { color: #2563eb; }
 .text-green { color: #16a34a; }
+.text-purple { color: #7c3aed; }
 .text-muted { color: #64748b; }
+
+.kpi-sub-muted {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #64748b;
+  margin-left: 4px;
+}
+
+.kpi-clickable {
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.kpi-clickable:hover {
+  border-color: #93c5fd;
+  background: #f5f3ff;
+}
+.kpi-clickable.is-active {
+  border-color: #7c3aed;
+  background: #f5f3ff;
+  box-shadow: 0 0 0 1px #7c3aed;
+}
+
+.scope-island-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.btn-clear-scope-chip {
+  border: none;
+  background: transparent;
+  color: #92400e;
+  cursor: pointer;
+  font-size: 0.76rem;
+  padding: 0 2px;
+}
 
 /* 2. Toolbar */
 .research-toolbar {

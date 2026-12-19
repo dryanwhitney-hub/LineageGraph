@@ -242,6 +242,15 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
         CREATE INDEX IF NOT EXISTS idx_research_tasks_person ON research_tasks(person_id);
         CREATE INDEX IF NOT EXISTS idx_research_tasks_status ON research_tasks(status);
 
+        CREATE TABLE IF NOT EXISTS isolated_branch_states (
+            anchor_person_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL DEFAULT 'open',
+            notes TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (anchor_person_id) REFERENCES individuals(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_isolated_branch_states_status ON isolated_branch_states(status);
+
         -- =====================================================================
         -- Design Studio v2: Inhaltsadressierte Assets & Relationen
         -- =====================================================================

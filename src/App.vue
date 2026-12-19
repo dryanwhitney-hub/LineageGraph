@@ -21,7 +21,7 @@ import WhatsNewModal from './components/modals/WhatsNewModal.vue';
 import ResearchAssistantView from './components/research/ResearchAssistantView.vue';
 import StatisticsView from './components/stats/StatisticsView.vue';
 import { usePersons, type Person, type PersonMergeFieldsDto } from './composables/usePersons';
-import type { IsolatedBranchDto } from './types/research';
+import type { IsolatedBranchDto, IsolatedBranchStatus } from './types/research';
 import { useShortestPath } from './composables/useShortestPath';
 import { useAppUpdater } from './composables/useAppUpdater';
 import { useResearchAssistant } from './composables/useResearchAssistant';
@@ -136,6 +136,9 @@ const {
   tableQuickSearch,
   tableBranchFilter,
   tableBranchIncludeSubBranches,
+  tablePersonIdsFilter,
+  setTablePersonIdsFilter,
+  clearTablePersonIdsFilter,
   resolvedTableBranchIndex,
   activeFilterCount,
   clearAllColumnFilters,
@@ -299,6 +302,9 @@ const {
   isLoading: isResearchLoading,
   error: researchError,
   scopeType: researchScopeType,
+  scopeLabel: researchScopeLabel,
+  setPersonIdsScope: setResearchPersonIdsScope,
+  clearPersonIdsScope: clearResearchPersonIdsScope,
   selectedGapType: selectedResearchGapType,
   selectedStatus: selectedResearchStatus,
   selectedBranchId: selectedResearchBranchId,
@@ -313,6 +319,7 @@ const {
   isLoadingBranches,
   errorBranches: researchBranchesError,
   loadIsolatedBranches,
+  updateIsolatedBranchState,
 } = useResearchAssistant(
   () => activeProbandTab.value,
   () => selectedPerson.value?.id || null,
@@ -355,15 +362,47 @@ function handleRequestDeletePerson(personId: string) {
   showDeletePersonModal.value = true;
 }
 
-function handleRequestDeleteBranch(branch: IsolatedBranchDto) {
+function handleRequestDeleteBranch(branch: IsolatedBranchDto, displayLabel?: string) {
   const personIds = branch.persons.map(p => p.id);
   deletePersonTarget.value = {
-    type: 'branch',
+    type: personIds.length === 1 ? 'person' : 'branch',
     id: String(branch.id),
-    name: branch.name,
+    name: displayLabel || branch.name,
     personIds,
   };
   showDeletePersonModal.value = true;
+}
+
+function handleRequestDeletePersonsBatch(personIds: string[], label: string) {
+  if (!personIds.length) return;
+  deletePersonTarget.value = {
+    type: personIds.length === 1 ? 'person' : 'branch',
+    id: 'batch',
+    name: label,
+    personIds: [...personIds],
+  };
+  showDeletePersonModal.value = true;
+}
+
+async function handleRequestLinkTwoPersons(payload: {
+  isolatedPersonId: string;
+  mainPersonId: string;
+  relation: 'main_is_parent' | 'isolated_is_parent' | 'spouse';
+}) {
+  const { isolatedPersonId, mainPersonId, relation } = payload;
+  try {
+    if (relation === 'main_is_parent') {
+      await addChildLink(isolatedPersonId, mainPersonId);
+    } else if (relation === 'isolated_is_parent') {
+      await addChildLink(mainPersonId, isolatedPersonId);
+    } else if (relation === 'spouse') {
+      await linkSpouses(mainPersonId, isolatedPersonId, false);
+    }
+    await loadResearchTasks();
+    await loadIsolatedBranches();
+  } catch (err) {
+    console.error('Fehler beim Verknüpfen der Personen:', err);
+  }
 }
 
 async function handleConfirmDelete(personIds: string[]) {
@@ -462,13 +501,47 @@ async function handleConfirmMerge(payload: {
 }
 
 function onResearchNavigateTable(personId: string) {
+  clearTablePersonIdsFilter();
   const p = persons.value.find(item => item.id === personId);
   if (p) {
+    if (activeProbandTab.value && !p.proband_data[activeProbandTab.value]) {
+      setProbandTab(null);
+    }
     selectedPerson.value = p;
     tableQuickSearch.value = `${p.given_name || ''} ${p.surname || ''}`.trim();
   }
   currentView.value = 'table';
   isDetailsOpen.value = true;
+}
+
+function onResearchNavigateTableBranch(branch: IsolatedBranchDto, displayLabel?: string) {
+  const ids = branch.persons.map(p => p.id);
+  const idSet = new Set(ids);
+  if (activeProbandTab.value) {
+    const anyInProband = persons.value.some(
+      p => idSet.has(p.id) && Boolean(p.proband_data[activeProbandTab.value!])
+    );
+    if (!anyInProband) {
+      setProbandTab(null);
+    }
+  }
+  tableQuickSearch.value = '';
+  setTablePersonIdsFilter(ids, displayLabel || branch.name);
+  const focusId = branch.root_ancestors[0]?.id || branch.persons[0]?.id;
+  const focusPerson = focusId ? persons.value.find(item => item.id === focusId) : null;
+  if (focusPerson) {
+    selectedPerson.value = focusPerson;
+  }
+  currentView.value = 'table';
+  isDetailsOpen.value = Boolean(focusPerson);
+}
+
+function handleUpdateIsolatedBranchState(
+  branch: IsolatedBranchDto,
+  status: IsolatedBranchStatus,
+  notes?: string | null
+) {
+  updateIsolatedBranchState(branch, status, notes);
 }
 
 const selectedResearchTaskId = ref<string | null>(null);
@@ -1086,6 +1159,7 @@ onUnmounted(() => {
         :branch-index="resolvedTableBranchIndex"
         v-model:branch-filter="tableBranchFilter"
         v-model:branch-include-sub-branches="tableBranchIncludeSubBranches"
+        :person-ids-filter="tablePersonIdsFilter"
         :active-filter-count="activeFilterCount"
         :save-error-alert="saveErrorAlert"
         :male-persons="malePersons"
@@ -1102,6 +1176,7 @@ onUnmounted(() => {
         }"
         @sort="sortBy"
         @reorder-column="({ sourceKey, targetKey, position }) => reorderColumnByKey(sourceKey, targetKey, position)"
+        @clear-person-ids-filter="clearTablePersonIdsFilter"
         @clear-all-filters="clearAllColumnFilters"
         @clear-save-error="saveErrorAlert = ''"
         @link-spouses="({ personId, partnerId, isUnmarried }) => linkSpouses(partnerId, personId, isUnmarried)"
@@ -1204,6 +1279,7 @@ onUnmounted(() => {
         :is-loading-branches="isLoadingBranches"
         :error-branches="researchBranchesError"
         v-model:scope-type="researchScopeType"
+        :scope-label="researchScopeLabel"
         v-model:selected-gap-type="selectedResearchGapType"
         v-model:selected-status="selectedResearchStatus"
         v-model:selected-branch-id="selectedResearchBranchId"
@@ -1216,14 +1292,20 @@ onUnmounted(() => {
           const found = persons.find(p => p.id === pid);
           if (found) selectedPerson = found;
         }"
+        @set-person-ids-scope="(ids, label) => setResearchPersonIdsScope(ids, label)"
+        @clear-person-ids-scope="clearResearchPersonIdsScope"
         @refresh="loadResearchTasks"
         @refresh-isolated="loadIsolatedBranches"
         @update-task="handleUpdateResearchTask"
+        @update-branch-state="handleUpdateIsolatedBranchState"
         @navigate-tree="onResearchNavigateTree"
         @navigate-table="onResearchNavigateTable"
+        @navigate-table-branch="onResearchNavigateTableBranch"
         @open-details="onResearchOpenDetails"
         @request-delete-branch="handleRequestDeleteBranch"
+        @request-delete-persons-batch="handleRequestDeletePersonsBatch"
         @request-merge-persons="(targetId, sourceId) => handleRequestMergeTwoPersons(targetId, sourceId)"
+        @request-link-persons="handleRequestLinkTwoPersons"
       />
 
       <!-- 6. Statistik-Ansicht -->

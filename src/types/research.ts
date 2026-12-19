@@ -14,7 +14,19 @@ export type ScopeType =
   | 'proband_descendants'
   | 'single_person'
   | 'person_ancestors'
-  | 'person_descendants';
+  | 'person_descendants'
+  | 'person_ids';
+
+export type SuggestionKind = 'association' | 'duplicate' | 'relationship';
+export type TargetScope = 'main_tree' | 'isolated_branch';
+export type SuggestedRelation =
+  | 'same_person'
+  | 'main_is_parent'
+  | 'isolated_is_parent'
+  | 'sibling_or_spouse'
+  | 'associated';
+export type IsolatedBranchStatus = 'open' | 'separate' | 'ignored';
+export type IsolatedBranchNameKind = 'singleton' | 'surname' | 'unnamed';
 
 export type PortalAccessType = 'free' | 'free_registration' | 'subscription' | 'freemium';
 
@@ -79,6 +91,7 @@ export interface ResearchScope {
   scope_type: ScopeType;
   proband_id?: string | null;
   person_id?: string | null;
+  person_ids?: string[] | null;
 }
 
 export interface BranchPersonSummary {
@@ -89,6 +102,20 @@ export interface BranchPersonSummary {
   birth_place: string | null;
   death_place: string | null;
   sex: string | null;
+  generation_in_branch: number;
+  is_married_in: boolean;
+}
+
+export interface BranchEdgeDto {
+  from_id: string;
+  to_id: string;
+  kind: 'parent_child' | 'spouse' | string;
+}
+
+export interface MatchReasonItem {
+  code: string;
+  text_param: string | null;
+  diff_years: number | null;
 }
 
 export interface SuggestedConnection {
@@ -98,27 +125,50 @@ export interface SuggestedConnection {
   main_person_name: string;
   match_reason: string;
   confidence_score: number;
+  suggestion_kind: SuggestionKind | string;
+  target_scope: TargetScope | string;
+  target_branch_id: number | null;
+  suggested_relation: SuggestedRelation | string;
+  reason_items: MatchReasonItem[];
 }
 
 export interface IsolatedBranchDto {
   id: number;
+  anchor_person_id: string;
   name: string;
+  name_kind: IsolatedBranchNameKind | string;
+  name_value: string;
   person_count: number;
   generation_depth: number;
   root_ancestors: BranchPersonSummary[];
+  married_in_spouses: BranchPersonSummary[];
   persons: BranchPersonSummary[];
+  edges: BranchEdgeDto[];
   earliest_year: number | null;
   latest_year: number | null;
   top_places: string[];
   top_surnames: string[];
   suggested_connections: SuggestedConnection[];
+  best_confidence_score: number;
+  is_configured_tree: boolean;
+  configured_root_ids: string[];
+  status: IsolatedBranchStatus | string;
+  notes: string | null;
 }
 
 export interface IsolatedBranchesResultDto {
   total_persons: number;
   total_components: number;
   main_tree_person_count: number;
+  main_tree_earliest_year: number | null;
+  main_tree_latest_year: number | null;
+  global_earliest_year: number | null;
+  global_latest_year: number | null;
   isolated_branches_count: number;
   isolated_individuals_count: number;
+  isolated_persons_total: number;
+  branches_with_suggestions_count: number;
+  configured_other_trees_count: number;
+  ignored_or_separate_count: number;
   branches: IsolatedBranchDto[];
 }

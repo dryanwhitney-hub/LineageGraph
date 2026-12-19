@@ -13,6 +13,8 @@ import type {
   ResearchScope,
   ScopeType,
   TaskStatus,
+  IsolatedBranchDto,
+  IsolatedBranchStatus,
   IsolatedBranchesResultDto,
 } from '../types/research';
 
@@ -40,6 +42,8 @@ export function useResearchAssistant(
 
   // Filter & Scope state
   const scopeType = ref<ScopeType>('all');
+  const scopePersonIds = ref<string[]>([]);
+  const scopeLabel = ref<string | null>(null);
   const selectedGapType = ref<string>('all');
   const selectedStatus = ref<string>('all');
   const selectedBranchId = ref<string>('all');
@@ -116,6 +120,7 @@ export function useResearchAssistant(
         scope_type: scopeType.value,
         proband_id: activeProbandId(),
         person_id: selectedPersonId(),
+        person_ids: scopeType.value === 'person_ids' ? scopePersonIds.value : null,
       };
 
       const result = await invoke<ResearchTaskDto[]>('analyze_research_gaps', {
@@ -271,8 +276,53 @@ export function useResearchAssistant(
     }
   };
 
+  const updateIsolatedBranchState = async (
+    branch: IsolatedBranchDto,
+    newStatus: IsolatedBranchStatus,
+    newNotes?: string | null
+  ) => {
+    try {
+      const notesToSave = newNotes !== undefined ? newNotes : branch.notes;
+      await invoke('update_isolated_branch_state', {
+        anchorPersonId: branch.anchor_person_id,
+        memberPersonIds: branch.persons.map(p => p.id),
+        status: newStatus,
+        notes: notesToSave,
+      });
+      branch.status = newStatus;
+      branch.notes = notesToSave?.trim() ? notesToSave.trim() : null;
+      if (isolatedBranchesData.value) {
+        isolatedBranchesData.value.ignored_or_separate_count = isolatedBranchesData.value.branches.filter(
+          b => !b.is_configured_tree && (b.status === 'ignored' || b.status === 'separate')
+        ).length;
+      }
+    } catch (err: any) {
+      console.error('Failed to update isolated branch state:', err);
+      errorBranches.value = err?.toString() || 'Fehler beim Speichern des Zweig-Status';
+    }
+  };
+
+  const setPersonIdsScope = (ids: string[], label: string) => {
+    scopePersonIds.value = [...ids];
+    scopeLabel.value = label;
+    scopeType.value = 'person_ids';
+    loadTasks();
+  };
+
+  const clearPersonIdsScope = () => {
+    scopePersonIds.value = [];
+    scopeLabel.value = null;
+    if (scopeType.value === 'person_ids') {
+      scopeType.value = 'all';
+    }
+  };
+
   // Watch scope type or active proband / person changes to auto-reload
   watch([scopeType, activeProbandId, selectedPersonId], () => {
+    if (scopeType.value !== 'person_ids') {
+      scopePersonIds.value = [];
+      scopeLabel.value = null;
+    }
     loadTasks();
   });
 
@@ -286,6 +336,10 @@ export function useResearchAssistant(
     isLoading,
     error,
     scopeType,
+    scopePersonIds,
+    scopeLabel,
+    setPersonIdsScope,
+    clearPersonIdsScope,
     selectedGapType,
     selectedStatus,
     selectedBranchId,
@@ -302,5 +356,6 @@ export function useResearchAssistant(
     isLoadingBranches,
     errorBranches,
     loadIsolatedBranches,
+    updateIsolatedBranchState,
   };
 }

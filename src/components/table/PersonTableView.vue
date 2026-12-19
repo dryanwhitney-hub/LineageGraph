@@ -36,6 +36,7 @@ const props = withDefaults(
     branchIndex?: LineageBranchIndex | null;
     branchFilter?: string;
     branchIncludeSubBranches?: boolean;
+    personIdsFilter?: { label: string; ids: string[] } | null;
     activeFilterCount?: number;
     saveErrorAlert: string;
     malePersons?: Person[];
@@ -52,6 +53,7 @@ const props = withDefaults(
     branchIndex: null,
     branchFilter: '',
     branchIncludeSubBranches: true,
+    personIdsFilter: null,
     activeFilterCount: 0,
     allPersons: () => [],
     malePersons: () => [],
@@ -67,6 +69,7 @@ const emit = defineEmits<{
   'update:quickSearch': [val: string];
   'update:branchFilter': [val: string];
   'update:branchIncludeSubBranches': [val: boolean];
+  'clear-person-ids-filter': [];
   'clear-all-filters': [];
   'clear-save-error': [];
   'link-spouses': [payload: { personId: string; partnerId: string; isUnmarried: boolean }];
@@ -919,6 +922,21 @@ watch(
             />
             <span>{{ t('table_branch_include_subs') }}</span>
           </label>
+        </div>
+        <div
+          v-if="personIdsFilter && personIdsFilter.ids.length > 0"
+          class="person-ids-filter-pill"
+          :title="personIdsFilter.label"
+        >
+          <span>🏝️ {{ personIdsFilter.label }} ({{ personIdsFilter.ids.length }})</span>
+          <button
+            type="button"
+            class="btn-clear-ids-pill"
+            @click="emit('clear-person-ids-filter')"
+            :title="t('close', 'Schließen')"
+          >
+            ✕
+          </button>
         </div>
       </div>
       <div class="toolbar-meta">
@@ -2066,6 +2084,35 @@ watch(
 
 .btn-clear-all-filters:hover {
   background: #fecaca;
+}
+
+.person-ids-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.btn-clear-ids-pill {
+  border: none;
+  background: transparent;
+  color: #92400e;
+  cursor: pointer;
+  font-size: 0.78rem;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+
+.btn-clear-ids-pill:hover {
+  background: rgba(146, 64, 14, 0.14);
 }
 
 .table-scroll-area {

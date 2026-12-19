@@ -937,16 +937,26 @@ Lets you customize heuristic thresholds and choose which online archives appear 
 #### What does it do?
 Over time, partial GEDCOM imports or stray archive notes create disconnected "islands": an **[isolated branch (island)](#glossar-isolierter-zweig)** is a single person or connected family group spanning *n* generations with no link to the main tree.
 
-The **Island Finder** diagnoses these fragments automatically:
-* Identifies the **Main Tree** (the component containing the active proband, or the largest connected component).
-* Catalogs all disconnected groups by size, earliest ancestors, time span, and generation depth.
-* Computes **heuristic connection suggestions** by matching surnames, places, and dates against the main tree with confidence scores.
+The **Island Finder** diagnoses and visualizes these fragments automatically:
+* **Main Tree & Secondary Tree Protection:** Identifies the **Main Tree** (the component containing the active proband, or the largest connected component). Any disconnected component containing another intentionally configured root ancestor is protected as **🌿 Other Family Tree** (no direct delete button and excluded from the warning badge).
+* **Accurate Generations & Visual Structure:** Separates true **Root Ancestors** from **Married-in Partners** of later generations and renders every multi-person island as an interactive **layered Mini-Tree**.
+* **Categorized Reconnection Suggestions (Main Tree & Island ↔ Island):** Evaluates phonetic/alternate surname variants (such as *Meier/Meyer*), given-name tokens, sex compatibility, places, dates, and GEDCOM associations across both the main tree and other islands, clearly separating:
+  * **🔗 Association:** Explicit GEDCOM association link (e.g., godparent or witness).
+  * **🔀 Duplicate:** Likely the same real person → *Merge*.
+  * **🌿 Relationship:** Plausible generation gap (18–45 yrs) or peer cohort → *Link directly as Parent, Child, or Partner*.
 
 #### How do I use it?
 1. Open **🔍 Research** and switch to the **🏝️ Isolated Branches & Islands** sub-tab.
-2. Review the overview counters (*Total Persons*, *Main Tree*, *Isolated Branches*, *Unlinked Individuals*).
-3. Filter by **Branch Type** (*Multi-generation ≥ 2*, *Large families > 5*, *Small fragments 2–5*, *Singletons*), **Generation Depth (`n` generations)**, or search text.
-4. Use card actions to inspect **👑 Earliest Ancestors & 📍 Places**, open **🔍 Inspect Candidate** on match suggestions (to jump to the tree or launch **🔀 Merge...**), or open/filter/delete the branch.
+2. Review the 5-column KPI dashboard (*Total Persons*, *Main Tree*, *Isolated Branches*, *Single Individuals*, and the clickable **💡 With Suggestions** counter).
+3. **Archipelago Overview Map (`🗺️ Archipelago Map`):** Displays the Main Tree at the center, surrounding islands scaled by size, and dashed **suggestion bridges** (blue = Duplicate, green = Relationship, violet = Association). Click any island bubble to inspect it.
+4. **Filter, Sort & Switch View Mode:**
+   * Filter by **Branch Type** (including *Other Configured Trees*), **Generation Depth** (*1 Generation (no children)*, `≤ n`, `≥ n`, `= n`), **Status** (*Open*, *All*, *Separate / Ignored*), **💡 With Suggestions Only**, or search text, and sort by size, best match score, depth, earliest year, or name.
+   * Switch between **🗂️ Island Inspector** (Master-Detail with mini-timelines per island) and **👤 Single Individuals** (compact table with multi-select batch deletion).
+5. **Work inside the Island Inspector:**
+   * Set persistent workflow **Status** (*Open*, *Intentionally Separate*, *Ignored*) and add research **Notes**.
+   * Explore the interactive **🌳 Structure Preview (Mini-Tree)** and click any person node to open the Details Drawer.
+   * Expand **🔍 View Candidate** on any suggestion to compare both individuals side by side with their **1-hop family context** (*Parents, Partners, Children*) and execute context-appropriate actions: direct linking (**`🔗 ... as Parent`**, **`💍 Link as Partner`**), **`🔀 Merge...`**, **`🌳 Open in Family Tree`**, or **`🏝️ Open Target Island`**.
+   * Use toolbar actions to jump to the **🌳 Tree**, filter the **📋 Table** to the exact branch member set (with a clearable filter pill), run **🔬 Analyze Gaps** across the entire island component, or safely **🗑️ Delete** (with automatic `.bak` backup).
 
 ---
 

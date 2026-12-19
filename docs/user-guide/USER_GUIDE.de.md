@@ -66,6 +66,11 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
   - [3.2 Warum der Schutz vor Verwandtschaftsschleifen unverzichtbar ist](#32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist)
   - [3.3 Der sichere Umgang mit Personenabgleichen beim Merge](#33-der-sichere-umgang-mit-personenabgleichen-beim-merge)
   - [3.4 Empfohlene Arbeitsabläufe für die Familienforschung](#34-empfohlene-arbeitsabläufe-für-die-familienforschung)
+- [Kapitel 4: Praxis-Workflows (End-to-End-Arbeitsabläufe)](#kapitel-4-praxis-workflows-end-to-end-arbeitsabläufe)
+  - [4.1 Datenbereinigung nach einem GEDCOM-Import](#41-datenbereinigung-nach-einem-gedcom-import)
+  - [4.2 Modularer Aufbau eines mehrbändigen Familienbuchs](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs)
+  - [4.3 Gemeinsame Forschung im Netzwerk](#43-gemeinsame-forschung-im-netzwerk)
+  - [4.4 Vom Datenbestand zum Wandposter](#44-vom-datenbestand-zum-wandposter)
 - [Anhang: Glossar genealogischer & technischer Fachbegriffe](#anhang-glossar-genealogischer--technischer-fachbegriffe)
   - [A.1 Genealogische Kernbegriffe](#a1-genealogische-kernbegriffe)
   - [A.2 Verwandtschaftsanalyse & Berechnungen](#a2-verwandtschaftsanalyse--berechnungen)
@@ -982,33 +987,27 @@ In den Programmeinstellungen können Sie sowohl die genealogischen Schwellenwert
 In vielen genealogischen Sammlungen entstehen im Laufe der Zeit „Inseln“: Datensätze, die aus GEDCOM-Teilimporten, Kirchenbuchfunden auf Verdacht oder handschriftlichen Notizen stammen, aber bisher keine Verbindung zum eigentlichen Hauptstammbaum besitzen.
 Ein **[isolierter Zweig (Insel)](#glossar-isolierter-zweig)** ist eine Einzelperson oder eine Gruppe miteinander verwandter Personen (durch Eltern-Kind-Verbindungen oder Ehen/Partnerschaften), die über eine Tiefe von *n* Generationen reicht, jedoch vollkommen abgeschnitten vom restlichen Stammbaum existiert.
 
-Der **Insel-Finder** diagnostiziert solche Brüche vollautomatisch:
-* **Automatische Erkennung des Hauptstamms:** Die Verwandtschaftsgruppe, die den aktuell aktiven Probanden enthält (oder die personell größte Komponente), wird als **Hauptstamm** eingestuft.
-* **Klassifizierung aller Inseln:** Alle abgetrennten Gruppen werden nach Größe, Spitzenahnen, Zeitintervall und Generationentiefe katalogisiert.
-* **Heuristische Anknüpfungs-Hinweise:** Das System gleicht isolierte Personen automatisch mit dem Hauptstamm ab. Bei gleichen Nachnamen, übereinstimmenden Lebensorten und zeitlicher Nähe berechnet LineageGraph eine Konfidenz (z. B. `75% Übereinstimmung`) und schlägt konkrete Verbindungspersonen vor.
+Der **Insel-Finder** diagnostiziert und visualisiert solche Brüche vollautomatisch:
+* **Automatische Erkennung des Hauptstamms & Schutz weiterer Stammbäume:** Die Verwandtschaftsgruppe des aktuell aktiven Probanden (oder die größte Komponente) wird als **Hauptstamm** eingestuft. Enthält eine abgetrennte Gruppe einen weiteren bewusst konfigurierten Stammahnen, wird sie als **„🌿 Weiterer Stammbaum“** geschützt (ohne direkten Lösch-Button und ohne das Warn-Badge zu erhöhen).
+* **Präzise Generationen & Struktur:** Echte **Spitzenahnen** werden sauber von **angeheirateten Partnern** späterer Generationen getrennt; jede Mehrpersonen-Insel wird direkt als interaktiver **Mini-Stammbaum** dargestellt.
+* **Kategorisierte Anknüpfungs-Vorschläge (Hauptstamm & Insel ↔ Insel):** Das System prüft sowohl gegen den Hauptstamm als auch zwischen Inseln untereinander (inkl. Umlaut-/Phonetik-Varianten wie *Meier/Meyer* und Alternativnamen) und trennt drei eindeutige Kategorien:
+  * **🔗 Assoziation:** Direkte GEDCOM-Verknüpfung (z. B. Taufpate oder Trauzeuge).
+  * **🔀 Duplikat:** Vermutlich dieselbe reale Person (passender Vorname, kompatibles Geschlecht, enges Geburtsjahr, Nachname/Ort) → *Zusammenführen*.
+  * **🌿 Verwandtschaft:** Plausibler Generationsabstand (18–45 Jahre) oder gleiche Alterskohorte → *Direkt als Elternteil, Kind oder Partner verknüpfen*.
 
 #### Wie bediene ich sie?
-1. Klicken Sie in der Hauptnavigation auf **`🔬 Forschung`**.
-2. Wechseln Sie in der Kopfzeile auf den Sub-Tab **`🏝️ Isolierte Zweige & Inseln`**.
-3. Das Dashboard zeigt Ihnen:
-   * **Personen gesamt:** Gesamtzahl der erfassten Individuen in der Datenbank.
-   * **Hauptstamm:** Größe und prozentualer Anteil des Hauptbaums (z. B. 94%).
-   * **Isolierte Zweige:** Anzahl der abgetrennten Familienfragmente (> 1 Person).
-   * **Einzelpersonen:** Anzahl unverknüpfter Einzelfiguren.
-4. **Zweige gezielt filtern:**
-   * **Zweig-Typ:** Filtern Sie nach *Mehrgenerationen (≥ 2 Gen.)*, *Große Familien (> 5 Personen)*, *Kleinfragmente (2–5 Personen)* oder *Nur Einzelpersonen*.
-   * **Flexibler Generationsfilter ("n Generationen"):** Wählen Sie z. B. *Bis zu n Generationen (≤ n)*, *Ab n Generationen (≥ n)* oder *Genau n Generationen (= n)* und tragen Sie die gewünschte Generationenanzahl *n* in das Eingabefeld ein.
-   * **Suchfeld:** Suchen Sie direkt nach Nachnamen, Orten oder Namen von Spitzenahnen.
-5. **Aktionen pro Zweigkarte:**
-   * **👑 Spitzenahnen & 📍 Orte:** Sehen Sie auf einen Blick die ältesten bekannten Vorfahren des Zweigs und klicken Sie auf deren Namen, um den Detail-Drawer zu öffnen.
-   * **💡 Mögliche Anknüpfungspunkte & Zweistufige Kandidaten-Inspektion:** 
-     Klicken Sie bei einem Verbindungsvorschlag auf **`🔍 Kandidat ansehen`**, um direkt im Forschungsassistenten eine übersichtliche Gegenüberstellung beider Personen (Lebensdaten, Geburts-/Sterbeorte, Match-Score) aufzuklappen:
-     - **`🌳 Im Stammbaum öffnen`:** Springt unmittelbar zur Person im Stammbaum. Die Anwendung erkennt automatisch den passenden Kontext (Proband oder freie Ansicht) und öffnet den Ast lückenlos ohne lästigen Startperson-Auswahldialog.
-     - **`🔀 Zusammenführen...`:** Öffnet direkt die interaktive Merge-Maske, um die beiden Einträge zusammenzuführen.
-   * **`🌳 Im Baum zeigen`:** Öffnet den isolierten Zweig im Stammbaum-Canvas. Auch ohne aktiven Probanden ermittelt LineageGraph automatisch die Wurzel des Zweigs und öffnet alle Generationen bis zur Zielperson.
-   * **`📋 In Tabelle zeigen`:** Filtert die Tabellenansicht auf die Personen dieses Zweigs.
-   * **`🔬 Lücken analysieren`:** Schaltet direkt auf den Reiter *Genealogische Lücken* um und analysiert gezielt alle Forschungsdesiderate dieses isolierten Zweigs.
-   * **`🗑️ Zweig löschen` (bzw. `🗑️ Person löschen`):** Entfernt den gesamten isolierten Zweig oder die Einzelperson sicher aus der Datenbank.
+1. Klicken Sie in der Hauptnavigation auf **`🔬 Forschung`** und wechseln Sie auf den Sub-Tab **`🏝️ Isolierte Zweige & Inseln`**.
+2. Das 5-spaltige Dashboard zeigt **Personen gesamt**, **Hauptstamm** (inkl. Prozentanteil), **Isolierte Zweige** (inkl. isolierter Gesamtpersonenzahl), **Einzelpersonen** sowie die klickbare Kachel **💡 Mit Vorschlägen**.
+3. **Archipel-Übersichtskarte (`🗺️ Archipel-Karte`):** Zeigt den Hauptstamm im Zentrum, alle Inseln proportional darum herum sowie gestrichelte **Vorschlags-Brücken** (Blau = Duplikat, Grün = Verwandtschaft, Violett = Assoziation). Ein Klick auf eine Insel wählt sie sofort aus.
+4. **Gezielt filtern, sortieren & Ansichtsmodus wählen:**
+   * **Filter:** *Zweig-Typ* (inkl. *Weitere Stammbäume*), *Generationen* (*1 Generation ohne Kinder*, `≤ n`, `≥ n`, `= n`), *Status* (*Offen*, *Alle*, *Separat / Ignoriert*), Schnellfilter **💡 Nur mit Vorschlägen** sowie Volltextsuche.
+   * **Sortierung:** Nach *Personenanzahl*, *Bester Vorschlag (%)*, *Generationentiefe*, *Ältestes Jahr* oder *Name*.
+   * **Ansichten:** **🗂️ Insel-Inspektor** (Master-Detail mit Mini-Zeitstrahl je Insel) oder **👤 Einzelpersonen** (kompakte Tabelle mit Mehrfachauswahl für die Sammel-Löschung).
+5. **Im Insel-Inspektor arbeiten:**
+   * **Arbeitsstatus & Notizen:** Markieren Sie bewusst getrennt geführte Fragmente als **„Bewusst separat“** oder **„Ignoriert“** und hinterlegen Sie dauerhafte Forschungsnotizen.
+   * **🌳 Struktur-Vorschau (Mini-Baum):** Sehen Sie Generationen, Ehepaare (`∞`), Spitzenahnen (`?`) und hervorgehobene Kandidaten auf einen Blick; ein Klick auf eine Person öffnet den Detail-Drawer.
+   * **💡 Kandidat ansehen (Familienkontext-Inspektor):** Vergleicht beide Personen samt direktem Familienkontext (*Eltern, Partner, Kinder*) und bietet typgerechte Aktionen: **`🔗 ... als Elternteil` / `💍 Als Partner verknüpfen`** bei Verwandtschafts-Vorschlägen bzw. **`🔀 Zusammenführen...`** bei Duplikaten sowie **`🌳 Im Stammbaum öffnen`** (und **`🏝️ Ziel-Insel anzeigen`** bei Insel-zu-Insel-Treffern).
+   * **Direkte Werkzeuge:** **`🌳 Im Baum zeigen`** (öffnet den Zweig im Stammbaum), **`📋 In Tabelle zeigen`** (filtert die Tabelle exakt auf alle Personen dieses Zweigs mit abwählbarem Filter-Chip), **`🔬 Lücken analysieren`** (analysiert alle Personen dieser gesamten Insel im Lücken-Reiter) und **`🗑️ Zweig löschen` / `🗑️ Person löschen`** (bei echten isolierten Inseln, mit automatischem `.bak`-Backup).
 
 ### 2.7.6 Datenbankbereinigung & Selektiver Personen-Merge
 
@@ -1103,6 +1102,152 @@ Wenn Sie neue Daten in einen bestehenden Stammbaum einpflegen, beachten Sie folg
 3. **Ergebnisse präsentieren:**
    * Für den schnellen Austausch in der Familie: Erzeugen Sie eine **Interaktive HTML-Chronik** – Ihre Verwandten werden begeistert sein, wie einfach sie auf dem Smartphone oder PC durch die Familiengeschichte stöbern können.
    * Für runde Geburtstage oder Familientreffen: Gestalten Sie im **Design Studio** ein Wappen-Poster und exportieren Sie es als hochauflösendes **PNG** oder **SVG** für den Copyshop.
+
+---
+
+# Kapitel 4: Praxis-Workflows (End-to-End-Arbeitsabläufe)
+
+Die Kapitel 1 bis 3 beschreiben jede Funktion für sich. Dieses Kapitel zeigt, wie Sie mehrere Funktionen zu vollständigen Arbeitsabläufen verbinden. Einzelne Schaltflächen werden hier nicht erneut erklärt; die Verweise führen Sie jeweils zum ausführlichen Abschnitt.
+
+| Workflow | Typischer Anlass |
+| :--- | :--- |
+| [4.1 Datenbereinigung nach einem GEDCOM-Import](#41-datenbereinigung-nach-einem-gedcom-import) | Sie haben eine fremde oder alte GEDCOM-Datei übernommen und möchten den Bestand verlässlich machen. |
+| [4.2 Modularer Aufbau eines mehrbändigen Familienbuchs](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs) | Sie planen ein gedrucktes Familienbuch mit mehreren Stammlinien oder Bänden. |
+| [4.3 Gemeinsame Forschung im Netzwerk](#43-gemeinsame-forschung-im-netzwerk) | Mehrere Personen pflegen denselben Stammbaum auf einem NAS oder Dateiserver. |
+| [4.4 Vom Datenbestand zum Wandposter](#44-vom-datenbestand-zum-wandposter) | Sie möchten für ein Familientreffen ein druckreifes Schaubild gestalten. |
+
+---
+
+## 4.1 Datenbereinigung nach einem GEDCOM-Import
+
+### Ziel & Anwendungsfall
+Nach der Übernahme einer GEDCOM-Datei aus einem anderen Programm oder von einem Verwandten enthält der Bestand häufig doppelte Personen, abgetrennte Teilbäume, abweichende Schreibweisen, unplausible Verwandtschaftsangaben und unvollständige Lebensdaten. Dieser Ablauf führt Sie von der sicheren Übernahme über die Bereinigung bis zu einem geprüften, geschützten und gesicherten Datenbestand.
+
+### Beteiligte Module & Voraussetzungen
+- **Import-Assistent** und **3-Wege-Abgleich** ([Abschnitt 2.5](#25-gedcom-import--3-wege-datenabgleich))
+- **Forschung** mit Lücken-Finder und Insel-Finder ([Abschnitt 2.7](#27-forschungsassistent--lücken-finder))
+- **Tabelle** im Editier-Modus sowie **Detail-Panel** ([Abschnitt 2.1.2](#212-tabellarische-massenbearbeitung-im-editier-modus), [Abschnitt 2.3.3](#233-das-eintragsdetail-panel-inspektor))
+- **Statistik**, Reiter **„Qualität & Struktur“** ([Abschnitt 2.8](#28-statistik--genealogische-auswertungen))
+- **Einstellungen** für Backups und Stammahnen ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat), [Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten))
+- Voraussetzung: Die GEDCOM-Datei (`.ged`, `.gedcom` oder `.gdz`) liegt lokal vor, und Sie wissen, ob sie einen eigenständigen Bestand oder eine Ergänzung zu Ihrem vorhandenen Stammbaum darstellt.
+
+### Schritt-für-Schritt-Ablauf
+1. **Ausgangsstand sichern:** Legen Sie unter **„⚙️ Einstellungen“** → **„Speicherort & Daten“** mit **„Backup jetzt erstellen“** eine Sicherung des aktiven Stammbaums an (siehe [Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat)). Ergänzend können Sie den Bestand als GEDCOM-Datei ablegen ([Abschnitt 2.6.1](#261-gedcom-teilmengen-exportieren)).
+   * *Hinweis:* Die automatischen Sicherheitskopien greifen nur bei bestimmten Aktionen (Löschen von Personen oder Zweigen, Zusammenführen einzelner Personen, Wiederherstellen). Die Übernahme einer GEDCOM-Datei, ob als **„Aktiven Stammbaum komplett ersetzen“** oder als **„Zusammenführung jetzt ausführen“**, legt keine eigene Sicherung an. Sichern Sie daher vorab bewusst selbst.
+2. **Import-Modus wählen:** Importieren Sie die Datei über **„GEDCOM-Datei importieren“** ([Abschnitt 2.5.1](#251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen)).
+   * Für einen fremden, eigenständigen Bestand wählen Sie **„Neues Projekt anlegen (eigener Stammbaum)“**. Der bisherige Stammbaum bleibt unberührt, und Sie können in Ruhe bereinigen.
+   * Für eine aktualisierte Datei zu einem bereits gepflegten Stammbaum wählen Sie **„In bestehenden Stammbaum einpflegen (Update / Merge)“** und fahren mit Schritt 3 fort.
+3. **Unterschiede prüfen statt blind übernehmen (nur Merge):** Prüfen Sie nach **„Abgleich & Vorschau laden...“** zunächst die Reiter **„Nur mit Konflikten“** und **„Neue Personen“** ([Abschnitt 2.5.2](#252-der-intelligente-abgleich-assistent-staging--erkennung), [Abschnitt 2.5.3](#253-differentieller-3-wege-merge-mit-konfliktlösung)). Entscheiden Sie je Feld zwischen **„DB“** und **„Import“**. Für Zusatzattribute und Notizen legen Sie fest, ob Ihr Bestand erhalten bleibt, überschrieben oder ergänzt wird. Falsch erkannte Zuordnungen lösen Sie über **„Zuordnung lösen (als neu anlegen)“**.
+   * *Hinweis:* Personen mit dem Schutz **„Gesperrt“** bleiben standardmäßig auf **„DB“** und werden von Sammel-Übernahmen ausgenommen ([Abschnitt 2.1.6](#216-revisionssichere-änderungsverfolgung)). Sperren Sie deshalb vor einem Merge Ihre bereits sicher belegten Einträge.
+4. **Stammahnen festlegen:** Definieren Sie die Spitzenahnen des importierten Bestands als Stammahnen, damit Henry-Codes, Generationen und Stamm-Filter zur Verfügung stehen ([Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten), [Abschnitt 2.2.2](#222-das-henry-zählsystem-verstehen--berechnen)).
+5. **Abgetrennte Zweige finden:** Öffnen Sie **„🔬 Forschung“** → **„🏝️ Isolierte Zweige & Inseln“** ([Abschnitt 2.7.5](#275-erkennung-und-analyse-isolierter-zweige-insel-finder)). Arbeiten Sie die Inseln nach der Kennzahl **„💡 Mit Vorschlägen“** ab:
+   * **🔀 Duplikat:** Führen Sie die beiden Einträge über **„🔀 Zusammenführen...“** zusammen ([Abschnitt 2.7.6](#276-datenbankbereinigung--selektiver-personen-merge)).
+   * **🌿 Verwandtschaft:** Verknüpfen Sie die Insel direkt als Elternteil, Kind oder Partner mit dem Hauptstamm.
+   * **Bewusst getrennte Fragmente:** Markieren Sie sie als **„Bewusst separat“** oder **„Ignoriert“**, damit sie nicht länger in der offenen Arbeitsliste erscheinen.
+   * Echte Fehleinträge entfernen Sie über **„🗑️ Zweig löschen“**.
+   * *Hinweis:* Vor jedem Zusammenführen und Löschen legt LineageGraph automatisch eine Sicherheitskopie an. In der Backup-Liste der **Einstellungen** erkennen Sie sie an den Bezeichnungen **„Vor Merge“** bzw. **„Vor Löschung“** und können sie bei Bedarf wiederherstellen.
+6. **Unplausible Verwandtschaft und Kennungen korrigieren:** Korrigieren Sie Fehler im **Editier-Modus** der **Tabelle** ([Abschnitt 2.1.2](#212-tabellarische-massenbearbeitung-im-editier-modus)) und im **Detail-Panel** ([Abschnitt 2.1.3](#213-elternteile-zuweisen--schutz-vor-zirkelbezügen), [Abschnitt 2.1.4](#214-ehen-partnerschaften-und-scheidungen-pflegen), [Abschnitt 2.1.5](#215-kinder-zuweisen-und-familienverbindungen-lösen)).
+   * *Hinweis:* Beim Ändern einer Kennung prüft LineageGraph sofort das GEDCOM-Format und die Eindeutigkeit. Elternzuweisungen, die einen Zirkelbezug erzeugen würden, werden abgelehnt. Eine Person kann weder mit sich selbst als Partner noch als eigenes Kind verknüpft werden.
+7. **Lücken sichtbar machen:** Wechseln Sie in **„🔬 Forschung“** zum Lücken-Finder ([Abschnitt 2.7.1](#271-automatische-lückenerkennung--genealogische-heuristiken)), und passen Sie bei Bedarf die Schwellenwerte an ([Abschnitt 2.7.4](#274-schwellenwerte--recherche-portale-konfigurieren-einstellungen)). Setzen Sie die Lücken im Forschungsdossier auf **„In Recherche“**, **„Erledigt“** oder **„Ignoriert“** ([Abschnitt 2.7.3](#273-personenzentriertes-forschungsdossier-lücken-matrix--batch-aktionen)).
+8. **Qualität gegenprüfen:** Kontrollieren Sie in **„📊 Statistik“** → **„Qualität & Struktur“** die Vollständigkeit von Lebensdaten und Orten sowie die Implex-Analyse. Auffällige Balken oder Zeilen führen per Drilldown direkt zu den betroffenen Personen.
+9. **Geprüfte Einträge schützen und Abschlussstand sichern:** Kennzeichnen Sie verifizierte Personen als **„Gesperrt“**. Klicken Sie danach in den Einstellungen auf **„Henry-Codes neu berechnen“**, falls Sie Geburtsdaten von Kindern korrigiert haben, und legen Sie erneut ein **„Backup jetzt erstellen“** an.
+
+### Gesamtergebnis
+Sie verfügen über einen deduplizierten, zusammenhängenden und geprüften Stammbaum mit gültigen Kennungen und aktuellen Henry-Codes. Verbleibende Lücken liegen als priorisierte Forschungsaufgaben vor, geprüfte Einträge sind gegen Überschreiben geschützt, und eine Sicherung dokumentiert den bereinigten Stand. Dieser Bestand ist die Grundlage für die Workflows in [4.2](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs) und [4.4](#44-vom-datenbestand-zum-wandposter) sowie für jeden Export im **Export-Center** ([Abschnitt 2.6](#26-export-center--chronik-erstellung)).
+
+---
+
+## 4.2 Modularer Aufbau eines mehrbändigen Familienbuchs
+
+### Ziel & Anwendungsfall
+Dieser Ablauf wird benötigt, wenn Ihre Familienforschung mehrere Stammlinien umfasst und als gedrucktes Buch erscheinen soll: ein Band je Stammahn, jeweils gegliedert in Stamm-Kapitel mit eigenen Einleitungen. Am Ende steht ein dauerhaft aktualisierbares LaTeX-Projekt, bei dem Ihre eigenen Texte und die automatisch erzeugten Daten sauber getrennt bleiben.
+
+### Beteiligte Module & Voraussetzungen
+- **Einstellungen**, Reiter **„Stammahnen & Stämme“** ([Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten))
+- **Forschung** und **Statistik** zur Beurteilung der Reife einzelner Stämme ([Abschnitt 2.7](#27-forschungsassistent--lücken-finder), [Abschnitt 2.8](#28-statistik--genealogische-auswertungen))
+- **Design Studio** mit Zweig-Designs, optional als Datenquelle des Buchs ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen), [Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs))
+- **Export-Center**, Reiter **„Druckformat (LaTeX)“** ([Abschnitt 2.6.5](#265-druckfertige-buchchroniken-mit-latex-erzeugen))
+- Voraussetzung: bereinigter Datenbestand (siehe [4.1](#41-datenbereinigung-nach-einem-gedcom-import)), eine installierte TeX-Distribution sowie ein TeX-Editor ([Abschnitt 2.6.5.2](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)).
+
+### Schritt-für-Schritt-Ablauf
+1. **Bände festlegen:** Entscheiden Sie, welche Spitzenahnen je einen Band bilden. Legen Sie diese unter **„⚙️ Einstellungen“** → **„Stammahnen & Stämme“** über **„Festlegen & Berechnen“** an ([Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten)). Vergeben Sie sprechende Namen, Kürzel und Farben, denn sie erscheinen später in Überschriften und Stamm-Badges.
+2. **Kapitel als Stämme definieren:** Legen Sie unterhalb jedes Stammahns die Stämme und Substämme an, die später Kapitel werden sollen. Für regelmäßige Gliederungen nutzen Sie die **Schnellanlage nach Generation**; einzelne Zweige definieren Sie direkt im **Detail-Panel** über **„Diesen Zweig als Stamm definieren“** ([Abschnitt 2.3.3](#233-das-eintragsdetail-panel-inspektor)).
+   * *Hinweis:* Entfernen Sie später einen Stammahn, bietet LineageGraph an, dessen Stämme als **verwaist aufzubewahren** (empfohlen). Sie lassen sich beim erneuten Festlegen reaktivieren oder gezielt bereinigen. Die Stammbearbeitung ist in der **Freien Ansicht** schreibgeschützt; wählen Sie dafür einen Stammahn-Reiter.
+3. **Nummerierung prüfen:** Kontrollieren Sie die [Henry-Codes](#glossar-henry-system) in der **Tabelle** ([Abschnitt 2.2.2](#222-das-henry-zählsystem-verstehen--berechnen)), und filtern Sie über den **Stamm-Filter** jedes Kapitel einzeln ([Abschnitt 2.3.1](#231-die-interaktive-datentabelle-nutzen)).
+4. **Reife der Kapitel beurteilen:** Vergleichen Sie in **„📊 Statistik“** → **„Qualität & Struktur“** die **Stamm-Vergleichstabelle**, und schließen Sie in **„🔬 Forschung“** mit dem **Stamm-Filter** die wichtigsten Lücken je Kapitel ([Abschnitt 2.7.1](#271-automatische-lückenerkennung--genealogische-heuristiken)).
+5. **Optional: Kapitel im Design Studio gestalten:** Lagern Sie die definierten Stämme über **„🌿 Stämme“** als Zweig-Designs aus und gestalten Sie sie getrennt ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)). Speichern Sie den Arbeitsstand ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Er steht anschließend im Druckformat-Reiter als **Datenquelle** zur Verfügung.
+6. **Datenquelle je Band einstellen:** Wählen Sie im Reiter **„Druckformat (LaTeX)“** unter **„Datenquelle & Linienführung“** den Stammahn des Bandes (oder einen Design-Arbeitsstand), die Linienführung und die Generationstiefe ([Abschnitt 2.6.5](#265-druckfertige-buchchroniken-mit-latex-erzeugen)). Wählen Sie die auszugebenden Stämme im Bereich **„Stämme & Substämme“**.
+   * *Hinweis:* Alle Einstellungen werden pro Stammahn im Projekt gespeichert. Jeder Band behält so seine eigene Konfiguration.
+7. **Einheitliches Erscheinungsbild für alle Bände:** Richten Sie über **„⚙️ Erscheinungsbild & Textmaske“** einmal eine Vorlage ein und speichern Sie sie als eigene Vorlage ([Abschnitt 2.6.5.1](#2651-erscheinungsbild--textmaske-latex-im-detail)). Wählen Sie dieselbe Vorlage bei jedem weiteren Band. Aktivieren Sie bei Bedarf Personen- und Ortsregister, **Stamm-Fortführungsverweise** und **Implex-Verweise**, damit Querverbindungen zwischen den Kapiteln im Buch auffindbar bleiben.
+8. **Buchprojekt je Band anlegen:** Wählen Sie je Band einen eigenen **Buch-Projektordner**. Erzeugen Sie dort über **„Starter-Projekt (Master .tex) anlegen…“** eine kompilierbare Master-Datei, und legen Sie im Bereich **„Stämme & Substämme“** die Einleitungsdateien der Kapitel an.
+9. **Synchronisieren:** Starten Sie **„export/ synchronisieren“** (alternativ den **Einmal-Export**).
+   * *Hinweis:* Der Sync schreibt ausschließlich in `export/`. Ihre Master-Datei und alle Dateien in `texte/intros/` werden nie überschrieben; die Rückmeldung nennt die Zahl der geschützten Dateien. Benennen Sie einen Stamm später um, findet LineageGraph die zugehörige Einleitung weiterhin.
+10. **PDF setzen:** Öffnen Sie in Ihrem TeX-Editor die Master-Datei, und setzen Sie das Buch wie in [Abschnitt 2.6.5.2](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio) beschrieben.
+11. **Fortschreiben:** Pflegen Sie neue Erkenntnisse im Stammbaum, und wiederholen Sie nur Schritt 9 und 10. Ihre Vorworte, Widmungen und Intro-Texte bleiben erhalten.
+
+### Gesamtergebnis
+Sie erhalten pro Band ein eigenständiges, mit einem Klick aktualisierbares LaTeX-Projekt mit Stamm-Kapiteln, Einleitungen, Register und Querverweisen. Die zentral definierten Stämme liefern dabei dieselben Namen, Kürzel und Farben in Tabelle, **Stammbaum-Canvas**, **Design Studio**, **Statistik**, **Forschung**, HTML- und LaTeX-Export. Als Begleitmedien können Sie aus demselben Bestand eine [interaktive HTML-Chronik](#263-interaktive-html-chronik-für-den-webbrowser) für die Familie und einen [Posterdruck](#44-vom-datenbestand-zum-wandposter) erzeugen.
+
+---
+
+## 4.3 Gemeinsame Forschung im Netzwerk
+
+### Ziel & Anwendungsfall
+Mehrere Familienmitglieder oder Forscher pflegen denselben Stammbaum von verschiedenen Rechnern aus (z. B. auf einem NAS oder einer Windows-Freigabe). Dieser Ablauf beschreibt die Einrichtung, die Arbeitsteilung in der Forschung, den Umgang mit Konflikten sowie die Absicherung und Weitergabe des Bestands.
+
+### Beteiligte Module & Voraussetzungen
+- **Einstellungen**, Reiter **„Speicherort & Daten“** ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat), [Abschnitt 1.6.1](#161-netzlaufwerke--gemeinsames-arbeiten-im-netzwerk))
+- **Forschung**: Lücken-Matrix, Dossiers und Insel-Finder ([Abschnitt 2.7](#27-forschungsassistent--lücken-finder))
+- **Tabelle** und **Design Studio** mit Konfliktbannern ([Abschnitt 2.1.2](#212-tabellarische-massenbearbeitung-im-editier-modus), [Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen))
+- **Export-Center** für die Weitergabe an Personen ohne Netzwerkzugang ([Abschnitt 2.6](#26-export-center--chronik-erstellung))
+- Voraussetzung: eine Freigabe mit Schreibrechten für alle Beteiligten und ein stabiles Netzwerk oder VPN.
+
+### Schritt-für-Schritt-Ablauf
+1. **Freigabe bereitstellen (erster Rechner):** Tragen Sie in **„Speicherort & Daten“** das Netzlaufwerk oder den UNC-Pfad ein, und wählen Sie **„Daten verschieben“** oder **„Daten kopieren“** ([Abschnitt 1.6.1](#161-netzlaufwerke--gemeinsames-arbeiten-im-netzwerk)). Sichern Sie vorab den bisherigen Bestand ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat)).
+   * *Hinweis:* LineageGraph prüft Erreichbarkeit und Schreibrechte vorab. Das Verschieben ist nur möglich, solange keine weitere Instanz im bisherigen Ordner aktiv ist.
+2. **Weitere Rechner anbinden:** Wählen Sie denselben Pfad, und nutzen Sie den Modus **„Nur Verzeichnis wechseln“**, damit nichts überschrieben wird.
+3. **Anzeigenamen vergeben:** Tragen Sie bei jedem Teilnehmer einen eindeutigen **„Anzeigename für Mehrbenutzer-Sync“** ein (z. B. `Anna (Laptop)`), damit in der Übersicht **„Parallel aktiv“** erkennbar ist, wer gerade woran arbeitet.
+4. **Zuständigkeiten abstecken:** Teilen Sie den Bestand nach Stämmen auf. Jeder Teilnehmer arbeitet im **Stamm-Filter** der **Tabelle** ([Abschnitt 2.3.1](#231-die-interaktive-datentabelle-nutzen)) und in der **Forschung** an seinem Stamm ([Abschnitt 2.7.1](#271-automatische-lückenerkennung--genealogische-heuristiken)). Vereinbaren Sie, dass die Design-Studio-Arbeit an einem Dokument jeweils nur eine Person übernimmt.
+5. **Forschungsstand sichtbar machen:** Setzen Sie Lücken im Forschungsdossier auf **„In Recherche“** und halten Sie Fundstellen im Notizfeld fest ([Abschnitt 2.7.3](#273-personenzentriertes-forschungsdossier-lücken-matrix--batch-aktionen)). Änderungen anderer Teilnehmer werden automatisch erkannt und nachgeladen. Nutzen Sie die **Recherche-Leiste** der Portale ([Abschnitt 2.7.2](#272-kontextuelle-recherche-empfehlungen--konfigurierbare-online-archiv-suche)).
+6. **Gesicherte Erkenntnisse schützen:** Kennzeichnen Sie abschließend geprüfte Personen als **„Gesperrt“** ([Abschnitt 2.1.6](#216-revisionssichere-änderungsverfolgung)). Die Markierung schützt vor versehentlichen Änderungen in Tabelle und Detail-Panel sowie vor Sammel-Übernahmen in einem späteren Merge.
+7. **Konflikte auflösen:** Erscheint das Konfliktbanner, gehen Sie wie in [Abschnitt 1.6.1](#161-netzlaufwerke--gemeinsames-arbeiten-im-netzwerk) beschrieben vor: in der Tabelle mit **„Verwerfen & neu laden“**, im Design Studio mit **„Als Kopie speichern“**, **„Externe Version laden“** oder **„Trotzdem überschreiben“**. Speichern Sie bei unklarer Lage zuerst als Kopie.
+8. **Regelmäßig sichern:** Legen Sie vor größeren Aktionen (Merge, Löschungen, Massenänderungen) ein **„Backup jetzt erstellen“** an, und sichern Sie in festen Abständen mit **„Alle Datenbanken in Ordner sichern…“** auf ein externes Medium ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat), [Abschnitt 3.1](#31-das-zweistufige-sicherheitskonzept-gegen-datenverlust)).
+   * *Hinweis:* Ein Stammbaum, der auf einem anderen Rechner geöffnet ist, kann nicht gelöscht werden; die Meldung nennt den betreffenden Rechner. Ein Rechner, der sich länger als etwa eine halbe Minute nicht mehr meldet, wird nicht mehr als „parallel aktiv“ angezeigt.
+9. **Offline-Fallback beachten:** Ist die Freigabe beim Start nicht erreichbar, arbeitet LineageGraph im lokalen Standardverzeichnis. Erfassen Sie in diesem Zustand keine umfangreichen Änderungen, denn sie gelangen nicht auf das Netzlaufwerk. Verbinden Sie sich danach über **„Erneut verbinden“** wieder.
+10. **Bestand an Externe weitergeben und Ergänzungen zurückholen:**
+    * Für Verwandte ohne Netzzugang eignen sich eine [GEDCOM-Teilmenge](#261-gedcom-teilmengen-exportieren) oder eine [HTML-Chronik](#263-interaktive-html-chronik-für-den-webbrowser) mit Rückmeldeformular.
+    * Für die Übergabe des vollständigen Arbeitsstands nutzen Sie das passwortgeschützte **Projekt-Paket (`.lgproj`)** ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Es enthält den Datenbestand des aktiven Stammbaums und wird beim Import als neuer Stammbaum unter einem noch nicht vergebenen Namen angelegt. Geben Sie das Passwort getrennt vom Paket weiter.
+    * Erhaltene Ergänzungen führen Sie über den Abgleich ein ([Abschnitt 2.5.2](#252-der-intelligente-abgleich-assistent-staging--erkennung)) und bereinigen sie wie in [4.1](#41-datenbereinigung-nach-einem-gedcom-import).
+
+### Gesamtergebnis
+Alle Beteiligten arbeiten an einem gemeinsamen Datenbestand, sehen gegenseitig ihre Aktivität und Forschungsstände und sind vor Datenverlust durch Konflikte, Gerätewechsel und Fehlbedienung geschützt. Der gemeinsam gepflegte Stand fließt unmittelbar in **Statistik**, **Design Studio** und **Export-Center** ein: Jeder Teilnehmer kann jederzeit ein Buch ([4.2](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs)), ein Poster ([4.4](#44-vom-datenbestand-zum-wandposter)) oder eine Chronik aus dem aktuellen Stand erzeugen.
+
+---
+
+## 4.4 Vom Datenbestand zum Wandposter
+
+### Ziel & Anwendungsfall
+Für ein Familientreffen oder Jubiläum soll aus einem gepflegten Stammbaum ein großformatiges, gestaltetes Schaubild mit Wappen entstehen, das als Bilddatei zum Druck gegeben wird. Der Ablauf verbindet Datenpflege, Design Studio und Bildexport.
+
+### Beteiligte Module & Voraussetzungen
+- **Design Studio** ([Abschnitt 2.4](#24-stammbaum-design-studio))
+- **Export-Center**, Reiter **„Design Mode Bild (PNG / JPG / SVG)“** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg))
+- Voraussetzung: vollständig erfasste Lebensdaten der darzustellenden Linie ([4.1](#41-datenbereinigung-nach-einem-gedcom-import)), definierter Stammahn und eine Grafikdatei (PNG, JPG oder SVG) für Wappen oder Hintergrund.
+
+### Schritt-für-Schritt-Ablauf
+1. **Datenbasis prüfen:** Kontrollieren Sie die darzustellende Linie auf fehlende Namen, Daten und unplausible Verbindungen ([Abschnitt 2.7.1](#271-automatische-lückenerkennung--genealogische-heuristiken)).
+2. **Neues Design anlegen:** Klicken Sie im **Design Studio** auf **„📄 Neu“**, und wählen Sie Stammahn und Entwurfsnamen ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)).
+3. **Umfang strukturieren:** Lagern Sie umfangreiche Nachkommenlinien als Zweig-Designs aus ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)), und prüfen Sie Geschwistergruppen und Linienführung ([Abschnitt 2.4.2](#242-geschwistergruppen-track-routing-und-leitungsbrücken)).
+4. **Karten gestalten:** Wählen Sie Zeileninhalte, Schriftschnitt und Jahreszahlen-Darstellung passend zur Postergröße ([Abschnitt 2.4.3](#243-individuelle-kachel--und-zeilengestaltung)). Verwenden Sie auf großen Postern eher reduzierte Zeilen.
+5. **Wappen einbinden:** Hinterlegen Sie das Wappen mit geeigneter Deckkraft ([Abschnitt 2.4.4](#244-hintergrundbilder--familienwappen-einbinden)).
+6. **Nachgetragene Personen kontrollieren:** Wenn Sie nach dem ersten Layout Personen ergänzt haben, platziert das Design Studio diese bei Bedarf automatisch nach. Solche Karten tragen einen Prüfhinweis. Arbeiten Sie die Liste im Inspektor-Reiter **„Prüfungen“** ab, und bestätigen Sie jede Karte oder alle gemeinsam über **„Alle erledigt“**.
+   * *Hinweis:* Manuell fixierte Elemente (Pins) bleiben bei automatischer Platzierung an ihrer Stelle und sind im selben Reiter einsehbar.
+7. **Speichern und absichern:** Sichern Sie den Entwurf über **„💾 Speichern“** → **„In Stammbaum speichern“**. Mit `Strg + Z` machen Sie Schritte rückgängig, mit `Strg + Y` stellen Sie sie wieder her ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)).
+8. **Bild exportieren:** Wählen Sie im Export-Center den gespeicherten Zustand, das Format und die Auflösung **2x** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg)). Für den Druck großer Formate empfiehlt sich **SVG**.
+9. **Weitergeben:** Geben Sie das Bild an den Copyshop, oder teilen Sie den Entwurf als `.json`-Datei bzw. Projekt-Paket mit Mitgestaltern.
+
+### Gesamtergebnis
+Sie erhalten ein druckreifes Poster-Schaubild und einen gespeicherten Entwurf, der bei neuen Erkenntnissen schnell aktualisiert werden kann. Derselbe Arbeitsstand lässt sich im LaTeX-Export als Datenquelle für das Familienbuch ([4.2](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs)) nutzen.
 
 ---
 

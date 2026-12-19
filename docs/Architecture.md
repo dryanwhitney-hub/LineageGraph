@@ -86,7 +86,7 @@ The following matrix maps the end-to-end connection between business requirement
 | **[REQ-RES-002](./REQ.md#req-res-002-contextual-research-recommendations--archive-links)** | Contextual Recommendations & Archive Links | [SPEC-RES-002](./SPEC.md#spec-res-002---req-res-002) | Backend Links Engine / Frontend View | [`src-tauri/src/research.rs`](../src-tauri/src/research.rs), [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue) |
 | **[REQ-RES-003](./REQ.md#req-res-003-priority-scoring--persistent-task-management)** | Priority Scoring & Task Management | [SPEC-RES-003](./SPEC.md#spec-res-003---req-res-003) | Backend SQLite & Scoring / Frontend Navigation | [`src-tauri/src/db.rs`](../src-tauri/src/db.rs), [`src-tauri/src/research.rs`](../src-tauri/src/research.rs), [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue), [`src/App.vue`](../src/App.vue) |
 | **[REQ-RES-004](./REQ.md#req-res-004-configurable-research-portals--person-centered-research-dossier)** | Configurable Portals & Dossier Usability | [SPEC-RES-004](./SPEC.md#spec-res-004---req-res-004) | Settings & Portals Composable / UI Dossier | [`src/types/research.ts`](../src/types/research.ts), [`src/composables/useResearchPortals.ts`](../src/composables/useResearchPortals.ts), [`src/components/modals/SettingsModal.vue`](../src/components/modals/SettingsModal.vue), [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue) |
-| **[REQ-RES-005](./REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder)** | Isolated Branch Detection (Island Finder) | [SPEC-RES-005](./SPEC.md#spec-res-005---req-res-005) | Backend Graph BFS / Composable / UI Sub-Tab | [`src-tauri/src/research.rs`](../src-tauri/src/research.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src/composables/useResearchAssistant.ts`](../src/composables/useResearchAssistant.ts), [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue) |
+| **[REQ-RES-005](./REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder)** | Isolated Branch Detection (Island Finder) | [SPEC-RES-005](./SPEC.md#spec-res-005---req-res-005) | Backend Graph BFS & Persistence / Composable / Master-Detail & D3 Visual UI | [`src-tauri/src/db.rs`](../src-tauri/src/db.rs), [`src-tauri/src/research.rs`](../src-tauri/src/research.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src/composables/useResearchAssistant.ts`](../src/composables/useResearchAssistant.ts), [`src/components/research/IsolatedBranchesPane.vue`](../src/components/research/IsolatedBranchesPane.vue), [`src/components/research/IsolatedArchipelagoMap.vue`](../src/components/research/IsolatedArchipelagoMap.vue), [`src/components/research/IsolatedBranchMiniGraph.vue`](../src/components/research/IsolatedBranchMiniGraph.vue), [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue) |
 
 ---
 
@@ -271,6 +271,7 @@ erDiagram
     INDIVIDUALS ||--o{ ASSOCIATIONS : "has associations"
     INDIVIDUALS ||--o{ EXTERNAL_IDS : "has external IDs"
     INDIVIDUALS ||--o{ RESEARCH_TASKS : "has research gaps"
+    INDIVIDUALS ||--o| ISOLATED_BRANCH_STATES : "anchors island state"
 
     INDIVIDUALS {
         TEXT id PK "Unique ID (e.g., I1 or I-UUID)"
@@ -446,6 +447,13 @@ erDiagram
         INTEGER priority_score "Calculated relevance score (0-100)"
         TEXT notes "Genealogist notes"
         TEXT created_at "Creation timestamp"
+        TEXT updated_at "Update timestamp"
+    }
+
+    ISOLATED_BRANCH_STATES {
+        TEXT anchor_person_id PK,FK "Canonical smallest person_id in component"
+        TEXT status "Status (open, separate, ignored)"
+        TEXT notes "Genealogist notes on island origin or separation"
         TEXT updated_at "Update timestamp"
     }
 

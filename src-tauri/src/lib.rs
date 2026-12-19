@@ -4339,6 +4339,7 @@ fn rename_person_references(
         "UPDATE OR IGNORE lineage_branches SET root_person_id = ?1 WHERE root_person_id = ?2",
         "UPDATE OR IGNORE lineage_branches SET anchor_person_id = ?1 WHERE anchor_person_id = ?2",
         "UPDATE OR IGNORE latex_book_configs SET root_person_id = ?1 WHERE root_person_id = ?2",
+        "UPDATE OR IGNORE isolated_branch_states SET anchor_person_id = ?1 WHERE anchor_person_id = ?2",
     ];
 
     for sql in queries {
@@ -4766,8 +4767,10 @@ pub fn delete_persons_batch_internal(
     let tx = db::begin_write_tx(conn).map_err(|e| e.to_string())?;
 
     for pid in person_ids {
-        // 1. Research tasks
+        // 1. Research tasks & isolated branch states
         tx.execute("DELETE FROM research_tasks WHERE person_id = ?1", [pid])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM isolated_branch_states WHERE anchor_person_id = ?1", [pid])
             .map_err(|e| e.to_string())?;
 
         // 2. Events owned by person
@@ -5131,6 +5134,11 @@ pub fn merge_persons_internal(
     .map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM research_tasks WHERE person_id = ?1", [source_id])
         .map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM isolated_branch_states WHERE anchor_person_id = ?1",
+        [source_id],
+    )
+    .map_err(|e| e.to_string())?;
 
     // 6.5 Design Studio v2 Referenzen übertragen
     design_repo::reconcile_design_on_person_merge(&tx, target_id, source_id)?;
@@ -6745,7 +6753,25 @@ fn get_isolated_branches(
 ) -> Result<research::IsolatedBranchesResultDto, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let all_persons = get_all_persons_internal(&conn)?;
-    research::find_isolated_branches(&all_persons, active_proband_id.as_deref())
+    research::find_isolated_branches(&conn, &all_persons, active_proband_id.as_deref())
+}
+
+#[tauri::command]
+fn update_isolated_branch_state(
+    state: State<AppState>,
+    anchor_person_id: String,
+    member_person_ids: Vec<String>,
+    status: String,
+    notes: Option<String>,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    research::upsert_isolated_branch_state(
+        &conn,
+        &anchor_person_id,
+        &member_person_ids,
+        &status,
+        notes.as_deref(),
+    )
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -6909,6 +6935,7 @@ pub fn run() {
             analyze_research_gaps,
             update_research_task_status,
             get_isolated_branches,
+            update_isolated_branch_state,
             delete_person,
             delete_persons_batch,
             merge_persons,

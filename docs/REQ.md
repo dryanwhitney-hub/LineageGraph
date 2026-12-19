@@ -537,13 +537,14 @@ graph TD
 - **Technical Specification:** See [SPEC-RES-004 in SPEC.md](./SPEC.md#spec-res-004---req-res-004)
 
 #### REQ-RES-005: Isolated Branch Detection & Analysis (Island Finder)
-- **Title & Summary:** Automatic connected-component analysis of the kinship graph to detect isolated branches, family fragments, and unlinked individuals across *n* generations, including heuristic reconnection suggestions to the main tree.
-- **Business Value:** Prevents disconnected fragments from partial GEDCOM imports or stray finds from getting lost and suggests concrete anchor candidates in the main tree.
+- **Title & Summary:** Automatic connected-component analysis of the kinship graph to detect isolated branches, family fragments, and unlinked individuals across *n* generations, including visual structure exploration, categorized reconnection suggestions, persistent workflow status, and protected handling of secondary configured root trees.
+- **Business Value:** Prevents disconnected fragments from partial GEDCOM imports or stray archive finds from getting lost, visually clarifies island structures and bridge candidates, and supports safe linking, merging, or intentional separation.
 - **Acceptance Criteria & Business Rules:**
   1. Two persons are connected if an undirected path of parent-child or spouse edges links them.
-  2. The component containing the active proband (or largest component if none is active) is classified as the Main Tree; all others are isolated branches/islands.
-  3. Computes per-branch metadata: person count, generation depth, year span, earliest ancestors, top places, and surnames.
-  4. Flexible generation filter ("n generations") in UI: All, Singletons (1 gen.), up to *n* (≤ *n*), at least *n* (≥ *n*), and exactly *n* (= *n*).
-  5. Heuristic reconnection suggestions match isolated individuals against the main tree by surname, place, and plausible age/time proximity with confidence scoring.
-  6. 1-click actions to jump to the tree, table, or gap analysis scoped to that isolated branch.
+  2. The component containing the active proband (or largest component if none is active) is classified as the Main Tree; components containing other configured `root_ancestors` are flagged as protected secondary family trees (`is_configured_tree = true`, no direct deletion button, excluded from open isolated warning count).
+  3. Computes topological generation levels per component, separating true apex ancestors (`root_ancestors`) from married-in partners (`married_in_spouses`), plus edges (`parent_child` / `spouse`), year span, top places, and surnames.
+  4. Categorized heuristic reconnection suggestions separate **GEDCOM Associations** (`ASSO`), **Duplicate Candidates** (matching given-name tokens, compatible sex, narrow birth-year window, normalized/phonetic/alternate surname, and place → Merge), and **Relationship Candidates** (generation gap 18–45 yrs or peer cohort → Direct Link as parent/child/partner), supporting both Main-Tree and Island-to-Island (`🏝️ ↔ 🏝️`) matches with localized structured reasons.
+  5. Persistent per-island workflow status (`open` | `separate` | `ignored`) and genealogist notes stored in SQLite (`isolated_branch_states`).
+  6. Master-Detail UI with collapsible D3 **Archipelago Overview Map** (showing dashed suggestion bridges), mini-timelines, D3 **Layered Mini-Tree Preview** (with spouse pairs and focused candidate highlight), 1-hop **Family Context Quick-Inspector**, flexible filters/sorting, and a compact **Singletons Table** with multi-select batch deletion.
+  7. Accurate 1-click cross-view actions: Tree navigation, exact branch ID-set filtering in the Table View, and full-component `person_ids` scope for Gap Analysis.
 - **Technical Specification:** See [SPEC-RES-005 in SPEC.md](./SPEC.md#spec-res-005---req-res-005)

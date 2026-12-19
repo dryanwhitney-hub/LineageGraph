@@ -661,19 +661,19 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 - **Expected Result:**
   * Dynamic portal toggles prevent duplicate links; streamlined 1-click status workflow works inside the compact dossier.
 
-#### TC-RES-005: Isolated Branch Detection, Generation Filter & Link Heuristics
+#### TC-RES-005: Isolated Branch Detection, Categorized Heuristics, State Persistence & Island Visualizations
 - **Traceability:** [REQ-RES-005](./REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder) -> [SPEC-RES-005](./SPEC.md#spec-res-005---req-res-005)
-- **Test Type:** Unit Test (Rust `research::tests::test_find_isolated_branches`) & Component Test (Vue 3)
-- **Objective:** Verify connected-component decomposition, identification of the main tree vs. isolated branches, generation depth calculation, and heuristic connection suggestions with confidence scoring.
-- **Preconditions:** Dataset with main tree (`I1 -> I2 -> I3`), isolated branch (`B1 -> B2`, 2 generations, surname Becker), and singleton (`S1`, surname Weber, place Münster).
+- **Test Type:** Unit Tests (Rust `research::tests::test_find_isolated_branches`, `test_married_in_spouses_and_true_roots`, `test_duplicate_vs_relationship_phonetic_and_island_to_island`, `test_configured_root_association_and_branch_state_persistence`, `test_scope_person_ancestors_and_descendants`) & Component Integration (Vue 3)
+- **Objective:** Verify connected-component decomposition, true apex ancestor vs. married-in spouse separation, secondary configured root protection, categorized connection suggestions (`association` / `duplicate` / `relationship`, main-tree and island-to-island), SQLite branch state persistence, `person_ids` gap scope, and Master-Detail + D3 UI flows.
+- **Preconditions:** In-memory SQLite database initialized via `db::init_in_memory_database()` with main tree, multi-generation isolated branch containing a married-in spouse, phonetic duplicate/relationship candidates, explicit `ASSO` record, and a secondary `root_ancestors` entry.
 - **Test Steps:**
-  1. Invoke `find_isolated_branches(&persons, Some("I1"))`.
-  2. Check component count, main tree size, and counts of isolated branches / singletons.
-  3. Confirm Becker branch has `generation_depth = 2` and apex ancestor `B1`.
-  4. Confirm `S1` generates a link suggestion to the main tree (Weber, Münster) with confidence `>= 65%`.
-  5. UI test: Switch to `Isolated Branches & Islands` sub-tab, filter by `>= 2 Gen.`, and verify 1-click navigation.
+  1. Invoke `find_isolated_branches(&conn, &persons, Some("I1"))` and verify component metrics, `generation_depth`, `edges`, and true `root_ancestors` vs. `married_in_spouses`.
+  2. Verify phonetic surname (`Meier`/`Meyer`/`Maier`) + given-name token + sex/year checks classify true duplicates as `duplicate` (`same_person`) and 18–45 yr gaps as `relationship` (`main_is_parent`/`isolated_is_parent`), plus island-to-island suggestions.
+  3. Verify `ASSO` link generates an `association` suggestion, secondary `root_ancestors` component sets `is_configured_tree = true`, and `upsert_isolated_branch_state` persists `status` and `notes`.
+  4. Verify `analyze_gaps` with `scope_type = "person_ids"` restricts gaps strictly to the supplied component IDs.
+  5. UI verification: Open `Isolated Branches & Islands`, verify 5-column KPI header, collapsible Archipelago Map, layered Mini-Tree, Family-Context Quick-Inspector (Link vs. Merge), Table branch ID-set filter, and Singletons compact table.
 - **Expected Result:**
-  * Accurate subgraph decomposition, generation counting, and relevant connection hints.
+  * All Rust unit tests pass; frontend builds cleanly with 100% locale parity and accurate cross-view filtering/linking.
 
 ---
 

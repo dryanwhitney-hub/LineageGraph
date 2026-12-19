@@ -800,6 +800,15 @@ export function usePersons(
   const tableQuickSearch = ref<string>('');
   const tableBranchFilter = ref<string>('');
   const tableBranchIncludeSubBranches = ref<boolean>(true);
+  const tablePersonIdsFilter = ref<{ label: string; ids: string[] } | null>(null);
+
+  function setTablePersonIdsFilter(ids: string[], label: string) {
+    tablePersonIdsFilter.value = ids.length > 0 ? { label, ids: [...ids] } : null;
+  }
+
+  function clearTablePersonIdsFilter() {
+    tablePersonIdsFilter.value = null;
+  }
 
   const resolvedTableBranchIndex = useLineageBranches().useResolvedBranchIndex(() => ({
     rootPersonId: activeProbandTab.value,
@@ -846,6 +855,7 @@ export function usePersons(
   const activeFilterCount = computed(() => {
     let count = tableQuickSearch.value.trim() ? 1 : 0;
     if (activeProbandTab.value && tableBranchFilter.value) count++;
+    if (tablePersonIdsFilter.value && tablePersonIdsFilter.value.ids.length > 0) count++;
     for (const col of activeTableColumns.value) {
       const f = columnFilters.value[col.key];
       if (!f) continue;
@@ -864,6 +874,7 @@ export function usePersons(
     tableQuickSearch.value = '';
     tableBranchFilter.value = '';
     tableBranchIncludeSubBranches.value = true;
+    tablePersonIdsFilter.value = null;
     columns.value.forEach(c => {
       columnFilters.value[c.key] = {
         text: '',
@@ -1238,6 +1249,11 @@ export function usePersons(
       const bId = tableBranchFilter.value;
       const incSub = tableBranchIncludeSubBranches.value;
       filtered = filtered.filter(p => matchesLineageBranchFilter(p.id, idx, bId, incSub));
+    }
+
+    if (tablePersonIdsFilter.value && tablePersonIdsFilter.value.ids.length > 0) {
+      const idSet = new Set(tablePersonIdsFilter.value.ids);
+      filtered = filtered.filter(p => idSet.has(p.id));
     }
 
     const q = tableQuickSearch.value.trim().toLowerCase();
@@ -2149,6 +2165,7 @@ export function usePersons(
     selectedMotherId.value = '';
     activeProbandTab.value = null;
     tableQuickSearch.value = '';
+    tablePersonIdsFilter.value = null;
     columns.value.forEach(c => {
       columnFilters.value[c.key] = {
         text: '',
@@ -2431,6 +2448,9 @@ export function usePersons(
     tableQuickSearch,
     tableBranchFilter,
     tableBranchIncludeSubBranches,
+    tablePersonIdsFilter,
+    setTablePersonIdsFilter,
+    clearTablePersonIdsFilter,
     resolvedTableBranchIndex,
     activeFilterCount,
     clearAllColumnFilters,

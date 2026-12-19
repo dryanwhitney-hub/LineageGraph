@@ -61,6 +61,22 @@ pub struct BranchPersonSummary {
     pub birth_place: Option<String>,
     pub death_place: Option<String>,
     pub sex: Option<String>,
+    pub generation_in_branch: usize,
+    pub is_married_in: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct BranchEdgeDto {
+    pub from_id: String,
+    pub to_id: String,
+    pub kind: String, // "parent_child" | "spouse"
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct MatchReasonItem {
+    pub code: String,
+    pub text_param: Option<String>,
+    pub diff_years: Option<i32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -71,21 +87,36 @@ pub struct SuggestedConnection {
     pub main_person_name: String,
     pub match_reason: String,
     pub confidence_score: u32,
+    pub suggestion_kind: String, // "association" | "duplicate" | "relationship"
+    pub target_scope: String,    // "main_tree" | "isolated_branch"
+    pub target_branch_id: Option<usize>,
+    pub suggested_relation: String, // "same_person" | "main_is_parent" | "isolated_is_parent" | "sibling_or_spouse" | "associated"
+    pub reason_items: Vec<MatchReasonItem>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct IsolatedBranchDto {
     pub id: usize,
+    pub anchor_person_id: String,
     pub name: String,
+    pub name_kind: String, // "singleton" | "surname" | "unnamed"
+    pub name_value: String,
     pub person_count: usize,
     pub generation_depth: usize,
     pub root_ancestors: Vec<BranchPersonSummary>,
+    pub married_in_spouses: Vec<BranchPersonSummary>,
     pub persons: Vec<BranchPersonSummary>,
+    pub edges: Vec<BranchEdgeDto>,
     pub earliest_year: Option<i32>,
     pub latest_year: Option<i32>,
     pub top_places: Vec<String>,
     pub top_surnames: Vec<String>,
     pub suggested_connections: Vec<SuggestedConnection>,
+    pub best_confidence_score: u32,
+    pub is_configured_tree: bool,
+    pub configured_root_ids: Vec<String>,
+    pub status: String, // "open" | "separate" | "ignored"
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -93,8 +124,16 @@ pub struct IsolatedBranchesResultDto {
     pub total_persons: usize,
     pub total_components: usize,
     pub main_tree_person_count: usize,
+    pub main_tree_earliest_year: Option<i32>,
+    pub main_tree_latest_year: Option<i32>,
+    pub global_earliest_year: Option<i32>,
+    pub global_latest_year: Option<i32>,
     pub isolated_branches_count: usize,
     pub isolated_individuals_count: usize,
+    pub isolated_persons_total: usize,
+    pub branches_with_suggestions_count: usize,
+    pub configured_other_trees_count: usize,
+    pub ignored_or_separate_count: usize,
     pub branches: Vec<IsolatedBranchDto>,
 }
 
@@ -106,9 +145,11 @@ pub struct ResearchSettings {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ResearchScope {
-    pub scope_type: String, // "all" | "proband_ancestors" | "proband_descendants" | "single_person"
+    pub scope_type: String, // "all" | "proband_ancestors" | "proband_descendants" | "single_person" | "person_ancestors" | "person_descendants" | "person_ids"
     pub proband_id: Option<String>,
     pub person_id: Option<String>,
+    #[serde(default)]
+    pub person_ids: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -339,6 +380,11 @@ pub fn analyze_gaps(
 
     // Determine target person IDs based on Scope
     let target_person_ids: HashSet<String> = match scope.scope_type.as_str() {
+        "person_ids" => scope
+            .person_ids
+            .as_ref()
+            .map(|ids| ids.iter().cloned().collect())
+            .unwrap_or_default(),
         "single_person" => {
             let mut set = HashSet::new();
             if let Some(ref pid) = scope.person_id {
@@ -1017,7 +1063,7 @@ pub fn upsert_task_status(
     Ok(())
 }
 
-fn make_person_summary(p: &Person) -> BranchPersonSummary {
+fn person_display_name(p: &Person) -> String {
     let name_str = format!(
         "{} {}",
         p.given_name.as_deref().unwrap_or(""),
@@ -1025,52 +1071,562 @@ fn make_person_summary(p: &Person) -> BranchPersonSummary {
     )
     .trim()
     .to_string();
-    let display_name = if name_str.is_empty() {
+    if name_str.is_empty() {
         p.id.clone()
     } else {
         name_str
-    };
+    }
+}
 
+fn make_person_summary(
+    p: &Person,
+    generation_in_branch: usize,
+    is_married_in: bool,
+) -> BranchPersonSummary {
     BranchPersonSummary {
         id: p.id.clone(),
-        name: display_name,
+        name: person_display_name(p),
         birth_date: p.birth_date.clone(),
         death_date: p.death_date.clone(),
         birth_place: p.birth_place.clone(),
         death_place: p.death_place.clone(),
         sex: p.sex.clone(),
+        generation_in_branch,
+        is_married_in,
     }
 }
 
-fn calc_branch_depth(
-    pid: &str,
-    child_map: &HashMap<String, Vec<String>>,
-    memo: &mut HashMap<String, usize>,
-    visiting: &mut HashSet<String>,
-) -> usize {
-    if let Some(&d) = memo.get(pid) {
-        return d;
-    }
-    if visiting.contains(pid) {
-        return 1;
-    }
-    visiting.insert(pid.to_string());
-    let mut max_child_depth = 0;
-    if let Some(children) = child_map.get(pid) {
-        for ch in children {
-            let cd = calc_branch_depth(ch, child_map, memo, visiting);
-            if cd > max_child_depth {
-                max_child_depth = cd;
+/// Normalisiert Nachnamen (Kleinschreibung, Umlaute, Adelspräfixe)
+fn normalize_surname_base(raw: &str) -> String {
+    let mut s = raw
+        .trim()
+        .to_lowercase()
+        .replace('ä', "ae")
+        .replace('ö', "oe")
+        .replace('ü', "ue")
+        .replace('ß', "ss");
+    for prefix in ["von der ", "von den ", "von dem ", "von ", "van der ", "van ", "zu ", "de "] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            if rest.trim().len() >= 2 {
+                s = rest.trim().to_string();
+                break;
             }
         }
     }
-    visiting.remove(pid);
-    let d = 1 + max_child_depth;
-    memo.insert(pid.to_string(), d);
-    d
+    s.chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == ' ')
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Einfache deutsche phonetische Reduktion (z. B. Meier/Meyer/Maier/Mayer -> meier)
+fn phonetic_surname_key(raw: &str) -> String {
+    let base = normalize_surname_base(raw);
+    if base.is_empty() {
+        return base;
+    }
+    let replaced = base
+        .replace("sch", "sh")
+        .replace("ph", "f")
+        .replace("ck", "k")
+        .replace("dt", "t")
+        .replace("th", "t")
+        .replace("ay", "ei")
+        .replace("ai", "ei")
+        .replace("ey", "ei")
+        .replace('y', "i")
+        .replace("ae", "e")
+        .replace("oe", "o")
+        .replace("ue", "u")
+        .replace('c', "k")
+        .replace('v', "f")
+        .replace('z', "s");
+
+    // Doppelbuchstaben reduzieren (z. B. Mueller / Muler, Schmidt / Schmit)
+    let mut out = String::with_capacity(replaced.len());
+    let mut prev: Option<char> = None;
+    for ch in replaced.chars() {
+        if ch == ' ' || ch == '-' {
+            continue;
+        }
+        if prev != Some(ch) {
+            out.push(ch);
+            prev = Some(ch);
+        }
+    }
+    out
+}
+
+/// Alle Nachnamen einer Person (primär + alt_names) als (original, base_norm, phonetic_key, is_alt)
+fn collect_person_surnames(p: &Person) -> Vec<(String, String, String, bool)> {
+    let mut out = Vec::new();
+    let mut seen_base = HashSet::new();
+
+    if let Some(ref sn) = p.surname {
+        let trimmed = sn.trim();
+        if !trimmed.is_empty() && trimmed != "?" {
+            let base = normalize_surname_base(trimmed);
+            if base.len() >= 2 && seen_base.insert(base.clone()) {
+                let phon = phonetic_surname_key(trimmed);
+                out.push((trimmed.to_string(), base, phon, false));
+            }
+        }
+    }
+
+    for alt in &p.alt_names {
+        if let Some(ref sn) = alt.surname {
+            let trimmed = sn.trim();
+            if !trimmed.is_empty() && trimmed != "?" {
+                let base = normalize_surname_base(trimmed);
+                if base.len() >= 2 && seen_base.insert(base.clone()) {
+                    let phon = phonetic_surname_key(trimmed);
+                    out.push((trimmed.to_string(), base, phon, true));
+                }
+            }
+        }
+    }
+
+    out
+}
+
+/// Tokenisiert Vornamen (inkl. Alternativnamen) für exakten und teilweisen Abgleich
+fn collect_given_name_tokens(p: &Person) -> HashSet<String> {
+    let mut tokens = HashSet::new();
+    let mut add_str = |s: &str| {
+        for tok in s.split(|c: char| c.is_whitespace() || c == '-' || c == ',' || c == '.') {
+            let norm = tok
+                .trim()
+                .to_lowercase()
+                .replace('ä', "ae")
+                .replace('ö', "oe")
+                .replace('ü', "ue")
+                .replace('ß', "ss");
+            if norm.len() >= 2 {
+                tokens.insert(norm);
+            }
+        }
+    };
+
+    if let Some(ref gn) = p.given_name {
+        add_str(gn);
+    }
+    for alt in &p.alt_names {
+        if let Some(ref gn) = alt.given_name {
+            add_str(gn);
+        }
+    }
+    tokens
+}
+
+fn places_match(p1: Option<&str>, p2: Option<&str>) -> Option<String> {
+    let (Some(a), Some(b)) = (p1, p2) else {
+        return None;
+    };
+    let a_trim = a.trim();
+    let b_trim = b.trim();
+    if a_trim.is_empty() || b_trim.is_empty() {
+        return None;
+    }
+    let a_lc = a_trim.to_lowercase();
+    let b_lc = b_trim.to_lowercase();
+    if a_lc == b_lc || a_lc.contains(&b_lc) || b_lc.contains(&a_lc) {
+        return Some(a_trim.to_string());
+    }
+    // Vergleiche ersten Ortsbestandteil vor Komma (z. B. "Münster, Westfalen" vs. "Münster")
+    let a_head = a_lc.split(',').next().unwrap_or("").trim();
+    let b_head = b_lc.split(',').next().unwrap_or("").trim();
+    if a_head.len() >= 3 && a_head == b_head {
+        return Some(a_trim.split(',').next().unwrap_or(a_trim).trim().to_string());
+    }
+    None
+}
+
+fn sex_compatible_for_duplicate(s1: Option<&str>, s2: Option<&str>) -> bool {
+    let norm = |s: Option<&str>| {
+        s.map(|v| v.trim().to_uppercase())
+            .filter(|v| v == "M" || v == "F")
+    };
+    match (norm(s1), norm(s2)) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PersistedBranchState {
+    status: String,
+    notes: Option<String>,
+    updated_at: String,
+}
+
+fn load_isolated_branch_states(conn: &Connection) -> HashMap<String, PersistedBranchState> {
+    let mut map = HashMap::new();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT anchor_person_id, status, notes, updated_at FROM isolated_branch_states",
+    ) else {
+        return map;
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            PersistedBranchState {
+                status: row.get(1)?,
+                notes: row.get(2)?,
+                updated_at: row.get(3)?,
+            },
+        ))
+    }) else {
+        return map;
+    };
+    for r in rows.flatten() {
+        map.insert(r.0, r.1);
+    }
+    map
+}
+
+fn load_configured_root_ancestors(conn: &Connection) -> HashSet<String> {
+    let mut set = HashSet::new();
+    let Ok(mut stmt) = conn.prepare("SELECT person_id FROM root_ancestors") else {
+        return set;
+    };
+    let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
+        return set;
+    };
+    for pid in rows.flatten() {
+        set.insert(pid);
+    }
+    set
+}
+
+#[derive(Debug, Clone)]
+struct AssocLink {
+    owner_id: String,
+    target_person_id: String,
+    role: String,
+}
+
+fn load_person_associations(conn: &Connection) -> Vec<AssocLink> {
+    let mut out = Vec::new();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT owner_id, target_person_id, COALESCE(NULLIF(TRIM(role_phrase), ''), COALESCE(role, ''))
+         FROM associations
+         WHERE owner_type = 'INDI'
+           AND target_person_id IS NOT NULL
+           AND TRIM(target_person_id) != ''",
+    ) else {
+        return out;
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok(AssocLink {
+            owner_id: row.get(0)?,
+            target_person_id: row.get(1)?,
+            role: row.get(2)?,
+        })
+    }) else {
+        return out;
+    };
+    for link in rows.flatten() {
+        out.push(link);
+    }
+    out
+}
+
+pub fn upsert_isolated_branch_state(
+    conn: &Connection,
+    anchor_person_id: &str,
+    member_person_ids: &[String],
+    status: &str,
+    notes: Option<&str>,
+) -> Result<(), String> {
+    let clean_status = match status.trim() {
+        "open" | "separate" | "ignored" => status.trim(),
+        other => return Err(format!("Ungültiger Zweig-Status: {}", other)),
+    };
+    let clean_notes = notes
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    // Alte Schlüssel derselben Komponente aufräumen, falls sich der Anchor geändert hat
+    for pid in member_person_ids {
+        if pid != anchor_person_id {
+            let _ = conn.execute(
+                "DELETE FROM isolated_branch_states WHERE anchor_person_id = ?1",
+                [pid],
+            );
+        }
+    }
+
+    if clean_status == "open" && clean_notes.is_none() {
+        conn.execute(
+            "DELETE FROM isolated_branch_states WHERE anchor_person_id = ?1",
+            [anchor_person_id],
+        )
+        .map_err(|e| format!("Fehler beim Zurücksetzen des Zweig-Status: {}", e))?;
+        return Ok(());
+    }
+
+    let now_iso = chrono::Local::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO isolated_branch_states (anchor_person_id, status, notes, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(anchor_person_id) DO UPDATE SET
+            status = excluded.status,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at",
+        rusqlite::params![anchor_person_id, clean_status, clean_notes, now_iso],
+    )
+    .map_err(|e| format!("Fehler beim Speichern des Zweig-Status: {}", e))?;
+
+    Ok(())
+}
+
+fn evaluate_pair_suggestion(
+    iso_p: &Person,
+    target_p: &Person,
+    target_scope: &str,
+    target_branch_id: Option<usize>,
+    iso_is_missing_parents: bool,
+    target_is_missing_parents: bool,
+) -> Option<SuggestedConnection> {
+    let iso_surnames = collect_person_surnames(iso_p);
+    let target_surnames = collect_person_surnames(target_p);
+    if iso_surnames.is_empty() || target_surnames.is_empty() {
+        return None;
+    }
+
+    // Besten Nachnamen-Treffer ermitteln (Exakt > Alternativname > Phonetik)
+    let mut best_sn_match: Option<(u32, MatchReasonItem, String)> = None;
+    for (orig_a, base_a, phon_a, alt_a) in &iso_surnames {
+        for (_orig_b, base_b, phon_b, alt_b) in &target_surnames {
+            if base_a == base_b {
+                let (pts, code) = if *alt_a || *alt_b {
+                    (32, "alt_name_match")
+                } else {
+                    (35, "same_surname")
+                };
+                let cand = (
+                    pts,
+                    MatchReasonItem {
+                        code: code.to_string(),
+                        text_param: Some(orig_a.clone()),
+                        diff_years: None,
+                    },
+                    orig_a.clone(),
+                );
+                if best_sn_match.as_ref().map_or(true, |b| pts > b.0) {
+                    best_sn_match = Some(cand);
+                }
+            } else if !phon_a.is_empty() && phon_a == phon_b {
+                let pts = 28;
+                let cand = (
+                    pts,
+                    MatchReasonItem {
+                        code: "phonetic_surname".to_string(),
+                        text_param: Some(orig_a.clone()),
+                        diff_years: None,
+                    },
+                    orig_a.clone(),
+                );
+                if best_sn_match.as_ref().map_or(true, |b| pts > b.0) {
+                    best_sn_match = Some(cand);
+                }
+            }
+        }
+    }
+
+    let (sn_score, sn_reason, sn_label) = best_sn_match?;
+
+    let iso_given = collect_given_name_tokens(iso_p);
+    let target_given = collect_given_name_tokens(target_p);
+    let given_exact = !iso_given.is_empty() && iso_given == target_given;
+    let given_overlap = !iso_given.is_empty() && !target_given.is_empty() && !iso_given.is_disjoint(&target_given);
+    let given_conflict = !iso_given.is_empty() && !target_given.is_empty() && iso_given.is_disjoint(&target_given);
+
+    let iso_by = iso_p.birth_date.as_deref().and_then(extract_year);
+    let iso_dy = iso_p.death_date.as_deref().and_then(extract_year);
+    let target_by = target_p.birth_date.as_deref().and_then(extract_year);
+    let target_dy = target_p.death_date.as_deref().and_then(extract_year);
+
+    let birth_diff_signed = match (iso_by, target_by) {
+        (Some(y1), Some(y2)) => Some(y1 - y2),
+        _ => None,
+    };
+    let ref_diff_signed = birth_diff_signed.or_else(|| match (iso_by.or(iso_dy), target_by.or(target_dy)) {
+        (Some(y1), Some(y2)) => Some(y1 - y2),
+        _ => None,
+    });
+
+    let matched_place = places_match(iso_p.birth_place.as_deref(), target_p.birth_place.as_deref())
+        .or_else(|| places_match(iso_p.death_place.as_deref(), target_p.death_place.as_deref()))
+        .or_else(|| places_match(iso_p.birth_place.as_deref(), target_p.death_place.as_deref()))
+        .or_else(|| places_match(iso_p.death_place.as_deref(), target_p.birth_place.as_deref()));
+
+    // 1) Prüfung: Mögliches Duplikat (dieselbe reale Person -> Zusammenführen)
+    let can_be_duplicate = sex_compatible_for_duplicate(iso_p.sex.as_deref(), target_p.sex.as_deref())
+        && !given_conflict
+        && birth_diff_signed.map_or(true, |d| d.abs() <= 5)
+        && match (iso_dy, target_dy) {
+            (Some(d1), Some(d2)) => (d1 - d2).abs() <= 5,
+            _ => true,
+        };
+
+    if can_be_duplicate && (given_exact || given_overlap) {
+        let mut dup_score = sn_score;
+        let mut reasons = vec![sn_reason.clone()];
+        let mut reason_text = vec![format!("Nachname '{}'", sn_label)];
+
+        if given_exact {
+            dup_score += 30;
+            reasons.push(MatchReasonItem {
+                code: "given_name_exact".to_string(),
+                text_param: iso_p.given_name.clone(),
+                diff_years: None,
+            });
+            reason_text.push("Gleicher Vorname".to_string());
+        } else if given_overlap {
+            dup_score += 20;
+            reasons.push(MatchReasonItem {
+                code: "given_name_partial".to_string(),
+                text_param: iso_p.given_name.clone(),
+                diff_years: None,
+            });
+            reason_text.push("Ähnlicher Vorname".to_string());
+        }
+
+        if let Some(diff) = birth_diff_signed.map(|d| d.abs()) {
+            if diff == 0 {
+                dup_score += 25;
+                reasons.push(MatchReasonItem {
+                    code: "birth_year_exact".to_string(),
+                    text_param: None,
+                    diff_years: Some(0),
+                });
+                reason_text.push("Gleiches Geburtsjahr".to_string());
+            } else if diff <= 2 {
+                dup_score += 20;
+                reasons.push(MatchReasonItem {
+                    code: "birth_year_close".to_string(),
+                    text_param: None,
+                    diff_years: Some(diff),
+                });
+                reason_text.push(format!("Geburtsjahr ±{} J.", diff));
+            } else {
+                dup_score += 12;
+                reasons.push(MatchReasonItem {
+                    code: "birth_year_close".to_string(),
+                    text_param: None,
+                    diff_years: Some(diff),
+                });
+                reason_text.push(format!("Geburtsjahr ±{} J.", diff));
+            }
+        }
+
+        if let Some(ref pl) = matched_place {
+            dup_score += 15;
+            reasons.push(MatchReasonItem {
+                code: "same_place".to_string(),
+                text_param: Some(pl.clone()),
+                diff_years: None,
+            });
+            reason_text.push(format!("Ort '{}'", pl));
+        }
+
+        dup_score = dup_score.min(99);
+        if dup_score >= 70 {
+            return Some(SuggestedConnection {
+                isolated_person_id: iso_p.id.clone(),
+                isolated_person_name: person_display_name(iso_p),
+                main_person_id: target_p.id.clone(),
+                main_person_name: person_display_name(target_p),
+                match_reason: reason_text.join(" • "),
+                confidence_score: dup_score,
+                suggestion_kind: "duplicate".to_string(),
+                target_scope: target_scope.to_string(),
+                target_branch_id,
+                suggested_relation: "same_person".to_string(),
+                reason_items: reasons,
+            });
+        }
+    }
+
+    // 2) Prüfung: Mögliche Verwandtschaftsbeziehung (Elternteil / Kind / Geschwister / Partner)
+    let mut rel_score = sn_score;
+    let mut reasons = vec![sn_reason];
+    let mut reason_text = vec![format!("Nachname '{}'", sn_label)];
+    let mut suggested_relation = "sibling_or_spouse".to_string();
+
+    if let Some(ref pl) = matched_place {
+        rel_score += 25;
+        reasons.push(MatchReasonItem {
+            code: "same_place".to_string(),
+            text_param: Some(pl.clone()),
+            diff_years: None,
+        });
+        reason_text.push(format!("Ort '{}'", pl));
+    }
+
+    if let Some(signed_diff) = ref_diff_signed {
+        let abs_diff = signed_diff.abs();
+        if (18..=45).contains(&abs_diff) {
+            rel_score += 20;
+            // signed_diff = iso_year - target_year
+            // > 0 => iso ist jünger => target ist möglicher Elternteil von iso
+            if signed_diff > 0 {
+                suggested_relation = "main_is_parent".to_string();
+                if iso_is_missing_parents {
+                    rel_score += 8;
+                }
+            } else {
+                suggested_relation = "isolated_is_parent".to_string();
+                if target_is_missing_parents {
+                    rel_score += 8;
+                }
+            }
+            reasons.push(MatchReasonItem {
+                code: "generation_gap".to_string(),
+                text_param: None,
+                diff_years: Some(abs_diff),
+            });
+            reason_text.push(format!("Generationsabstand ({} J.)", abs_diff));
+        } else if abs_diff <= 15 {
+            rel_score += 15;
+            suggested_relation = "sibling_or_spouse".to_string();
+            reasons.push(MatchReasonItem {
+                code: "birth_year_close".to_string(),
+                text_param: None,
+                diff_years: Some(abs_diff),
+            });
+            reason_text.push(format!("Zeitlich nahe (±{} J.)", abs_diff));
+        } else {
+            return None;
+        }
+    } else if matched_place.is_none() {
+        return None;
+    }
+
+    rel_score = rel_score.min(95);
+    if rel_score >= 65 {
+        Some(SuggestedConnection {
+            isolated_person_id: iso_p.id.clone(),
+            isolated_person_name: person_display_name(iso_p),
+            main_person_id: target_p.id.clone(),
+            main_person_name: person_display_name(target_p),
+            match_reason: reason_text.join(" • "),
+            confidence_score: rel_score,
+            suggestion_kind: "relationship".to_string(),
+            target_scope: target_scope.to_string(),
+            target_branch_id,
+            suggested_relation,
+            reason_items: reasons,
+        })
+    } else {
+        None
+    }
 }
 
 pub fn find_isolated_branches(
+    conn: &Connection,
     all_persons: &[Person],
     active_proband_id: Option<&str>,
 ) -> Result<IsolatedBranchesResultDto, String> {
@@ -1079,20 +1635,44 @@ pub fn find_isolated_branches(
             total_persons: 0,
             total_components: 0,
             main_tree_person_count: 0,
+            main_tree_earliest_year: None,
+            main_tree_latest_year: None,
+            global_earliest_year: None,
+            global_latest_year: None,
             isolated_branches_count: 0,
             isolated_individuals_count: 0,
+            isolated_persons_total: 0,
+            branches_with_suggestions_count: 0,
+            configured_other_trees_count: 0,
+            ignored_or_separate_count: 0,
             branches: Vec::new(),
         });
     }
 
     let person_map: HashMap<&str, &Person> = all_persons.iter().map(|p| (p.id.as_str(), p)).collect();
+    let configured_roots = load_configured_root_ancestors(conn);
+    let persisted_states = load_isolated_branch_states(conn);
+    let associations = load_person_associations(conn);
 
-    // 1. Build adjacency list (undirected graph of family connections)
+    // Globale Zeitspanne für Mini-Zeitstrahl
+    let mut global_earliest_year: Option<i32> = None;
+    let mut global_latest_year: Option<i32> = None;
+    for p in all_persons {
+        if let Some(by) = p.birth_date.as_deref().and_then(extract_year) {
+            global_earliest_year = Some(global_earliest_year.map_or(by, |ey| ey.min(by)));
+            global_latest_year = Some(global_latest_year.map_or(by, |ly| ly.max(by)));
+        }
+        if let Some(dy) = p.death_date.as_deref().and_then(extract_year) {
+            global_earliest_year = Some(global_earliest_year.map_or(dy, |ey| ey.min(dy)));
+            global_latest_year = Some(global_latest_year.map_or(dy, |ly| ly.max(dy)));
+        }
+    }
+
+    // 1. Ungerichtete Adjazenzliste für Zusammenhangskomponenten aufbauen
     let mut adj: HashMap<&str, HashSet<&str>> = HashMap::new();
     for p in all_persons {
         adj.entry(&p.id).or_default();
 
-        // Parents
         for parent_id in &p.parent_ids {
             if person_map.contains_key(parent_id.as_str()) {
                 adj.entry(&p.id).or_default().insert(parent_id.as_str());
@@ -1111,16 +1691,12 @@ pub fn find_isolated_branches(
                 adj.entry(mid.as_str()).or_default().insert(&p.id);
             }
         }
-
-        // Children
         for ch_id in &p.children_ids {
             if person_map.contains_key(ch_id.as_str()) {
                 adj.entry(&p.id).or_default().insert(ch_id.as_str());
                 adj.entry(ch_id.as_str()).or_default().insert(&p.id);
             }
         }
-
-        // Spouses
         for sp in &p.spouses {
             if person_map.contains_key(sp.id.as_str()) {
                 adj.entry(&p.id).or_default().insert(sp.id.as_str());
@@ -1129,7 +1705,7 @@ pub fn find_isolated_branches(
         }
     }
 
-    // 2. Compute Connected Components using BFS
+    // 2. Zusammenhangskomponenten per BFS bestimmen
     let mut visited: HashSet<&str> = HashSet::new();
     let mut components: Vec<Vec<&str>> = Vec::new();
 
@@ -1138,7 +1714,6 @@ pub fn find_isolated_branches(
         if visited.contains(p_id) {
             continue;
         }
-
         let mut comp = Vec::new();
         let mut queue = VecDeque::new();
         visited.insert(p_id);
@@ -1155,18 +1730,14 @@ pub fn find_isolated_branches(
                 }
             }
         }
-
         components.push(comp);
     }
 
     let total_components = components.len();
 
-    // 3. Determine Main Tree Component:
-    // If active_proband_id is provided and present in a component, that component is the main tree.
-    // Otherwise, the component with the largest number of persons is the main tree.
+    // 3. Hauptstamm-Komponente bestimmen
     let mut main_comp_idx = 0;
     let mut max_comp_size = 0;
-
     for (idx, comp) in components.iter().enumerate() {
         if comp.len() > max_comp_size {
             max_comp_size = comp.len();
@@ -1191,20 +1762,22 @@ pub fn find_isolated_branches(
         .unwrap_or_default();
     let main_tree_person_count = main_comp_persons.len();
 
-    // Build index of main tree persons by lowercase surname for fast connection suggestions
-    let mut main_surname_map: HashMap<String, Vec<&Person>> = HashMap::new();
+    let mut main_tree_earliest_year: Option<i32> = None;
+    let mut main_tree_latest_year: Option<i32> = None;
     for &pid in &main_comp_persons {
         if let Some(p) = person_map.get(pid) {
-            if let Some(ref sn) = p.surname {
-                let trimmed = sn.trim().to_lowercase();
-                if trimmed.len() >= 2 {
-                    main_surname_map.entry(trimmed).or_default().push(p);
-                }
+            if let Some(by) = p.birth_date.as_deref().and_then(extract_year) {
+                main_tree_earliest_year = Some(main_tree_earliest_year.map_or(by, |ey| ey.min(by)));
+                main_tree_latest_year = Some(main_tree_latest_year.map_or(by, |ly| ly.max(by)));
+            }
+            if let Some(dy) = p.death_date.as_deref().and_then(extract_year) {
+                main_tree_earliest_year = Some(main_tree_earliest_year.map_or(dy, |ey| ey.min(dy)));
+                main_tree_latest_year = Some(main_tree_latest_year.map_or(dy, |ly| ly.max(dy)));
             }
         }
     }
 
-    // 4. Process all isolated components
+    // 4. Pass 1: Alle nicht-Hauptstamm-Komponenten analysieren (Generationen, echte Spitzenahnen, Kanten, Status)
     let mut raw_branches: Vec<IsolatedBranchDto> = Vec::new();
 
     for (idx, comp) in components.iter().enumerate() {
@@ -1213,76 +1786,207 @@ pub fn find_isolated_branches(
         }
 
         let comp_set: HashSet<&str> = comp.iter().copied().collect();
-        let mut comp_persons: Vec<&Person> = comp.iter().filter_map(|&id| person_map.get(id).copied()).collect();
+        let mut comp_persons: Vec<&Person> = comp
+            .iter()
+            .filter_map(|&id| person_map.get(id).copied())
+            .collect();
 
-        // Sort persons roughly by birth year or name
-        comp_persons.sort_by(|a, b| {
-            let by_a = a.birth_date.as_deref().and_then(extract_year).unwrap_or(9999);
-            let by_b = b.birth_date.as_deref().and_then(extract_year).unwrap_or(9999);
-            by_a.cmp(&by_b).then_with(|| a.id.cmp(&b.id))
-        });
+        // Stabiler Anker-Schlüssel: kleinste Personen-ID der Komponente
+        let anchor_person_id = comp_persons
+            .iter()
+            .map(|p| p.id.as_str())
+            .min()
+            .unwrap_or("")
+            .to_string();
 
-        // Identify root ancestors: persons in component with no parents in this component
-        let mut root_ancestors_list: Vec<&Person> = Vec::new();
-        let mut child_map: HashMap<String, Vec<String>> = HashMap::new();
+        // Gerichtete Eltern-Kind-Beziehungen & Ehe-Beziehungen innerhalb der Komponente sammeln
+        let mut parents_in_comp: HashMap<&str, HashSet<&str>> = HashMap::new();
+        let mut children_in_comp: HashMap<&str, HashSet<&str>> = HashMap::new();
+        let mut spouses_in_comp: HashMap<&str, HashSet<&str>> = HashMap::new();
 
         for p in &comp_persons {
-            let mut has_parent_in_comp = false;
-            for parent_id in &p.parent_ids {
-                if comp_set.contains(parent_id.as_str()) {
-                    has_parent_in_comp = true;
-                    break;
-                }
-            }
-            if !has_parent_in_comp {
-                if let Some(ref fid) = p.father_id {
-                    if comp_set.contains(fid.as_str()) {
-                        has_parent_in_comp = true;
-                    }
-                }
-            }
-            if !has_parent_in_comp {
-                if let Some(ref mid) = p.mother_id {
-                    if comp_set.contains(mid.as_str()) {
-                        has_parent_in_comp = true;
-                    }
-                }
-            }
+            let pid = p.id.as_str();
+            parents_in_comp.entry(pid).or_default();
+            children_in_comp.entry(pid).or_default();
+            spouses_in_comp.entry(pid).or_default();
 
-            if !has_parent_in_comp {
-                root_ancestors_list.push(p);
-            }
-
-            // Directed children in component
-            let mut children_in_comp = Vec::new();
-            for cid in &p.children_ids {
-                if comp_set.contains(cid.as_str()) {
-                    children_in_comp.push(cid.clone());
+            for par_id in &p.parent_ids {
+                if comp_set.contains(par_id.as_str()) && par_id.as_str() != pid {
+                    parents_in_comp.entry(pid).or_default().insert(par_id.as_str());
+                    children_in_comp.entry(par_id.as_str()).or_default().insert(pid);
                 }
             }
-            child_map.insert(p.id.clone(), children_in_comp);
+            if let Some(ref fid) = p.father_id {
+                if comp_set.contains(fid.as_str()) && fid.as_str() != pid {
+                    parents_in_comp.entry(pid).or_default().insert(fid.as_str());
+                    children_in_comp.entry(fid.as_str()).or_default().insert(pid);
+                }
+            }
+            if let Some(ref mid) = p.mother_id {
+                if comp_set.contains(mid.as_str()) && mid.as_str() != pid {
+                    parents_in_comp.entry(pid).or_default().insert(mid.as_str());
+                    children_in_comp.entry(mid.as_str()).or_default().insert(pid);
+                }
+            }
+            for ch_id in &p.children_ids {
+                if comp_set.contains(ch_id.as_str()) && ch_id.as_str() != pid {
+                    children_in_comp.entry(pid).or_default().insert(ch_id.as_str());
+                    parents_in_comp.entry(ch_id.as_str()).or_default().insert(pid);
+                }
+            }
+            for sp in &p.spouses {
+                if comp_set.contains(sp.id.as_str()) && sp.id.as_str() != pid {
+                    spouses_in_comp.entry(pid).or_default().insert(sp.id.as_str());
+                    spouses_in_comp.entry(sp.id.as_str()).or_default().insert(pid);
+                }
+            }
         }
 
-        // Fallback: if cyclical relations exist and no roots found, use the oldest person
+        // Co-Eltern eines gemeinsamen Kindes ebenfalls als Partner-Verbindung erfassen
+        for parents in parents_in_comp.values() {
+            if parents.len() == 2 {
+                let mut iter = parents.iter().copied();
+                if let (Some(a), Some(b)) = (iter.next(), iter.next()) {
+                    spouses_in_comp.entry(a).or_default().insert(b);
+                    spouses_in_comp.entry(b).or_default().insert(a);
+                }
+            }
+        }
+
+        // Topologische Generationenberechnung (zyklussicher über begrenzte Relaxation)
+        let mut gen_map: HashMap<&str, i32> = comp_persons.iter().map(|p| (p.id.as_str(), 0)).collect();
+        let max_iters = comp_persons.len().min(64);
+        for _ in 0..max_iters {
+            let mut changed = false;
+            for (&par, kids) in &children_in_comp {
+                let par_g = *gen_map.get(par).unwrap_or(&0);
+                for &ch in kids {
+                    let ch_g = *gen_map.get(ch).unwrap_or(&0);
+                    if ch_g < par_g + 1 {
+                        gen_map.insert(ch, par_g + 1);
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
+        // Angeheiratete Partner erkennen: keine Eltern in der Komponente, aber verheiratet mit jemandem mit Eltern / höherer Generation
+        let mut married_in_set: HashSet<&str> = HashSet::new();
+        for _ in 0..4 {
+            let mut changed = false;
+            for p in &comp_persons {
+                let pid = p.id.as_str();
+                if !parents_in_comp.get(pid).map_or(true, |s| s.is_empty()) {
+                    continue;
+                }
+                let my_g = *gen_map.get(pid).unwrap_or(&0);
+                if let Some(sp_set) = spouses_in_comp.get(pid) {
+                    let mut best_partner_gen: Option<i32> = None;
+                    for &sp_id in sp_set {
+                        let sp_has_parents = !parents_in_comp.get(sp_id).map_or(true, |s| s.is_empty());
+                        let sp_g = *gen_map.get(sp_id).unwrap_or(&0);
+                        if sp_has_parents || sp_g > my_g {
+                            best_partner_gen = Some(best_partner_gen.map_or(sp_g, |g| g.max(sp_g)));
+                        }
+                    }
+                    if let Some(target_g) = best_partner_gen {
+                        if target_g > 0 {
+                            if married_in_set.insert(pid) {
+                                changed = true;
+                            }
+                            if target_g > my_g {
+                                gen_map.insert(pid, target_g);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+            // Kinder eines angeheirateten Partners ggf. nachziehen
+            for (&par, kids) in &children_in_comp {
+                let par_g = *gen_map.get(par).unwrap_or(&0);
+                for &ch in kids {
+                    let ch_g = *gen_map.get(ch).unwrap_or(&0);
+                    if ch_g < par_g + 1 {
+                        gen_map.insert(ch, par_g + 1);
+                    }
+                }
+            }
+        }
+
+        let min_gen = gen_map.values().copied().min().unwrap_or(0);
+        let max_gen = gen_map.values().copied().max().unwrap_or(0);
+        let generation_depth = ((max_gen - min_gen) + 1).max(1) as usize;
+
+        // Sortierung innerhalb des Zweigs: nach Generation, dann Geburtsjahr, dann ID
+        comp_persons.sort_by(|a, b| {
+            let ga = *gen_map.get(a.id.as_str()).unwrap_or(&0);
+            let gb = *gen_map.get(b.id.as_str()).unwrap_or(&0);
+            let by_a = a.birth_date.as_deref().and_then(extract_year).unwrap_or(9999);
+            let by_b = b.birth_date.as_deref().and_then(extract_year).unwrap_or(9999);
+            ga.cmp(&gb).then_with(|| by_a.cmp(&by_b)).then_with(|| a.id.cmp(&b.id))
+        });
+
+        // Echte Spitzenahnen vs. angeheiratete Partner
+        let mut root_ancestors_list: Vec<&Person> = Vec::new();
+        let mut married_in_list: Vec<&Person> = Vec::new();
+        for p in &comp_persons {
+            let pid = p.id.as_str();
+            let has_parents = !parents_in_comp.get(pid).map_or(true, |s| s.is_empty());
+            if !has_parents {
+                if married_in_set.contains(pid) {
+                    married_in_list.push(p);
+                } else {
+                    root_ancestors_list.push(p);
+                }
+            }
+        }
         if root_ancestors_list.is_empty() && !comp_persons.is_empty() {
             root_ancestors_list.push(comp_persons[0]);
         }
 
-        // Calculate generation depth
-        let mut memo: HashMap<String, usize> = HashMap::new();
-        let mut visiting: HashSet<String> = HashSet::new();
-        let mut generation_depth = 1;
-        for r in &root_ancestors_list {
-            let d = calc_branch_depth(&r.id, &child_map, &mut memo, &mut visiting);
-            if d > generation_depth {
-                generation_depth = d;
+        // Kanten für den Mini-Baum exportieren (dedupliziert & deterministisch)
+        let mut edges: Vec<BranchEdgeDto> = Vec::new();
+        let mut seen_pc: HashSet<(&str, &str)> = HashSet::new();
+        let mut seen_sp: HashSet<(&str, &str)> = HashSet::new();
+        for p in &comp_persons {
+            let pid = p.id.as_str();
+            if let Some(kids) = children_in_comp.get(pid) {
+                let mut sorted_kids: Vec<&str> = kids.iter().copied().collect();
+                sorted_kids.sort();
+                for ch in sorted_kids {
+                    if seen_pc.insert((pid, ch)) {
+                        edges.push(BranchEdgeDto {
+                            from_id: pid.to_string(),
+                            to_id: ch.to_string(),
+                            kind: "parent_child".to_string(),
+                        });
+                    }
+                }
+            }
+            if let Some(sps) = spouses_in_comp.get(pid) {
+                let mut sorted_sps: Vec<&str> = sps.iter().copied().collect();
+                sorted_sps.sort();
+                for sp in sorted_sps {
+                    let pair = if pid < sp { (pid, sp) } else { (sp, pid) };
+                    if seen_sp.insert(pair) {
+                        edges.push(BranchEdgeDto {
+                            from_id: pair.0.to_string(),
+                            to_id: pair.1.to_string(),
+                            kind: "spouse".to_string(),
+                        });
+                    }
+                }
             }
         }
-        if generation_depth < 1 {
-            generation_depth = 1;
-        }
 
-        // Years range
+        // Zeitspanne
         let mut earliest_year: Option<i32> = None;
         let mut latest_year: Option<i32> = None;
         for p in &comp_persons {
@@ -1296,10 +2000,9 @@ pub fn find_isolated_branches(
             }
         }
 
-        // Top places & surnames frequency
+        // Häufigste Orte & Nachnamen
         let mut place_counts: HashMap<String, usize> = HashMap::new();
         let mut surname_counts: HashMap<String, usize> = HashMap::new();
-
         for p in &comp_persons {
             if let Some(ref bp) = p.birth_place {
                 let trimmed = bp.trim().to_string();
@@ -1329,159 +2032,361 @@ pub fn find_isolated_branches(
         sorted_surnames.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         let top_surnames: Vec<String> = sorted_surnames.into_iter().take(3).map(|(s, _)| s).collect();
 
-        // Branch naming
-        let branch_name = if comp_persons.len() == 1 {
+        // Strukturierte, i18n-freundliche Benennung (+ Fallback `name`)
+        let (name_kind, name_value, branch_name) = if comp_persons.len() == 1 {
             let p = comp_persons[0];
-            let name = format!(
-                "{} {}",
-                p.given_name.as_deref().unwrap_or(""),
-                p.surname.as_deref().unwrap_or("")
+            let disp = person_display_name(p);
+            (
+                "singleton".to_string(),
+                disp.clone(),
+                format!("Einzelperson: {}", disp),
             )
-            .trim()
-            .to_string();
-            if name.is_empty() {
-                format!("Einzelperson #{}", p.id)
-            } else {
-                format!("Einzelperson: {}", name)
-            }
         } else if let Some(first_sn) = top_surnames.first() {
-            format!("Zweig {}", first_sn)
-        } else if let Some(root_sn) = root_ancestors_list.first().and_then(|r| r.surname.as_deref()) {
-            format!("Zweig {}", root_sn.trim())
+            (
+                "surname".to_string(),
+                first_sn.clone(),
+                format!("Zweig {}", first_sn),
+            )
+        } else if let Some(root_sn) = root_ancestors_list
+            .first()
+            .and_then(|r| r.surname.as_deref())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            (
+                "surname".to_string(),
+                root_sn.to_string(),
+                format!("Zweig {}", root_sn),
+            )
         } else {
-            format!("Isolierter Zweig ({} Personen)", comp_persons.len())
+            (
+                "unnamed".to_string(),
+                comp_persons.len().to_string(),
+                format!("Isolierter Zweig ({} Personen)", comp_persons.len()),
+            )
         };
 
-        // Root ancestors summaries
-        let root_summaries: Vec<BranchPersonSummary> = root_ancestors_list.iter().map(|&p| make_person_summary(p)).collect();
-        let person_summaries: Vec<BranchPersonSummary> = comp_persons.iter().map(|&p| make_person_summary(p)).collect();
+        // Weitere konfigurierte Stammahnen in dieser Komponente erkennen
+        let mut configured_root_ids: Vec<String> = comp_persons
+            .iter()
+            .filter(|p| configured_roots.contains(&p.id))
+            .map(|p| p.id.clone())
+            .collect();
+        configured_root_ids.sort();
+        let is_configured_tree = !configured_root_ids.is_empty();
 
-        // Suggested connections heuristic against main tree
-        let mut suggested_connections: Vec<SuggestedConnection> = Vec::new();
+        // Persistierten Status & Notiz für diese Komponente laden (robust über alle Mitglieder)
+        let mut matched_state: Option<&PersistedBranchState> = None;
+        for p in &comp_persons {
+            if let Some(st) = persisted_states.get(&p.id) {
+                if matched_state.map_or(true, |cur| st.updated_at > cur.updated_at) {
+                    matched_state = Some(st);
+                }
+            }
+        }
+        let (status, notes) = matched_state
+            .map(|st| (st.status.clone(), st.notes.clone()))
+            .unwrap_or_else(|| ("open".to_string(), None));
+
+        let to_summary = |p: &Person| {
+            let g = (*gen_map.get(p.id.as_str()).unwrap_or(&min_gen) - min_gen).max(0) as usize;
+            let mi = married_in_set.contains(p.id.as_str());
+            make_person_summary(p, g, mi)
+        };
+
+        let root_summaries: Vec<BranchPersonSummary> =
+            root_ancestors_list.iter().map(|&p| to_summary(p)).collect();
+        let married_in_summaries: Vec<BranchPersonSummary> =
+            married_in_list.iter().map(|&p| to_summary(p)).collect();
+        let person_summaries: Vec<BranchPersonSummary> =
+            comp_persons.iter().map(|&p| to_summary(p)).collect();
+
+        raw_branches.push(IsolatedBranchDto {
+            id: 0,
+            anchor_person_id,
+            name: branch_name,
+            name_kind,
+            name_value,
+            person_count: comp_persons.len(),
+            generation_depth,
+            root_ancestors: root_summaries,
+            married_in_spouses: married_in_summaries,
+            persons: person_summaries,
+            edges,
+            earliest_year,
+            latest_year,
+            top_places,
+            top_surnames,
+            suggested_connections: Vec::new(),
+            best_confidence_score: 0,
+            is_configured_tree,
+            configured_root_ids,
+            status,
+            notes,
+        });
+    }
+
+    // Sortierung: konfigurierte Bäume sauber nach Größe mitführen, primär größte Inseln zuerst
+    raw_branches.sort_by(|a, b| {
+        a.is_configured_tree
+            .cmp(&b.is_configured_tree)
+            .then_with(|| b.person_count.cmp(&a.person_count))
+            .then_with(|| b.generation_depth.cmp(&a.generation_depth))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    // Sequenzielle 1-basierte IDs vergeben & Person -> Branch-Index aufbauen
+    let mut person_to_branch_id: HashMap<String, usize> = HashMap::new();
+    for (idx, branch) in raw_branches.iter_mut().enumerate() {
+        branch.id = idx + 1;
+        for p in &branch.persons {
+            person_to_branch_id.insert(p.id.clone(), branch.id);
+        }
+    }
+
+    // 5. Pass 2: Indizes für Hauptstamm & andere Inseln aufbauen (normalisierter & phonetischer Nachname)
+    let mut main_by_phonetic: HashMap<String, Vec<&Person>> = HashMap::new();
+    for &pid in &main_comp_persons {
+        if let Some(p) = person_map.get(pid) {
+            let mut inserted_keys = HashSet::new();
+            for (_orig, _base, phon, _is_alt) in collect_person_surnames(p) {
+                if !phon.is_empty() && inserted_keys.insert(phon.clone()) {
+                    main_by_phonetic.entry(phon).or_default().push(p);
+                }
+            }
+        }
+    }
+
+    let mut iso_by_phonetic: HashMap<String, Vec<(&Person, usize)>> = HashMap::new();
+    for branch in &raw_branches {
+        for ps in &branch.persons {
+            if let Some(&p) = person_map.get(ps.id.as_str()) {
+                let mut inserted_keys = HashSet::new();
+                for (_orig, _base, phon, _is_alt) in collect_person_surnames(p) {
+                    if !phon.is_empty() && inserted_keys.insert(phon.clone()) {
+                        iso_by_phonetic.entry(phon).or_default().push((p, branch.id));
+                    }
+                }
+            }
+        }
+    }
+
+    // Assoziations-Lookup pro Person
+    let mut assoc_by_person: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
+    for link in &associations {
+        if person_map.contains_key(link.owner_id.as_str())
+            && person_map.contains_key(link.target_person_id.as_str())
+        {
+            assoc_by_person
+                .entry(link.owner_id.as_str())
+                .or_default()
+                .push((link.target_person_id.as_str(), link.role.as_str()));
+            assoc_by_person
+                .entry(link.target_person_id.as_str())
+                .or_default()
+                .push((link.owner_id.as_str(), link.role.as_str()));
+        }
+    }
+
+    // Anknüpfungsvorschläge pro Zweig berechnen
+    for branch in &mut raw_branches {
+        let mut main_suggestions: Vec<SuggestedConnection> = Vec::new();
+        let mut island_suggestions: Vec<SuggestedConnection> = Vec::new();
         let mut seen_pairs: HashSet<(String, String)> = HashSet::new();
 
-        // Prioritize checking root ancestors and key persons of the branch
-        for iso_p in &comp_persons {
-            if let Some(ref sn) = iso_p.surname {
-                let trimmed_sn = sn.trim().to_lowercase();
-                if let Some(main_candidates) = main_surname_map.get(&trimmed_sn) {
-                    let iso_by = iso_p.birth_date.as_deref().and_then(extract_year);
-                    let iso_dy = iso_p.death_date.as_deref().and_then(extract_year);
-                    let iso_place = iso_p.birth_place.as_deref().or(iso_p.death_place.as_deref());
+        let root_id_set: HashSet<&str> = branch.root_ancestors.iter().map(|r| r.id.as_str()).collect();
 
-                    for main_p in main_candidates {
+        for ps in &branch.persons {
+            let Some(&iso_p) = person_map.get(ps.id.as_str()) else {
+                continue;
+            };
+            let iso_missing_parents = root_id_set.contains(iso_p.id.as_str())
+                || (iso_p.father_id.is_none() && iso_p.mother_id.is_none() && iso_p.parent_ids.is_empty());
+
+            // A) Explizite GEDCOM-Assoziationen (z. B. Taufpaten / Trauzeugen)
+            if let Some(links) = assoc_by_person.get(iso_p.id.as_str()) {
+                for &(other_id, role) in links {
+                    if person_to_branch_id.get(other_id).copied() == Some(branch.id) {
+                        continue;
+                    }
+                    let pair_key = (iso_p.id.clone(), other_id.to_string());
+                    if !seen_pairs.insert(pair_key) {
+                        continue;
+                    }
+                    if let Some(&other_p) = person_map.get(other_id) {
+                        let is_main = main_comp_persons.contains(other_id);
+                        let target_branch_id = if is_main {
+                            None
+                        } else {
+                            person_to_branch_id.get(other_id).copied()
+                        };
+                        let role_clean = role.trim();
+                        let role_opt = if role_clean.is_empty() {
+                            None
+                        } else {
+                            Some(role_clean.to_string())
+                        };
+                        let sugg = SuggestedConnection {
+                            isolated_person_id: iso_p.id.clone(),
+                            isolated_person_name: person_display_name(iso_p),
+                            main_person_id: other_p.id.clone(),
+                            main_person_name: person_display_name(other_p),
+                            match_reason: match &role_opt {
+                                Some(r) => format!("Assoziation ({})", r),
+                                None => "GEDCOM-Assoziation".to_string(),
+                            },
+                            confidence_score: if role_opt.is_some() { 92 } else { 86 },
+                            suggestion_kind: "association".to_string(),
+                            target_scope: if is_main {
+                                "main_tree".to_string()
+                            } else {
+                                "isolated_branch".to_string()
+                            },
+                            target_branch_id,
+                            suggested_relation: "associated".to_string(),
+                            reason_items: vec![MatchReasonItem {
+                                code: "association_link".to_string(),
+                                text_param: role_opt,
+                                diff_years: None,
+                            }],
+                        };
+                        if is_main {
+                            main_suggestions.push(sugg);
+                        } else {
+                            island_suggestions.push(sugg);
+                        }
+                    }
+                }
+            }
+
+            // B) Hauptstamm- und Insel-zu-Insel-Kandidaten über Phonetik-Index
+            let mut checked_phons = HashSet::new();
+            for (_orig, _base, phon, _is_alt) in collect_person_surnames(iso_p) {
+                if phon.is_empty() || !checked_phons.insert(phon.clone()) {
+                    continue;
+                }
+
+                // Gegen Hauptstamm
+                if let Some(candidates) = main_by_phonetic.get(&phon) {
+                    for &main_p in candidates {
                         let pair_key = (iso_p.id.clone(), main_p.id.clone());
                         if seen_pairs.contains(&pair_key) {
                             continue;
                         }
-
-                        let main_by = main_p.birth_date.as_deref().and_then(extract_year);
-                        let main_dy = main_p.death_date.as_deref().and_then(extract_year);
-                        let main_place = main_p.birth_place.as_deref().or(main_p.death_place.as_deref());
-
-                        let mut score = 50; // Base score for matching surname
-                        let mut reason_parts = Vec::new();
-                        reason_parts.push(format!("Gleicher Nachname '{}'", sn.trim()));
-
-                        // Check location match
-                        if let (Some(ip), Some(mp)) = (iso_place, main_place) {
-                            let ip_lc = ip.trim().to_lowercase();
-                            let mp_lc = mp.trim().to_lowercase();
-                            if !ip_lc.is_empty() && !mp_lc.is_empty() {
-                                if ip_lc == mp_lc || ip_lc.contains(&mp_lc) || mp_lc.contains(&ip_lc) {
-                                    score += 25;
-                                    reason_parts.push(format!("Ort '{}'", ip.trim()));
-                                }
-                            }
-                        }
-
-                        // Check time proximity
-                        let year_diff = match (iso_by.or(iso_dy), main_by.or(main_dy)) {
-                            (Some(y1), Some(y2)) => Some((y1 - y2).abs()),
-                            _ => None,
-                        };
-
-                        if let Some(diff) = year_diff {
-                            if diff <= 15 {
-                                score += 20;
-                                reason_parts.push(format!("Zeitlich nahe (±{} Jahre)", diff));
-                            } else if diff <= 45 {
-                                score += 15;
-                                reason_parts.push(format!("Plausibler Generationsabstand ({} Jahre)", diff));
-                            }
-                        }
-
-                        if score >= 65 {
+                        let target_missing_parents = main_p.father_id.is_none()
+                            && main_p.mother_id.is_none()
+                            && main_p.parent_ids.is_empty();
+                        if let Some(sugg) = evaluate_pair_suggestion(
+                            iso_p,
+                            main_p,
+                            "main_tree",
+                            None,
+                            iso_missing_parents,
+                            target_missing_parents,
+                        ) {
                             seen_pairs.insert(pair_key);
-                            let iso_name = format!(
-                                "{} {}",
-                                iso_p.given_name.as_deref().unwrap_or(""),
-                                iso_p.surname.as_deref().unwrap_or("")
-                            )
-                            .trim()
-                            .to_string();
-                            let main_name = format!(
-                                "{} {}",
-                                main_p.given_name.as_deref().unwrap_or(""),
-                                main_p.surname.as_deref().unwrap_or("")
-                            )
-                            .trim()
-                            .to_string();
+                            main_suggestions.push(sugg);
+                        }
+                    }
+                }
 
-                            suggested_connections.push(SuggestedConnection {
-                                isolated_person_id: iso_p.id.clone(),
-                                isolated_person_name: if iso_name.is_empty() { iso_p.id.clone() } else { iso_name },
-                                main_person_id: main_p.id.clone(),
-                                main_person_name: if main_name.is_empty() { main_p.id.clone() } else { main_name },
-                                match_reason: reason_parts.join(" • "),
-                                confidence_score: score,
-                            });
+                // Gegen andere isolierte Inseln
+                if let Some(iso_candidates) = iso_by_phonetic.get(&phon) {
+                    for &(other_p, other_branch_id) in iso_candidates {
+                        if other_branch_id == branch.id {
+                            continue;
+                        }
+                        let pair_key = (iso_p.id.clone(), other_p.id.clone());
+                        if seen_pairs.contains(&pair_key) {
+                            continue;
+                        }
+                        let target_missing_parents = other_p.father_id.is_none()
+                            && other_p.mother_id.is_none()
+                            && other_p.parent_ids.is_empty();
+                        if let Some(sugg) = evaluate_pair_suggestion(
+                            iso_p,
+                            other_p,
+                            "isolated_branch",
+                            Some(other_branch_id),
+                            iso_missing_parents,
+                            target_missing_parents,
+                        ) {
+                            seen_pairs.insert(pair_key);
+                            island_suggestions.push(sugg);
                         }
                     }
                 }
             }
         }
 
-        suggested_connections.sort_by(|a, b| b.confidence_score.cmp(&a.confidence_score));
-        suggested_connections.truncate(4);
+        let kind_rank = |k: &str| match k {
+            "association" => 0,
+            "duplicate" => 1,
+            "relationship" => 2,
+            _ => 3,
+        };
+        let sort_sugg = |list: &mut Vec<SuggestedConnection>| {
+            list.sort_by(|a, b| {
+                b.confidence_score
+                    .cmp(&a.confidence_score)
+                    .then_with(|| kind_rank(&a.suggestion_kind).cmp(&kind_rank(&b.suggestion_kind)))
+                    .then_with(|| a.main_person_id.cmp(&b.main_person_id))
+                    .then_with(|| a.isolated_person_id.cmp(&b.isolated_person_id))
+            });
+        };
 
-        raw_branches.push(IsolatedBranchDto {
-            id: 0, // Will be set after sorting
-            name: branch_name,
-            person_count: comp_persons.len(),
-            generation_depth,
-            root_ancestors: root_summaries,
-            persons: person_summaries,
-            earliest_year,
-            latest_year,
-            top_places,
-            top_surnames,
-            suggested_connections,
-        });
+        sort_sugg(&mut main_suggestions);
+        main_suggestions.truncate(4);
+        sort_sugg(&mut island_suggestions);
+        island_suggestions.truncate(2);
+
+        let mut combined = main_suggestions;
+        combined.extend(island_suggestions);
+        branch.best_confidence_score = combined
+            .iter()
+            .map(|c| c.confidence_score)
+            .max()
+            .unwrap_or(0);
+        branch.suggested_connections = combined;
     }
 
-    // Sort branches: largest first, then deepest generation, then name
-    raw_branches.sort_by(|a, b| {
-        b.person_count
-            .cmp(&a.person_count)
-            .then_with(|| b.generation_depth.cmp(&a.generation_depth))
-            .then_with(|| a.name.cmp(&b.name))
-    });
-
-    // Assign sequential 1-based IDs
-    for (idx, branch) in raw_branches.iter_mut().enumerate() {
-        branch.id = idx + 1;
-    }
-
-    let isolated_branches_count = raw_branches.iter().filter(|b| b.person_count > 1).count();
-    let isolated_individuals_count = raw_branches.iter().filter(|b| b.person_count == 1).count();
+    let configured_other_trees_count = raw_branches.iter().filter(|b| b.is_configured_tree).count();
+    let isolated_branches_count = raw_branches
+        .iter()
+        .filter(|b| !b.is_configured_tree && b.person_count > 1)
+        .count();
+    let isolated_individuals_count = raw_branches
+        .iter()
+        .filter(|b| !b.is_configured_tree && b.person_count == 1)
+        .count();
+    let isolated_persons_total: usize = raw_branches
+        .iter()
+        .filter(|b| !b.is_configured_tree)
+        .map(|b| b.person_count)
+        .sum();
+    let branches_with_suggestions_count = raw_branches
+        .iter()
+        .filter(|b| !b.is_configured_tree && !b.suggested_connections.is_empty())
+        .count();
+    let ignored_or_separate_count = raw_branches
+        .iter()
+        .filter(|b| !b.is_configured_tree && (b.status == "ignored" || b.status == "separate"))
+        .count();
 
     Ok(IsolatedBranchesResultDto {
         total_persons: all_persons.len(),
         total_components,
         main_tree_person_count,
+        main_tree_earliest_year,
+        main_tree_latest_year,
+        global_earliest_year,
+        global_latest_year,
         isolated_branches_count,
         isolated_individuals_count,
+        isolated_persons_total,
+        branches_with_suggestions_count,
+        configured_other_trees_count,
+        ignored_or_separate_count,
         branches: raw_branches,
     })
 }
@@ -1598,6 +2503,7 @@ mod tests {
             scope_type: "all".to_string(),
             proband_id: None,
             person_id: None,
+            person_ids: None,
         };
         let settings = ResearchSettings {
             max_age_years: Some(110),
@@ -1690,6 +2596,7 @@ mod tests {
             scope_type: "person_ancestors".to_string(),
             proband_id: None,
             person_id: Some("I3".to_string()),
+            person_ids: None,
         };
         let tasks_anc = analyze_gaps(&conn, &persons, &scope_anc, &settings).unwrap();
         assert!(tasks_anc.iter().any(|t| t.person_id == "I1"));
@@ -1699,10 +2606,22 @@ mod tests {
             scope_type: "person_descendants".to_string(),
             proband_id: None,
             person_id: Some("I1".to_string()),
+            person_ids: None,
         };
         let tasks_desc = analyze_gaps(&conn, &persons, &scope_desc, &settings).unwrap();
         assert!(tasks_desc.iter().any(|t| t.person_id == "I2"));
         assert!(tasks_desc.iter().any(|t| t.person_id == "I3"));
+
+        let scope_ids = ResearchScope {
+            scope_type: "person_ids".to_string(),
+            proband_id: None,
+            person_id: None,
+            person_ids: Some(vec!["I2".to_string(), "I3".to_string()]),
+        };
+        let tasks_ids = analyze_gaps(&conn, &persons, &scope_ids, &settings).unwrap();
+        assert!(!tasks_ids.iter().any(|t| t.person_id == "I1"));
+        assert!(tasks_ids.iter().any(|t| t.person_id == "I2"));
+        assert!(tasks_ids.iter().any(|t| t.person_id == "I3"));
     }
 
     #[test]
@@ -1821,12 +2740,14 @@ mod tests {
             },
         ];
 
-        let result = find_isolated_branches(&persons, Some("I1")).unwrap();
+        let conn = init_in_memory_database().unwrap();
+        let result = find_isolated_branches(&conn, &persons, Some("I1")).unwrap();
         assert_eq!(result.total_persons, 6);
         assert_eq!(result.total_components, 3);
         assert_eq!(result.main_tree_person_count, 3);
         assert_eq!(result.isolated_branches_count, 1);
         assert_eq!(result.isolated_individuals_count, 1);
+        assert_eq!(result.isolated_persons_total, 3);
         assert_eq!(result.branches.len(), 2);
 
         // First branch should be Becker branch (2 persons)
@@ -1834,8 +2755,12 @@ mod tests {
         assert_eq!(b1.person_count, 2);
         assert_eq!(b1.generation_depth, 2);
         assert_eq!(b1.name, "Zweig Becker");
+        assert_eq!(b1.name_kind, "surname");
+        assert_eq!(b1.name_value, "Becker");
         assert_eq!(b1.root_ancestors.len(), 1);
         assert_eq!(b1.root_ancestors[0].id, "B1");
+        assert_eq!(b1.edges.len(), 1);
+        assert_eq!(b1.edges[0].kind, "parent_child");
 
         // Second branch should be single person S1
         let s1 = &result.branches[1];
@@ -1844,6 +2769,218 @@ mod tests {
         assert!(s1.name.contains("Franz Weber"));
         assert!(!s1.suggested_connections.is_empty());
         assert_eq!(s1.suggested_connections[0].isolated_person_id, "S1");
+        assert_eq!(s1.suggested_connections[0].suggestion_kind, "relationship");
         assert!(s1.suggested_connections[0].confidence_score >= 65);
+    }
+
+    #[test]
+    fn test_married_in_spouses_and_true_roots() {
+        use crate::SpouseConnection;
+        let conn = init_in_memory_database().unwrap();
+        let persons = vec![
+            // Main tree (2 persons)
+            Person {
+                id: "M1".to_string(),
+                given_name: Some("Hans".to_string()),
+                surname: Some("Main".to_string()),
+                children_ids: vec!["M2".to_string()],
+                ..Default::default()
+            },
+            Person {
+                id: "M2".to_string(),
+                given_name: Some("Karl".to_string()),
+                surname: Some("Main".to_string()),
+                father_id: Some("M1".to_string()),
+                parent_ids: vec!["M1".to_string()],
+                ..Default::default()
+            },
+            // Isolated branch: R1 (Gen 0) -> C1 (Gen 1) married to SP1 (no parents -> married_in, Gen 1) -> G1 (Gen 2)
+            Person {
+                id: "R1".to_string(),
+                given_name: Some("Wilhelm".to_string()),
+                surname: Some("Schmidt".to_string()),
+                birth_date: Some("1800".to_string()),
+                children_ids: vec!["C1".to_string()],
+                ..Default::default()
+            },
+            Person {
+                id: "C1".to_string(),
+                given_name: Some("Heinrich".to_string()),
+                surname: Some("Schmidt".to_string()),
+                birth_date: Some("1830".to_string()),
+                father_id: Some("R1".to_string()),
+                parent_ids: vec!["R1".to_string()],
+                children_ids: vec!["G1".to_string()],
+                spouses: vec![SpouseConnection {
+                    id: "SP1".to_string(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            Person {
+                id: "SP1".to_string(),
+                given_name: Some("Anna".to_string()),
+                surname: Some("Krüger".to_string()),
+                sex: Some("F".to_string()),
+                birth_date: Some("1833".to_string()),
+                children_ids: vec!["G1".to_string()],
+                spouses: vec![SpouseConnection {
+                    id: "C1".to_string(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            Person {
+                id: "G1".to_string(),
+                given_name: Some("Paul".to_string()),
+                surname: Some("Schmidt".to_string()),
+                birth_date: Some("1860".to_string()),
+                father_id: Some("C1".to_string()),
+                mother_id: Some("SP1".to_string()),
+                parent_ids: vec!["C1".to_string(), "SP1".to_string()],
+                ..Default::default()
+            },
+        ];
+
+        let res = find_isolated_branches(&conn, &persons, Some("M1")).unwrap();
+        assert_eq!(res.branches.len(), 1);
+        let b = &res.branches[0];
+        assert_eq!(b.generation_depth, 3);
+        // Only R1 is true apex ancestor; SP1 is married-in at gen 1!
+        assert_eq!(b.root_ancestors.len(), 1);
+        assert_eq!(b.root_ancestors[0].id, "R1");
+        assert_eq!(b.married_in_spouses.len(), 1);
+        assert_eq!(b.married_in_spouses[0].id, "SP1");
+        assert_eq!(b.married_in_spouses[0].generation_in_branch, 1);
+        assert!(b.married_in_spouses[0].is_married_in);
+    }
+
+    #[test]
+    fn test_duplicate_vs_relationship_phonetic_and_island_to_island() {
+        let conn = init_in_memory_database().unwrap();
+        let persons = vec![
+            // Main tree: Johann Meyer (*1840, Münster) + Maria Meyer (*1842, Münster)
+            Person {
+                id: "M1".to_string(),
+                given_name: Some("Johann Friedrich".to_string()),
+                surname: Some("Meyer".to_string()),
+                sex: Some("M".to_string()),
+                birth_date: Some("1840-02-10".to_string()),
+                birth_place: Some("Münster".to_string()),
+                children_ids: vec!["M2".to_string()],
+                ..Default::default()
+            },
+            Person {
+                id: "M2".to_string(),
+                given_name: Some("Maria".to_string()),
+                surname: Some("Meyer".to_string()),
+                sex: Some("F".to_string()),
+                birth_date: Some("1870-05-01".to_string()),
+                birth_place: Some("Münster".to_string()),
+                father_id: Some("M1".to_string()),
+                parent_ids: vec!["M1".to_string()],
+                ..Default::default()
+            },
+            // Isolated duplicate candidate (phonetic spelling Meier, matching given token Johann, same sex, *1841)
+            Person {
+                id: "D1".to_string(),
+                given_name: Some("Johann".to_string()),
+                surname: Some("Meier".to_string()),
+                sex: Some("M".to_string()),
+                birth_date: Some("1841-01-01".to_string()),
+                birth_place: Some("Münster, Westfalen".to_string()),
+                ..Default::default()
+            },
+            // Isolated child-generation candidate (sex F, different given name, 28y younger than M1 -> relationship main_is_parent, NOT duplicate!)
+            Person {
+                id: "R1".to_string(),
+                given_name: Some("Clara".to_string()),
+                surname: Some("Maier".to_string()),
+                sex: Some("F".to_string()),
+                birth_date: Some("1868-06-01".to_string()),
+                birth_place: Some("Münster".to_string()),
+                ..Default::default()
+            },
+        ];
+
+        let res = find_isolated_branches(&conn, &persons, Some("M1")).unwrap();
+        let dup_branch = res.branches.iter().find(|b| b.anchor_person_id == "D1").unwrap();
+        let top_dup = dup_branch
+            .suggested_connections
+            .iter()
+            .find(|c| c.main_person_id == "M1")
+            .unwrap();
+        assert_eq!(top_dup.suggestion_kind, "duplicate");
+        assert_eq!(top_dup.suggested_relation, "same_person");
+        assert!(top_dup.confidence_score >= 70);
+
+        let rel_branch = res.branches.iter().find(|b| b.anchor_person_id == "R1").unwrap();
+        let rel_to_m1 = rel_branch
+            .suggested_connections
+            .iter()
+            .find(|c| c.main_person_id == "M1")
+            .unwrap();
+        assert_eq!(rel_to_m1.suggestion_kind, "relationship");
+        assert_eq!(rel_to_m1.suggested_relation, "main_is_parent");
+
+        // Also check island-to-island suggestion exists between R1 and D1
+        assert!(rel_branch
+            .suggested_connections
+            .iter()
+            .any(|c| c.target_scope == "isolated_branch" && c.main_person_id == "D1"));
+    }
+
+    #[test]
+    fn test_configured_root_association_and_branch_state_persistence() {
+        let conn = init_in_memory_database().unwrap();
+        // Insert individuals so foreign keys work
+        for id in ["M1", "M2", "O1", "O2", "X1"] {
+            conn.execute(
+                "INSERT INTO individuals (id, xref_id, given_name, surname, json_data) VALUES (?1, ?1, ?1, 'Test', '{}')",
+                [id],
+            )
+            .unwrap();
+        }
+        // Mark O1 as a configured root_ancestor (second tree!)
+        conn.execute(
+            "INSERT INTO root_ancestors (person_id, starting_code) VALUES ('O1', '2')",
+            [],
+        )
+        .unwrap();
+        // Add an explicit GEDCOM association (godparent) between X1 and M1
+        conn.execute(
+            "INSERT INTO associations (id, owner_id, owner_type, target_person_id, role) VALUES ('A1', 'X1', 'INDI', 'M1', 'GODP')",
+            [],
+        )
+        .unwrap();
+
+        // Persist status for X1
+        upsert_isolated_branch_state(&conn, "X1", &["X1".to_string()], "separate", Some("Bewusst getrennter Forschungscluster"))
+            .unwrap();
+
+        let persons = vec![
+            Person { id: "M1".to_string(), given_name: Some("A".to_string()), surname: Some("Alpha".to_string()), children_ids: vec!["M2".to_string()], ..Default::default() },
+            Person { id: "M2".to_string(), given_name: Some("B".to_string()), surname: Some("Alpha".to_string()), father_id: Some("M1".to_string()), parent_ids: vec!["M1".to_string()], ..Default::default() },
+            Person { id: "O1".to_string(), given_name: Some("C".to_string()), surname: Some("Beta".to_string()), children_ids: vec!["O2".to_string()], ..Default::default() },
+            Person { id: "O2".to_string(), given_name: Some("D".to_string()), surname: Some("Beta".to_string()), father_id: Some("O1".to_string()), parent_ids: vec!["O1".to_string()], ..Default::default() },
+            Person { id: "X1".to_string(), given_name: Some("E".to_string()), surname: Some("Gamma".to_string()), ..Default::default() },
+        ];
+
+        let res = find_isolated_branches(&conn, &persons, Some("M1")).unwrap();
+        assert_eq!(res.configured_other_trees_count, 1);
+        assert_eq!(res.isolated_branches_count, 0);
+        assert_eq!(res.isolated_individuals_count, 1);
+        assert_eq!(res.ignored_or_separate_count, 1);
+
+        let other_tree = res.branches.iter().find(|b| b.anchor_person_id == "O1").unwrap();
+        assert!(other_tree.is_configured_tree);
+        assert_eq!(other_tree.configured_root_ids, vec!["O1".to_string()]);
+
+        let x1_branch = res.branches.iter().find(|b| b.anchor_person_id == "X1").unwrap();
+        assert_eq!(x1_branch.status, "separate");
+        assert_eq!(x1_branch.notes.as_deref(), Some("Bewusst getrennter Forschungscluster"));
+        assert!(!x1_branch.suggested_connections.is_empty());
+        assert_eq!(x1_branch.suggested_connections[0].suggestion_kind, "association");
+        assert_eq!(x1_branch.suggested_connections[0].main_person_id, "M1");
     }
 }
