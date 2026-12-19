@@ -5,6 +5,7 @@ import LanguageSelector from './components/common/LanguageSelector.vue';
 import GlobalTooltip from './components/common/GlobalTooltip.vue';
 import { formatDisplayDate } from './composables/useDateFormat';
 import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import DesignTree from './components/DesignTree.vue';
 import ExportView from './components/ExportView.vue';
 import PersonTableView from './components/table/PersonTableView.vue';
@@ -15,6 +16,7 @@ import DeletePersonModal, { type DeletePersonTarget } from './components/modals/
 import PersonMergeModal from './components/modals/PersonMergeModal.vue';
 import AddPersonModal from './components/modals/AddPersonModal.vue';
 import SettingsModal, { type SettingsTab } from './components/modals/SettingsModal.vue';
+import AiStagingReviewModal from './components/modals/AiStagingReviewModal.vue';
 import GedcomImportModal from './components/modals/GedcomImportModal.vue';
 import UpdateConfirmModal from './components/modals/UpdateConfirmModal.vue';
 import WhatsNewModal from './components/modals/WhatsNewModal.vue';
@@ -774,10 +776,73 @@ watch([isEditing, currentView], () => {
   runSyncPoll(false);
 });
 
+const mcpServerRunning = ref<boolean>(false);
+const mcpServerPort = ref<number>(17840);
+const pendingStagingCount = ref<number>(0);
+const showStagingModal = ref<boolean>(false);
+let unlistenMcpStatus: UnlistenFn | null = null;
+let unlistenStagingUpdated: UnlistenFn | null = null;
+
+async function refreshMcpStatus() {
+  try {
+    const s = await invoke<{ running: boolean; port: number; bound_port: number | null }>('get_mcp_server_status');
+    mcpServerRunning.value = s.running;
+    mcpServerPort.value = s.bound_port ?? s.port;
+  } catch {
+    mcpServerRunning.value = false;
+  }
+  try {
+    pendingStagingCount.value = await invoke<number>('count_pending_ai_staging_proposals');
+  } catch {
+    pendingStagingCount.value = 0;
+  }
+}
+
+function handleOpenMergeFromStaging(personAId: string, personBId: string) {
+  const tPerson = persons.value.find(p => p.id === personAId) || null;
+  const sPerson = persons.value.find(p => p.id === personBId) || null;
+  if (tPerson && sPerson) {
+    showStagingModal.value = false;
+    mergeTargetPerson.value = tPerson;
+    mergeSourcePerson.value = sPerson;
+    showMergeModal.value = true;
+  }
+}
+
+async function handleStagingDataChanged() {
+  await loadPersons();
+  await refreshMcpStatus();
+}
+
+function openMcpSettings() {
+  activeSettingsTab.value = 'mcp';
+  showSettings.value = true;
+}
+
+async function stopMcpFromNavbar() {
+  try {
+    const s = await invoke<{ running: boolean; port: number; bound_port: number | null }>('emergency_stop_mcp_server');
+    mcpServerRunning.value = s.running;
+    mcpServerPort.value = s.bound_port ?? s.port;
+  } catch {}
+}
+
 onMounted(async () => {
   await initTrees();
   await runSyncPoll(true);
   await checkPostUpdateWhatsNew();
+  await refreshMcpStatus();
+  try {
+    unlistenMcpStatus = await listen<{ running: boolean; port: number; bound_port: number | null }>('mcp://status-changed', (ev) => {
+      mcpServerRunning.value = ev.payload.running;
+      mcpServerPort.value = ev.payload.bound_port ?? ev.payload.port;
+    });
+  } catch {}
+  try {
+    unlistenStagingUpdated = await listen<number>('mcp://staging-updated', (ev) => {
+      pendingStagingCount.value = Number(ev.payload) || 0;
+    });
+  } catch {}
   checkForUpdates(false);
   syncTimerId = window.setInterval(() => {
     if (!document.hidden) {
@@ -792,6 +857,14 @@ onUnmounted(() => {
   if (syncTimerId !== null) {
     window.clearInterval(syncTimerId);
     syncTimerId = null;
+  }
+  if (unlistenMcpStatus) {
+    unlistenMcpStatus();
+    unlistenMcpStatus = null;
+  }
+  if (unlistenStagingUpdated) {
+    unlistenStagingUpdated();
+    unlistenStagingUpdated = null;
   }
   window.removeEventListener('focus', onWindowFocus);
   window.removeEventListener('beforeunload', onBeforeUnload);
@@ -840,6 +913,28 @@ onUnmounted(() => {
       </div>
 
       <div class="utility-bar">
+        <button
+          v-if="pendingStagingCount > 0"
+          type="button"
+          class="staging-badge-btn"
+          :title="t('staging_badge_tooltip')"
+          @click="showStagingModal = true"
+        >
+          🤖 {{ t('staging_badge_label', { count: pendingStagingCount }) }}
+        </button>
+        <div v-if="mcpServerRunning" class="mcp-live-pill" :title="t('mcp_live_pill_tooltip', { port: mcpServerPort })">
+          <button type="button" class="mcp-live-open" @click="openMcpSettings">
+            🟢 {{ t('mcp_live_pill_label', { port: mcpServerPort }) }}
+          </button>
+          <button
+            type="button"
+            class="mcp-live-stop"
+            :title="t('mcp_btn_emergency_stop')"
+            @click="stopMcpFromNavbar"
+          >
+            {{ t('mcp_live_pill_stop') }}
+          </button>
+        </div>
         <span v-if="statusMessage" class="status-pill">{{ statusMessage }}</span>
         <button class="util-btn" @click="showSettings = true; loadRootAncestors()">
           ⚙️ {{ t('settings') }}
@@ -1084,6 +1179,13 @@ onUnmounted(() => {
       :is-merging="isMergingPersons"
       @close="showMergeModal = false"
       @confirm="handleConfirmMerge"
+    />
+
+    <AiStagingReviewModal
+      :visible="showStagingModal"
+      @close="showStagingModal = false"
+      @data-changed="handleStagingDataChanged"
+      @open-merge="handleOpenMergeFromStaging"
     />
 
     <!-- Modal: Personenauswahl für Zusammenführung (aus Detail-Drawer) -->
@@ -1632,6 +1734,64 @@ html, body, #app {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mcp-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  border-radius: 999px;
+  padding: 0.14rem 0.2rem 0.14rem 0.55rem;
+}
+
+.mcp-live-open {
+  background: transparent;
+  border: none;
+  color: #6ee7b7;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.08rem 0.25rem;
+  white-space: nowrap;
+}
+
+.mcp-live-open:hover {
+  color: #d1fae5;
+}
+
+.mcp-live-stop {
+  background: rgba(220, 38, 38, 0.85);
+  border: none;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 0.15rem 0.48rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mcp-live-stop:hover {
+  background: #dc2626;
+}
+
+.staging-badge-btn {
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 0.2rem 0.62rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.staging-badge-btn:hover {
+  background: rgba(245, 158, 11, 0.32);
+  color: #ffffff;
 }
 
 .util-btn {

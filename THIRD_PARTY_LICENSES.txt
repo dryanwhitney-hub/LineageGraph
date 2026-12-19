@@ -9,7 +9,7 @@ LineageGraph and remain subject to their respective original licenses.
 
 Summary:
 - Production npm packages: 72
-- Rust crates (Cargo):     551
+- Rust crates (Cargo):     559
 
 Weak Copyleft (MPL-2.0) Source Availability Notice:
 The following components are licensed under the Mozilla Public License 2.0
@@ -1728,7 +1728,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-PART 2: RUST CRATE DEPENDENCIES (551)
+PART 2: RUST CRATE DEPENDENCIES (559)
 ================================================================================
 
 --------------------------------------------------------------------------------
@@ -1927,6 +1927,72 @@ Component:  autocfg (1.5.1) [cargo]
 License:    Apache-2.0 OR MIT
 Source:     https://github.com/cuviper/autocfg
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by Apache-2.0 OR MIT.
+
+--------------------------------------------------------------------------------
+Component:  axum (0.8.9) [cargo]
+License:    MIT
+Source:     https://github.com/tokio-rs/axum
+
+[LICENSE]
+Copyright (c) 2019 axum Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+Component:  axum-core (0.5.6) [cargo]
+License:    MIT
+Source:     https://github.com/tokio-rs/axum
+
+[LICENSE]
+MIT License
+
+Copyright (c) 2019–2025 axum Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 Component:  base64 (0.21.7) [cargo]
@@ -5397,6 +5463,12 @@ Source:     https://github.com/seanmonstar/httparse
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
 
 --------------------------------------------------------------------------------
+Component:  httpdate (1.0.4) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/pyfisch/httpdate
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
 Component:  hyper (1.12.0) [cargo]
 License:    MIT
 Source:     https://github.com/hyperium/hyper
@@ -6355,6 +6427,65 @@ Component:  markup5ever (0.39.0) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/servo/html5ever
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  matchit (0.8.4) [cargo]
+License:    MIT AND BSD-3-Clause
+Source:     https://github.com/ibraheemdev/matchit
+
+[LICENSE]
+MIT License
+
+Copyright (c) 2022 Ibraheem Ahmed
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+[LICENSE.httprouter]
+BSD 3-Clause License
+
+Copyright (c) 2013, Julien Schmidt
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 Component:  memchr (2.8.3) [cargo]
@@ -7956,6 +8087,12 @@ Source:     https://github.com/dtolnay/rustversion
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
 
 --------------------------------------------------------------------------------
+Component:  ryu (1.0.23) [cargo]
+License:    Apache-2.0 OR BSL-1.0
+Source:     https://github.com/dtolnay/ryu
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by Apache-2.0 OR BSL-1.0.
+
+--------------------------------------------------------------------------------
 Component:  same-file (1.0.6) [cargo]
 License:    Unlicense/MIT
 Source:     https://github.com/BurntSushi/same-file
@@ -8152,6 +8289,12 @@ Source:     https://github.com/serde-rs/json
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
 
 --------------------------------------------------------------------------------
+Component:  serde_path_to_error (0.1.20) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/dtolnay/path-to-error
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
 Component:  serde_repr (0.1.21) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/dtolnay/serde-repr
@@ -8168,6 +8311,12 @@ Component:  serde_spanned (1.1.2) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/toml-rs/toml
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  serde_urlencoded (0.7.1) [cargo]
+License:    MIT/Apache-2.0
+Source:     https://github.com/nox/serde_urlencoded
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT/Apache-2.0.
 
 --------------------------------------------------------------------------------
 Component:  serde_with (3.24.0) [cargo]
@@ -9539,6 +9688,35 @@ Source:     https://github.com/tokio-rs/tokio
 [LICENSE]
 MIT License
 
+Copyright (c) Tokio Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+Component:  tokio-macros (2.7.2) [cargo]
+License:    MIT
+Source:     https://github.com/tokio-rs/tokio
+
+[LICENSE]
+MIT License
+
+Copyright (c) 2019 Yoshua Wuyts
 Copyright (c) Tokio Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

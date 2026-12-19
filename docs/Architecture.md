@@ -553,3 +553,10 @@ erDiagram
     DESIGN_DOCUMENTS ||--o{ DESIGN_TARGET_ZONES : "defines target zones"
     DESIGN_DOCUMENTS ||--o{ DESIGN_AI_TOKEN_MAP : "maps local AI pseudonyms"
 ```
+
+### Embedded MCP Server Entities & Privacy Boundary
+
+- `MCP_TOKEN_MAP` (`entity_kind`, `real_id`, `token_id`, `created_at`): tree-wide stable pseudonym vault (`p*`, `f*`, `b*`, `t*`), synced on person rename/merge and wiped on `.lgproj` export.
+- `MCP_AUDIT_LOG` (`timestamp`, `client_profile_id`, `client_profile_name`, `tool_name`, `tier_used`, `records_returned`, `redacted_living_count`, `redacted_resn_count`, `status`, `detail`): local accountability log, wiped on `.lgproj` export.
+- `AI_STAGING_PROPOSALS` (`id`, `proposal_kind`, `client_profile_name`, `tier_used`, `provenance_flag='ai_draft'`, `target_real_id`, `title`, `rationale`, `payload_json`, `status`, `created_at`, `reviewed_at`): Human-in-the-Loop staging queue, wiped on `.lgproj` export.
+- `default_app_dir/mcp_config.json`: app-wide MCP configuration and SHA-256-hashed client bearer tokens stored outside `<tree>.db`.

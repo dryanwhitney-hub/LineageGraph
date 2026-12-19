@@ -572,3 +572,15 @@ graph TD
   6. Master-Detail UI with collapsible D3 **Archipelago Overview Map** (showing dashed suggestion bridges), mini-timelines, D3 **Layered Mini-Tree Preview** (with spouse pairs and focused candidate highlight), 1-hop **Family Context Quick-Inspector**, flexible filters/sorting, and a compact **Singletons Table** with multi-select batch deletion.
   7. Accurate 1-click cross-view actions: Tree navigation, exact branch ID-set filtering in the Table View, and full-component `person_ids` scope for Gap Analysis.
 - **Technical Specification:** See [SPEC-RES-005 in SPEC.md](./SPEC.md#spec-res-005---req-res-005)
+
+### 8. Embedded GDPR- & PStG-Compliant MCP Server (MCP)
+
+#### REQ-MCP-001: Privacy-by-Design Scoped Data Facade, PStG § 5 / `RESN` Gatekeeper & Audit Log
+- **Title & Summary:** Embedded local MCP Streamable HTTP server (`127.0.0.1`, default OFF, manual activation only) enforcing a 5-tier compile-time allowlist (`Tier 0`–`Tier 3`), conservative PStG § 5 (110 / 80 / 30 yrs) & GEDCOM `RESN` gating, SHA-256 Bearer profiles stored outside `<tree>.db` (`default_app_dir/mcp_config.json`), complete local audit logging (`mcp_audit_log`), and sanitization of `.lgproj` exports.
+- **Acceptance Criteria & Business Rules:**
+  1. No TCP socket is bound while disabled (`auto_start_on_launch: false`). Starting requires at least one active client profile; the navbar live pill (`🟢 MCP aktiv (:<port>)`) offers a 1-click kill switch and is rendered only while running.
+  2. Strict `Host` (`127.0.0.1:<port>` / `localhost:<port>`) and `Origin` checks reject foreign requests (`403 Forbidden`); constant-time Bearer token verification rejects invalid/inactive tokens (`401 Unauthorized`).
+  3. Core tables (`individuals`, `families`, `events`, `parent_child`) are never writable directly via MCP. All extraction, anomaly-fix, duplicate-pair, and chronicle proposals land in `ai_staging_proposals` with `provenance_flag = 'ai_draft'` and require explicit human approval (hard `RESN: LOCKED` block + `CHAN` update).
+  4. `CloudSafe` profiles support `Tier 0–2` by default and `Tier 2b` (`HistoricallyPublic` only, no `NOTE`s, living relatives masked) via explicit opt-in. `Tier 3` and local media/scan tools (`media_list_local_assets`, `media_get_local_asset_base64`) are strictly reserved for `LocalOnlyOllama` + `Tier 3` + `allow_local_media` (always `403` for `CloudSafe`).
+  5. `.lgproj` exports clear `design_ai_token_map`, `mcp_token_map`, `mcp_audit_log`, and `ai_staging_proposals`.
+- **Technical Specification:** See [SPEC-MCP-001 in SPEC.md](./SPEC.md#spec-mcp-001---req-mcp-001)

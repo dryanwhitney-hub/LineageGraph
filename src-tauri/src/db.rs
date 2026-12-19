@@ -453,10 +453,63 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
 
     ensure_design_v3_schema(&conn)?;
     ensure_gedcom7_schema(&conn)?;
+    ensure_mcp_foundation_schema(&conn)?;
 
     let _ = crate::design_repo::migrate_legacy_design_layouts(&conn);
 
     Ok(conn)
+}
+
+/// Idempotente Migration für das DSGVO-/PStG-konforme MCP-Fundament (Stufe 1):
+/// Baumweiter stabiler Pseudonym-Tresor (`mcp_token_map`) sowie lokales
+/// Zugriffs-Audit-Protokoll (`mcp_audit_log`). Beide Tabellen werden bei
+/// `.lgproj`-Exporten vollständig geleert.
+pub fn ensure_mcp_foundation_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS mcp_token_map (
+            entity_kind TEXT NOT NULL,
+            real_id TEXT NOT NULL,
+            token_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (entity_kind, real_id),
+            UNIQUE (token_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_mcp_token_map_kind ON mcp_token_map(entity_kind);
+
+        CREATE TABLE IF NOT EXISTS mcp_audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            client_profile_id TEXT NOT NULL,
+            client_profile_name TEXT NOT NULL,
+            tool_name TEXT NOT NULL,
+            tier_used TEXT NOT NULL,
+            records_returned INTEGER NOT NULL DEFAULT 0,
+            redacted_living_count INTEGER NOT NULL DEFAULT 0,
+            redacted_resn_count INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            detail TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_mcp_audit_log_ts ON mcp_audit_log(timestamp);
+
+        CREATE TABLE IF NOT EXISTS ai_staging_proposals (
+            id TEXT PRIMARY KEY,
+            proposal_kind TEXT NOT NULL,
+            client_profile_name TEXT NOT NULL,
+            tier_used TEXT NOT NULL,
+            provenance_flag TEXT NOT NULL DEFAULT 'ai_draft',
+            target_real_id TEXT,
+            title TEXT NOT NULL,
+            rationale TEXT NOT NULL DEFAULT '',
+            payload_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            reviewed_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_staging_status ON ai_staging_proposals(status, created_at);
+        ",
+    )?;
+    Ok(())
 }
 
 /// Idempotente Migration für GEDCOM 7.0.x Strukturen (Phase 1+2):

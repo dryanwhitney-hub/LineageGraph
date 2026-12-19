@@ -11,6 +11,12 @@ pub mod design_solver;
 pub mod design_router;
 pub mod design_ai_bridge;
 pub mod design_ai_local;
+pub mod mcp_data_layer;
+pub mod mcp_config;
+pub mod mcp_server;
+pub mod mcp_analytics;
+pub mod mcp_staging;
+pub mod mcp_chronicle;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -423,13 +429,14 @@ pub struct PersonEventDto {
 }
 
 pub struct AppState {
-    pub db: Mutex<Connection>,
+    pub db: std::sync::Arc<Mutex<Connection>>,
     pub default_app_dir: PathBuf,
     pub app_dir: Mutex<PathBuf>,
     pub active_tree: Mutex<String>,
     pub storage_warning: Mutex<Option<String>>,
     pub instance_id: String,
     pub hostname: String,
+    pub mcp_runtime: Mutex<mcp_server::McpServerRuntime>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -6897,6 +6904,268 @@ fn update_isolated_branch_state(
     )
 }
 
+// ============================================================================
+// Eingebetteter MCP-Server (Stufe 2 – manuelle Aktivierung & Zero-PII Tier 0)
+// ============================================================================
+
+#[tauri::command]
+fn get_mcp_server_status(state: State<AppState>) -> Result<mcp_server::McpServerStatusDto, String> {
+    let rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+    Ok(rt.status_dto())
+}
+
+#[tauri::command]
+fn start_mcp_server(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+) -> Result<mcp_server::McpServerStatusDto, String> {
+    let handle_design = app.clone();
+    let cb: mcp_server::DesignUpdatedCallback = std::sync::Arc::new(move |doc_id: &str| {
+        let _ = handle_design.emit("mcp://design-document-updated", doc_id);
+    });
+    let handle_staging = app.clone();
+    let staging_cb: mcp_server::StagingUpdatedCallback = std::sync::Arc::new(move |count: usize| {
+        let _ = handle_staging.emit("mcp://staging-updated", count);
+    });
+    let status = {
+        let mut rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        rt.set_staging_updated_callback(Some(staging_cb));
+        rt.start(
+            std::sync::Arc::clone(&state.db),
+            state.default_app_dir.clone(),
+            Some(cb),
+        )?
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn stop_mcp_server(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+) -> Result<mcp_server::McpServerStatusDto, String> {
+    let status = {
+        let mut rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        rt.stop()
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn emergency_stop_mcp_server(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+) -> Result<mcp_server::McpServerStatusDto, String> {
+    let status = {
+        let mut rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        let mut cfg = rt.config.lock().map_err(|e| e.to_string())?;
+        cfg.auto_start_on_launch = false;
+        let _ = mcp_config::save_mcp_config(&state.default_app_dir, &cfg);
+        drop(cfg);
+        rt.stop()
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn update_mcp_server_settings(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    port: u16,
+    auto_start_on_launch: bool,
+) -> Result<mcp_server::McpServerStatusDto, String> {
+    let valid_port = mcp_config::validate_mcp_port(port)?;
+    let status = {
+        let rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        if rt.is_running() {
+            let current_port = rt.config.lock().map_err(|e| e.to_string())?.port;
+            if current_port != valid_port {
+                return Err(
+                    "Bitte den MCP-Server zuerst stoppen, bevor der Port geändert wird."
+                        .to_string(),
+                );
+            }
+        }
+        let mut cfg = rt.config.lock().map_err(|e| e.to_string())?;
+        cfg.port = valid_port;
+        cfg.auto_start_on_launch = auto_start_on_launch;
+        mcp_config::save_mcp_config(&state.default_app_dir, &cfg)?;
+        drop(cfg);
+        rt.status_dto()
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn create_mcp_client_profile(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    input: mcp_config::CreateMcpProfileInput,
+) -> Result<mcp_config::McpProfileTokenCreatedDto, String> {
+    let (created, status) = {
+        let rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        let mut cfg = rt.config.lock().map_err(|e| e.to_string())?;
+        let created = mcp_config::create_profile(&mut cfg, input)?;
+        mcp_config::save_mcp_config(&state.default_app_dir, &cfg)?;
+        drop(cfg);
+        (created, rt.status_dto())
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(created)
+}
+
+#[tauri::command]
+fn update_mcp_client_profile(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    input: mcp_config::UpdateMcpProfileInput,
+) -> Result<mcp_config::McpClientProfilePublicDto, String> {
+    let (updated, status) = {
+        let rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        let mut cfg = rt.config.lock().map_err(|e| e.to_string())?;
+        let updated = mcp_config::update_profile(&mut cfg, input)?;
+        mcp_config::save_mcp_config(&state.default_app_dir, &cfg)?;
+        drop(cfg);
+        (updated, rt.status_dto())
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(updated)
+}
+
+#[tauri::command]
+fn rotate_mcp_client_profile_token(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    profile_id: String,
+) -> Result<mcp_config::McpProfileTokenCreatedDto, String> {
+    let (rotated, status) = {
+        let rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        let mut cfg = rt.config.lock().map_err(|e| e.to_string())?;
+        let rotated = mcp_config::rotate_profile_token(&mut cfg, &profile_id)?;
+        mcp_config::save_mcp_config(&state.default_app_dir, &cfg)?;
+        drop(cfg);
+        (rotated, rt.status_dto())
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(rotated)
+}
+
+#[tauri::command]
+fn delete_mcp_client_profile(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    profile_id: String,
+) -> Result<mcp_server::McpServerStatusDto, String> {
+    let status = {
+        let mut rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+        let active_remaining = {
+            let mut cfg = rt.config.lock().map_err(|e| e.to_string())?;
+            mcp_config::delete_profile(&mut cfg, &profile_id)?;
+            mcp_config::save_mcp_config(&state.default_app_dir, &cfg)?;
+            cfg.profiles.iter().filter(|p| p.is_active).count()
+        };
+        if active_remaining == 0 && rt.is_running() {
+            rt.stop()
+        } else {
+            rt.status_dto()
+        }
+    };
+    let _ = app.emit("mcp://status-changed", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn list_mcp_audit_log(
+    state: State<AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<mcp_data_layer::McpAuditEntryDto>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    mcp_data_layer::list_mcp_audit_entries(&conn, limit.or(Some(200)))
+}
+
+#[tauri::command]
+fn export_mcp_audit_log(
+    state: State<AppState>,
+    format: String,
+    limit: Option<usize>,
+) -> Result<String, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    match format.trim().to_ascii_lowercase().as_str() {
+        "csv" => mcp_data_layer::export_mcp_audit_log_csv(&conn, limit),
+        "json" => mcp_data_layer::export_mcp_audit_log_json(&conn, limit),
+        other => Err(format!("Nicht unterstütztes Exportformat '{}'. Erlaubt: json, csv.", other)),
+    }
+}
+
+#[tauri::command]
+fn clear_mcp_audit_log(state: State<AppState>) -> Result<usize, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    mcp_data_layer::clear_mcp_audit_log(&conn)
+}
+
+#[tauri::command]
+fn sync_design_live_metrics(
+    state: State<AppState>,
+    mut snapshot: mcp_server::DesignLiveMetricsSnapshot,
+) -> Result<(), String> {
+    let rt = state.mcp_runtime.lock().map_err(|e| e.to_string())?;
+    let mut map = rt.live_metrics.lock().map_err(|e| e.to_string())?;
+    snapshot.updated_at = chrono::Utc::now().to_rfc3339();
+    map.insert(snapshot.document_id.clone(), snapshot);
+    Ok(())
+}
+
+#[tauri::command]
+fn list_ai_staging_proposals(
+    state: State<AppState>,
+    status: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<mcp_staging::AiStagingProposalDto>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    mcp_staging::list_proposals(&conn, status.as_deref(), None, limit)
+}
+
+#[tauri::command]
+fn count_pending_ai_staging_proposals(state: State<AppState>) -> Result<usize, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    mcp_staging::count_pending_proposals(&conn)
+}
+
+#[tauri::command]
+fn accept_ai_staging_proposal(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    proposal_id: String,
+) -> Result<mcp_staging::ProposalAcceptResultDto, String> {
+    let (res, pending) = {
+        let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+        let res = mcp_staging::accept_proposal(&mut conn, &proposal_id)?;
+        let pending = mcp_staging::count_pending_proposals(&conn).unwrap_or(0);
+        (res, pending)
+    };
+    let _ = app.emit("mcp://staging-updated", pending);
+    Ok(res)
+}
+
+#[tauri::command]
+fn reject_ai_staging_proposal(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    proposal_id: String,
+) -> Result<usize, String> {
+    let pending = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        let _ = mcp_staging::reject_proposal(&conn, &proposal_id)?;
+        mcp_staging::count_pending_proposals(&conn).unwrap_or(0)
+    };
+    let _ = app.emit("mcp://staging-updated", pending);
+    Ok(pending)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -6948,14 +7217,37 @@ pub fn run() {
                 (c, String::new())
             };
 
+            let initial_mcp_cfg = mcp_config::load_mcp_config(&default_app_dir);
+            let should_auto_start_mcp = initial_mcp_cfg.auto_start_on_launch
+                && initial_mcp_cfg.profiles.iter().any(|p| p.is_active);
+            let db_arc = std::sync::Arc::new(Mutex::new(conn));
+            let mut mcp_runtime = mcp_server::McpServerRuntime::new(initial_mcp_cfg);
+            let handle_staging = app.handle().clone();
+            mcp_runtime.set_staging_updated_callback(Some(std::sync::Arc::new(move |count: usize| {
+                let _ = handle_staging.emit("mcp://staging-updated", count);
+            })));
+            if should_auto_start_mcp {
+                let handle = app.handle().clone();
+                let cb: mcp_server::DesignUpdatedCallback =
+                    std::sync::Arc::new(move |doc_id: &str| {
+                        let _ = handle.emit("mcp://design-document-updated", doc_id);
+                    });
+                let _ = mcp_runtime.start(
+                    std::sync::Arc::clone(&db_arc),
+                    default_app_dir.clone(),
+                    Some(cb),
+                );
+            }
+
             app.manage(AppState {
-                db: Mutex::new(conn),
+                db: db_arc,
                 default_app_dir,
                 app_dir: Mutex::new(active_app_dir),
                 active_tree: Mutex::new(initial_tree),
                 storage_warning: Mutex::new(storage_warning),
                 instance_id: uuid::Uuid::new_v4().simple().to_string(),
                 hostname: detect_hostname(),
+                mcp_runtime: Mutex::new(mcp_runtime),
             });
             Ok(())
         })
@@ -6969,6 +7261,11 @@ pub fn run() {
                     tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
                 )
             {
+                if let Some(state) = window.app_handle().try_state::<AppState>() {
+                    if let Ok(mut rt) = state.mcp_runtime.lock() {
+                        let _ = rt.stop();
+                    }
+                }
                 if let Some(guide_win) = window.app_handle().get_webview_window("user-guide") {
                     let _ = guide_win.close();
                 }
@@ -7033,6 +7330,23 @@ pub fn run() {
             cancel_local_ai_pull,
             delete_local_ai_model,
             run_local_ai_layout_pass,
+            get_mcp_server_status,
+            start_mcp_server,
+            stop_mcp_server,
+            emergency_stop_mcp_server,
+            update_mcp_server_settings,
+            create_mcp_client_profile,
+            update_mcp_client_profile,
+            rotate_mcp_client_profile_token,
+            delete_mcp_client_profile,
+            list_mcp_audit_log,
+            export_mcp_audit_log,
+            clear_mcp_audit_log,
+            sync_design_live_metrics,
+            list_ai_staging_proposals,
+            count_pending_ai_staging_proposals,
+            accept_ai_staging_proposal,
+            reject_ai_staging_proposal,
             resolve_review_flag,
             upload_design_media_asset,
             get_design_media_asset,

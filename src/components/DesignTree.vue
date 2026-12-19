@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from 'vue';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { useI18n } from 'vue-i18n';
 import {
   DEFAULT_CARD_CONFIG,
@@ -204,15 +205,30 @@ function handleKeyDown(e: KeyboardEvent) {
   }
 }
 
+let unlistenMcpDesignUpdate: UnlistenFn | null = null;
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown);
   await store.initStudioForActiveRoot();
   await nextTick();
   fitToScreen();
+  try {
+    unlistenMcpDesignUpdate = await listen<string>('mcp://design-document-updated', async (ev) => {
+      if (ev.payload && ev.payload === store.activeDocumentId.value) {
+        await store.loadDocumentById(ev.payload);
+        await nextTick();
+        fitToScreen();
+      }
+    });
+  } catch {}
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
+  if (unlistenMcpDesignUpdate) {
+    unlistenMcpDesignUpdate();
+    unlistenMcpDesignUpdate = null;
+  }
 });
 </script>
 

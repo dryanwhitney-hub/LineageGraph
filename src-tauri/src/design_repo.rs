@@ -2266,6 +2266,10 @@ pub fn rename_person_design_references(
         "UPDATE OR IGNORE design_ai_token_map SET real_id = ?1 WHERE entity_kind = 'person' AND real_id = ?2",
         params![to_id, from_id],
     );
+    let _ = conn.execute(
+        "UPDATE OR IGNORE mcp_token_map SET real_id = ?1 WHERE entity_kind = 'person' AND real_id = ?2",
+        params![to_id, from_id],
+    );
     Ok(())
 }
 
@@ -2338,6 +2342,14 @@ pub fn reconcile_design_on_person_merge(
         "DELETE FROM design_ai_token_map WHERE entity_kind = 'person' AND real_id = ?1",
         [source_id],
     );
+    let _ = tx.execute(
+        "UPDATE OR IGNORE mcp_token_map SET real_id = ?1 WHERE entity_kind = 'person' AND real_id = ?2",
+        params![target_id, source_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM mcp_token_map WHERE entity_kind = 'person' AND real_id = ?1",
+        [source_id],
+    );
 
     Ok(())
 }
@@ -2362,21 +2374,32 @@ pub fn export_encrypted_project(
     conn.execute("VACUUM INTO ?1", [&temp_str])
         .map_err(|e| format!("Datenbank-Snapshot fehlgeschlagen: {}", e))?;
 
-    // Lokale KI-Pseudonym-Zuordnungen verlassen niemals die eigene Datenbank
+    // Lokale KI-Pseudonym-Zuordnungen und MCP-Audit-Logs verlassen niemals die eigene Datenbank
     {
         let tmp_conn = Connection::open(&temp_db)
             .map_err(|e| format!("Snapshot-Bereinigung fehlgeschlagen: {}", e))?;
-        let has_token_table: bool = tmp_conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'design_ai_token_map')",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap_or(false);
-        if has_token_table {
-            tmp_conn
-                .execute("DELETE FROM design_ai_token_map", [])
-                .map_err(|e| format!("Bereinigung von design_ai_token_map fehlgeschlagen: {}", e))?;
+        let mut cleared_any = false;
+        for table in [
+            "design_ai_token_map",
+            "mcp_token_map",
+            "mcp_audit_log",
+            "ai_staging_proposals",
+        ] {
+            let exists: bool = tmp_conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                    [table],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if exists {
+                tmp_conn
+                    .execute(&format!("DELETE FROM {}", table), [])
+                    .map_err(|e| format!("Bereinigung von {} fehlgeschlagen: {}", table, e))?;
+                cleared_any = true;
+            }
+        }
+        if cleared_any {
             tmp_conn
                 .execute("VACUUM", [])
                 .map_err(|e| format!("Snapshot-VACUUM fehlgeschlagen: {}", e))?;
@@ -2911,5 +2934,137 @@ mod tests {
             i3_rule.needs_review,
             "needs_review im Subbaum muss nach Container-Transformation erhalten bleiben"
         );
+    }
+
+    #[test]
+    fn test_export_encrypted_project_clears_mcp_and_design_ai_tables() {
+        let conn = crate::db::init_in_memory_database().unwrap();
+        conn.execute_batch(
+            "
+            INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
+            VALUES ('I1', 'I1', 'Anna', 'Weber', 'F', '{}'),
+                   ('I2', 'I2', 'Bruno', 'Weber', 'M', '{}');
+
+            INSERT INTO design_documents (
+                id, name, root_person_id, document_kind, growth_direction, lineage_policy,
+                routing_style, enable_line_bridges, card_density_profile, card_config_json,
+                created_at, updated_at
+            )
+            VALUES (
+                'doc_export', 'ExportTest', 'I1', 'master', 'bottom_up', 'patrilinear',
+                'orthogonal_bus', 1, 'standard', '{}', '2026-12-19T00:00:00Z', '2026-12-19T00:00:00Z'
+            );
+
+            INSERT INTO design_ai_token_map (document_id, entity_kind, real_id, token_id, created_at)
+            VALUES ('doc_export', 'person', 'I1', 'n1', '2026-12-19T00:00:00Z');
+
+            INSERT INTO mcp_token_map (entity_kind, real_id, token_id, created_at)
+            VALUES ('person', 'I1', 'p1', '2026-12-19T00:00:00Z'),
+                   ('person', 'I2', 'p2', '2026-12-19T00:00:00Z');
+
+            INSERT INTO mcp_audit_log (
+                timestamp, client_profile_id, client_profile_name, tool_name, tier_used,
+                records_returned, redacted_living_count, redacted_resn_count, status, detail
+            )
+            VALUES (
+                '2026-12-19T00:00:00Z', 'prof_test', 'TestClient', 'tree_get_anonymized_overview',
+                'tier1_anonymized_analytics', 1, 1, 0, 'ok', 'local audit entry'
+            );
+
+            INSERT INTO ai_staging_proposals (
+                id, proposal_kind, client_profile_name, tier_used, provenance_flag,
+                target_real_id, title, rationale, payload_json, status, created_at
+            )
+            VALUES (
+                'prop_export_1', 'anomaly_fix', 'TestClient', 'tier2_pseudonymized_domain',
+                'ai_draft', 'I1', 'Fix date', 'Test rationale', '{}', 'pending', '2026-12-19T00:00:00Z'
+            );
+            ",
+        )
+        .unwrap();
+
+        let export_path =
+            std::env::temp_dir().join(format!("lg_mcp_export_test_{}.lgproj", uuid::Uuid::new_v4().simple()));
+        let decrypted_db_path =
+            std::env::temp_dir().join(format!("lg_mcp_decrypt_test_{}.db", uuid::Uuid::new_v4().simple()));
+        let password = "TestExportPassword!";
+
+        export_encrypted_project(&conn, &export_path, password).unwrap();
+        let decrypted_bytes = decrypt_project_to_temp_db(&export_path, password).unwrap();
+        fs::write(&decrypted_db_path, &decrypted_bytes).unwrap();
+
+        let dec_conn = Connection::open(&decrypted_db_path).unwrap();
+        for table in [
+            "design_ai_token_map",
+            "mcp_token_map",
+            "mcp_audit_log",
+            "ai_staging_proposals",
+        ] {
+            let count: i64 = dec_conn
+                .query_row(&format!("SELECT COUNT(*) FROM {}", table), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(count, 0, "Exportierte .lgproj-DB darf keine Zeilen in {} enthalten", table);
+        }
+        let indi_count: i64 = dec_conn
+            .query_row("SELECT COUNT(*) FROM individuals", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(indi_count, 2, "Stammdaten müssen im Export erhalten bleiben");
+
+        drop(dec_conn);
+        let _ = fs::remove_file(&export_path);
+        let _ = fs::remove_file(&decrypted_db_path);
+    }
+
+    #[test]
+    fn test_mcp_token_map_synced_on_rename_and_merge() {
+        let mut conn = crate::db::init_in_memory_database().unwrap();
+        conn.execute_batch(
+            "
+            INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
+            VALUES ('I1', 'I1', 'Target', 'Weber', 'M', '{}'),
+                   ('I2', 'I2', 'Source', 'Weber', 'M', '{}'),
+                   ('I3', 'I3', 'RenameMe', 'Weber', 'F', '{}');
+
+            INSERT INTO mcp_token_map (entity_kind, real_id, token_id, created_at)
+            VALUES ('person', 'I2', 'p1', '2026-12-19T00:00:00Z'),
+                   ('person', 'I3', 'p2', '2026-12-19T00:00:00Z');
+            ",
+        )
+        .unwrap();
+
+        // Rename sync: I3 -> I3_NEW
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        rename_person_design_references(&conn, "I3", "I3_NEW").unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let renamed_tok: String = conn
+            .query_row(
+                "SELECT token_id FROM mcp_token_map WHERE entity_kind = 'person' AND real_id = 'I3_NEW'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(renamed_tok, "p2");
+
+        // Merge sync: I2 -> I1 (I1 hat noch kein Token -> übernimmt p1, I2 entfernt)
+        let tx = conn.transaction().unwrap();
+        reconcile_design_on_person_merge(&tx, "I1", "I2").unwrap();
+        tx.commit().unwrap();
+
+        let merged_tok: String = conn
+            .query_row(
+                "SELECT token_id FROM mcp_token_map WHERE entity_kind = 'person' AND real_id = 'I1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(merged_tok, "p1");
+        let old_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM mcp_token_map WHERE entity_kind = 'person' AND real_id = 'I2'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(old_count, 0);
     }
 }
