@@ -21,6 +21,7 @@ export interface AiPlacementRules {
   compactParentChildDistance: boolean;
   respectPinnedElements: boolean;
   allowedSubtreeScaleRange: [number, number];
+  treatSubtreesAsRigidBlocks?: boolean;
 }
 
 export type AiTargetZoneShapeDto =
@@ -56,6 +57,8 @@ export interface AiSubtreeSpec {
   currentScale: number;
   currentX: number;
   currentY: number;
+  localBox?: AiBox2D;
+  pivot?: [number, number];
   localName?: string;
 }
 
@@ -192,6 +195,7 @@ export interface AiImportValidationReport {
   appliedNodes: number;
   appliedEdges: number;
   skippedPinnedCount: number;
+  skippedRigidSubtreeItems?: number;
   unknownTokenCount: number;
   newUnplacedPersonCount: number;
   overlapCount: number;
@@ -376,7 +380,11 @@ export function generateCompanionAiPrompt(envelope: LgAiEnvelopeV1, jsonFileName
 4. **Linienbrücken & Kreuzungen minimieren (\`minimizeEdgeBridges: ${r.minimizeEdgeBridges}\`):** Ordne Zweige/Geschwister so an und liefere orthogonale/saubere \`solution.edgeWaypoints\`, dass möglichst wenige Linienkreuzungen entstehen.
 5. **Geringe Eltern-Kind-Abstände (\`compactParentChildDistance: ${r.compactParentChildDistance}\`):** Direkte Nachfahren möglichst räumlich nah an ihrer Eltern-Kachel positionieren.
 6. **Manuelle Pins respektieren (\`respectPinnedElements: ${r.respectPinnedElements}\`):** Elemente mit \`isPinned: true\` dürfen nicht verschoben werden.
-7. **Moderate Skalierung:** Teilbaum-Skalierung im Bereich \`[${r.allowedSubtreeScaleRange[0]}, ${r.allowedSubtreeScaleRange[1]}]\`.
+7. **Moderate Skalierung:** Teilbaum-Skalierung im Bereich \`[${r.allowedSubtreeScaleRange[0]}, ${r.allowedSubtreeScaleRange[1]}]\`.${
+    r.treatSubtreesAsRigidBlocks
+      ? `\n8. **Feste Subtree-Blöcke (\`treatSubtreesAsRigidBlocks: true\`):** Eingebettete Teilbäume (\`subtrees\` mit \`displayMode !== "master"\`) wurden bereits separat optimiert und sind **starre Blöcke** mit den gemessenen Maßen \`localBox\` (\`x, y, w, h\`) und Ankerpunkt \`pivot\`. Positioniere und skaliere diese Stämme **ausschließlich** über \`solution.subtreePlacements\` (z. B. jeder Stamm in seiner eigenen Baum-Silhouette). Verändere **niemals** interne \`groups\`, \`nodes\` oder \`edges\` dieser eingebetteten Teilbäume (sie werden beim Re-Import sonst ignoriert).`
+      : ''
+  }
 
 ## Empfohlenes Vorgehen für Coding-Agenten (bei 300–1.000+ Kacheln)
 Berechne Koordinaten **nicht manuell im Text**, sondern nutze bzw. verfeinere ein Python-Skript (\`shapely\`, \`networkx\`, \`numpy\`, \`scipy\` – siehe \`scripts/ai-layout-optimizer/optimize_lgai.py\`):

@@ -498,9 +498,25 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   1. Execute `test_zero_pii_export_strips_all_canaries` and assert that none of the canary names, places, XREFs, custom group keys, zone names, or filenames appear in the serialized `.lgai.json`.
   2. Execute `test_token_stability_and_lgproj_sanitization` across repeated exports, a newly added descendant, `reset_document_tokens`, and an encrypted `.lgproj` roundtrip.
   3. Execute `test_rehydration_respects_pins_and_reports_violations` with modified group/card placements, edge waypoints, an out-of-bounds group, a move attempt on a pinned card, and an embedded PNG background.
+  4. Execute `test_rigid_subtree_blocks_preserve_internal_layout_and_apply_mount_transform` with `treat_subtrees_as_rigid_blocks = true` on a master + mounted subtree bundle.
 - **Expected Result:**
   * Zero canary substrings appear in `zero_pii` output; tokens remain stable across iterations and are empty (`0` rows) in decrypted `.lgproj` snapshots.
   * Pinned elements retain their original offsets; movable elements, waypoints, and backgrounds are re-hydrated; out-of-bounds/overlap violations are accurately reported.
+  * With `treat_subtrees_as_rigid_blocks = true`, internal subtree group/card/waypoint rules remain 100% unchanged (`skipped_rigid_subtree_items == 3`), while `subtree_mounts.auto_transform` and `target_zone_id` update cleanly.
+
+#### TC-DSG-009: Strictly Local Direct AI Execution, Loopback Guard & Hardware Advisor
+- **Traceability:** [REQ-DSG-009](./REQ.md#req-dsg-009-strictly-local-direct-ai-layout-execution-hardware-advisor--1-click-setup-127001) -> [SPEC-DSG-009](./SPEC.md#spec-dsg-009---req-dsg-009)
+- **Test Type:** Unit & Integration Test (`design_ai_local::tests::*`, `LocalAiSettingsPane.vue`)
+- **Objective:** Verify strict loopback-only URL validation, hardware-tier recommendation using exclusively curated EU/US models (no Chinese models), disk-space warnings, and collision-free native Rust tree-silhouette placement.
+- **Preconditions:** None (pure deterministic unit tests in `design_ai_local.rs`).
+- **Test Steps:**
+  1. Execute `test_loopback_guard_rejects_non_localhost` and `test_ollama_default_endpoint_config` verifying `DEFAULT_OLLAMA_ENDPOINT` (`http://127.0.0.1:11434`), custom local Ollama ports, binary resolution, and rejection of cloud URLs, LAN IPs (`192.168.1.10`, `10.0.0.5`), HTTPS, and userinfo-spoofed URLs.
+  2. Execute `test_hardware_model_recommendation_no_china` across high (24 GB), medium (12 GB), compact (8 GB) VRAM profiles and low disk space (6 GB free).
+  3. Execute `test_native_tree_silhouette_optimizer_zero_overlaps` on a 2-branch graph (30 cards) and assert 2 generated tree contours, 30 placed cards, generated waypoints, and `0` pairwise overlaps.
+  4. Execute `test_native_optimizer_rigid_subtree_blocks_collision_free` on a master + 2 embedded subtrees with `treat_subtrees_as_rigid_blocks = true`.
+- **Expected Result:**
+  * All non-loopback endpoints are rejected; all curated models belong exclusively to EU/US providers; low disk space triggers a warning and fallback model; native optimizer achieves `0` card overlaps.
+  * Rigid embedded subtrees are placed collision-free solely via `subtree_placements`, leaving all internal subtree nodes, groups, and edges untouched.
 
 ---
 
@@ -725,6 +741,7 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **DSG** | [REQ-DSG-006](./REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition) | [SPEC-DSG-006](./SPEC.md#spec-dsg-006---req-dsg-006) | **TC-DSG-006** | Unit & Integration Test (Rust / Vue) | 100% |
 | **DSG** | [REQ-DSG-007](./REQ.md#req-dsg-007-encrypted-project-export--import-lgproj) | [SPEC-DSG-007](./SPEC.md#spec-dsg-007---req-dsg-007) | **TC-DSG-007** | Unit & Integration Test (Crypto / DB) | 100% |
 | **DSG** | [REQ-DSG-008](./REQ.md#req-dsg-008-zero-pii-ai-layout-exchange--re-hydration-lgaijson) | [SPEC-DSG-008](./SPEC.md#spec-dsg-008---req-dsg-008) | **TC-DSG-008** | Unit & Integration Test (Zero-PII Bridge / DB) | 100% |
+| **DSG** | [REQ-DSG-009](./REQ.md#req-dsg-009-strictly-local-direct-ai-layout-execution-hardware-advisor--1-click-setup-127001) | [SPEC-DSG-009](./SPEC.md#spec-dsg-009---req-dsg-009) | **TC-DSG-009** | Unit Test (Loopback Guard / Hardware / Optimizer) | 100% |
 | **IMP** | [REQ-IMP-001](./REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x) | [SPEC-IMP-001](./SPEC.md#spec-imp-001---req-imp-001) | **TC-IMP-001** | Unit & Integration Test (Parser / GEDZIP) | 100% |
 | **IMP** | [REQ-IMP-002](./REQ.md#req-imp-002-smart-gedcom-staging--matching) | [SPEC-IMP-002](./SPEC.md#spec-imp-002---req-imp-002) | **TC-IMP-002** | Unit Test (Staging Engine) | 100% |
 | **IMP** | [REQ-IMP-003](./REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) | [SPEC-IMP-003](./SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge / RESN Guard) | 100% |

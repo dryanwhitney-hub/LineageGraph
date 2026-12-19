@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DesignStudioStore } from '../../composables/useDesignStudioStore';
+import { useLocalAiSettings } from '../../composables/useLocalAiSettings';
 import type { CardDisplayConfig, DesignCardConfig } from '../../types/design';
 import type {
   CardDensityProfile,
@@ -22,7 +23,47 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'card-config-changed', cfg: DesignCardConfig): void;
   (e: 'open-ai-exchange', tab: 'export' | 'import'): void;
+  (e: 'open-local-ai-settings'): void;
+  (e: 'local-ai-applied'): void;
 }>();
+
+const localAi = useLocalAiSettings();
+const localAiPrompt = ref('');
+const localAiGenerateTrees = ref(true);
+const localAiRigidSubtrees = ref(true);
+const hasEmbeddedSubtrees = computed(
+  () => (scene.value?.subtreeFrames?.length ?? 0) > 0
+);
+
+async function handleRunLocalAi() {
+  if (!localAi.isLocalAiReady.value || !localAiPrompt.value.trim()) return;
+  const rep = await props.store.runLocalAiLayoutPass({
+    endpointUrl: localAi.endpointUrl.value,
+    modelId: localAi.effectiveModelId.value,
+    userPrompt: localAiPrompt.value.trim(),
+    privacyMode: localAi.localPrivacyMode.value,
+    forceGenerateTrees: localAiGenerateTrees.value,
+    treatSubtreesAsRigidBlocks: hasEmbeddedSubtrees.value && localAiRigidSubtrees.value,
+  });
+  if (rep) {
+    emit('local-ai-applied');
+  }
+}
+
+watch(
+  () => props.store.activeInspectorTab.value,
+  tab => {
+    if (tab === 'zones') {
+      localAi.checkEngine();
+    }
+  }
+);
+
+onMounted(() => {
+  if (props.store.activeInspectorTab.value === 'zones') {
+    localAi.checkEngine();
+  }
+});
 
 const { t } = useI18n();
 
@@ -247,7 +288,7 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
         :title="t('design_tt_tab_zones')"
         @click="selectTab('zones')"
       >
-        🎯
+        ✨
       </button>
       <button
         type="button"
@@ -284,7 +325,7 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
             :title="t('design_tt_tab_zones')"
             @click="selectTab('zones')"
           >
-            <span>🎯</span>
+            <span>✨</span>
             <span class="tab-label">{{ t('design_dock_tab_zones') }}</span>
           </button>
           <button
@@ -692,6 +733,86 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
               >
                 📥 {{ t('design_ai_dock_import_btn') }}
               </button>
+            </div>
+          </section>
+
+          <section class="dock-section local-ai-direct-card">
+            <div class="section-head">
+              <h4>🔒 {{ t('local_ai_dock_title') }}</h4>
+              <button
+                type="button"
+                class="dock-link-btn"
+                :title="t('local_ai_open_settings_btn')"
+                @click="emit('open-local-ai-settings')"
+              >
+                ⚙️
+              </button>
+            </div>
+
+            <div v-if="localAi.isLocalAiReady.value" class="local-ai-ready-box">
+              <div class="local-ai-meta-line">
+                <span class="local-dot online"></span>
+                <span>{{ localAi.effectiveModelId.value }}</span>
+              </div>
+              <textarea
+                v-model="localAiPrompt"
+                rows="3"
+                class="dock-textarea"
+                :placeholder="t('local_ai_dock_prompt_placeholder')"
+                :disabled="store.isRunningLocalAi.value"
+              ></textarea>
+              <label class="single-check">
+                <input v-model="localAiGenerateTrees" type="checkbox" />
+                <span>{{ t('local_ai_dock_gen_trees') }}</span>
+              </label>
+              <label
+                v-if="hasEmbeddedSubtrees"
+                class="single-check"
+                :title="t('design_ai_rigid_subtrees_tt')"
+              >
+                <input v-model="localAiRigidSubtrees" type="checkbox" />
+                <span>🧱 {{ t('design_ai_rigid_subtrees_label') }}</span>
+              </label>
+              <button
+                type="button"
+                class="dock-btn primary full-width"
+                :disabled="store.isRunningLocalAi.value || !localAiPrompt.trim()"
+                @click="handleRunLocalAi"
+              >
+                {{
+                  store.isRunningLocalAi.value
+                    ? `⏳ ${t('local_ai_dock_running')}`
+                    : `✨ ${t('local_ai_dock_run_btn')}`
+                }}
+              </button>
+              <p v-if="store.lastLocalAiRun.value" class="status-note">
+                <strong>{{ store.lastLocalAiRun.value.aiRationale }}</strong><br />
+                {{ t('design_ai_metric_overlaps') }}: {{ store.lastLocalAiRun.value.report.overlapCount }} ·
+                {{ t('design_ai_metric_oob') }}: {{ store.lastLocalAiRun.value.report.outOfBoundsCount }} ·
+                {{ t('design_ai_metric_crossings') }}: {{ store.lastLocalAiRun.value.report.estimatedEdgeCrossings }}
+              </p>
+            </div>
+
+            <div v-else class="local-ai-offline-box">
+              <p class="hint-note">{{ t('local_ai_dock_offline_hint') }}</p>
+              <div class="btn-row">
+                <button
+                  type="button"
+                  class="dock-btn full-width"
+                  @click="emit('open-local-ai-settings')"
+                >
+                  ⚙️ {{ t('local_ai_open_settings_btn') }}
+                </button>
+                <button
+                  type="button"
+                  class="dock-btn"
+                  :disabled="localAi.isCheckingEngine.value"
+                  :title="t('local_ai_check_btn')"
+                  @click="localAi.checkEngine()"
+                >
+                  🔄
+                </button>
+              </div>
             </div>
           </section>
 
@@ -1165,13 +1286,13 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
 }
 
 .dock-tab {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 5px 6px;
+  gap: 3px;
+  padding: 5px 5px;
   border: 1px solid #ddd2c2;
   border-radius: 6px;
   background: #fffdf9;
@@ -1707,6 +1828,64 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
 .solver-card {
   background: #fffcf7;
   border-color: #fed7aa;
+}
+
+.local-ai-direct-card {
+  background: #f6fdf9;
+  border-color: #bbf7d0;
+}
+
+.local-ai-ready-box,
+.local-ai-offline-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.local-ai-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #166534;
+}
+
+.local-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.local-dot.online {
+  background: #16a34a;
+}
+
+.dock-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-family: inherit;
+  resize: vertical;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.dock-link-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.dock-link-btn:hover {
+  background: rgba(15, 23, 42, 0.08);
 }
 
 .solver-progress-box {

@@ -9,7 +9,7 @@ LineageGraph and remain subject to their respective original licenses.
 
 Summary:
 - Production npm packages: 72
-- Rust crates (Cargo):     539
+- Rust crates (Cargo):     551
 
 Weak Copyleft (MPL-2.0) Source Availability Notice:
 The following components are licensed under the Mozilla Public License 2.0
@@ -1728,7 +1728,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-PART 2: RUST CRATE DEPENDENCIES (539)
+PART 2: RUST CRATE DEPENDENCIES (551)
 ================================================================================
 
 --------------------------------------------------------------------------------
@@ -2792,6 +2792,18 @@ Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed
 
 --------------------------------------------------------------------------------
 Component:  crossbeam-channel (0.5.17) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/crossbeam-rs/crossbeam
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  crossbeam-deque (0.8.8) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/crossbeam-rs/crossbeam
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  crossbeam-epoch (0.9.21) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/crossbeam-rs/crossbeam
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
@@ -4552,6 +4564,12 @@ express Statement of Purpose.
 Component:  dyn-clone (1.0.20) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/dtolnay/dyn-clone
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  either (1.19.0) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/rayon-rs/either
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
 
 --------------------------------------------------------------------------------
@@ -6615,6 +6633,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
+Component:  ntapi (0.4.3) [cargo]
+License:    Apache-2.0 OR MIT
+Source:     https://github.com/MSxDOS/ntapi
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by Apache-2.0 OR MIT.
+
+--------------------------------------------------------------------------------
 Component:  num_enum (0.7.6) [cargo]
 License:    BSD-3-Clause OR MIT OR Apache-2.0
 Source:     https://github.com/illicitonion/num_enum
@@ -7667,6 +7691,18 @@ Source:     https://github.com/rust-windowing/raw-window-handle
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0 OR Zlib.
 
 --------------------------------------------------------------------------------
+Component:  rayon (1.12.0) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/rayon-rs/rayon
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  rayon-core (1.13.0) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/rayon-rs/rayon
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
 Component:  redox_syscall (0.5.18) [cargo]
 License:    MIT
 Source:     https://gitlab.redox-os.org/redox-os/syscall
@@ -8659,6 +8695,34 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+Component:  sysinfo (0.33.1) [cargo]
+License:    MIT
+Source:     https://github.com/GuillaumeGomez/sysinfo
+
+[LICENSE]
+The MIT License (MIT)
+
+Copyright (c) 2015 Guillaume Gomez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 --------------------------------------------------------------------------------
 Component:  system-configuration (0.7.0) [cargo]
@@ -10381,6 +10445,12 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 
 --------------------------------------------------------------------------------
+Component:  windows (0.57.0) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/microsoft/windows-rs
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
 Component:  windows (0.62.2) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/microsoft/windows-rs
@@ -10531,6 +10601,12 @@ Source:     https://github.com/microsoft/windows-rs
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
 
 --------------------------------------------------------------------------------
+Component:  windows-core (0.57.0) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/microsoft/windows-rs
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
 Component:  windows-core (0.62.2) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/microsoft/windows-rs
@@ -10543,7 +10619,19 @@ Source:     https://github.com/microsoft/windows-rs
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
 
 --------------------------------------------------------------------------------
+Component:  windows-implement (0.57.0) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/microsoft/windows-rs
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
 Component:  windows-implement (0.60.2) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/microsoft/windows-rs
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  windows-interface (0.57.0) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/microsoft/windows-rs
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
@@ -10568,6 +10656,12 @@ Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed
 
 --------------------------------------------------------------------------------
 Component:  windows-registry (0.6.1) [cargo]
+License:    MIT OR Apache-2.0
+Source:     https://github.com/microsoft/windows-rs
+Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.
+
+--------------------------------------------------------------------------------
+Component:  windows-result (0.1.2) [cargo]
 License:    MIT OR Apache-2.0
 Source:     https://github.com/microsoft/windows-rs
 Notice:     No separate LICENSE/NOTICE file bundled in package archive; governed by MIT OR Apache-2.0.

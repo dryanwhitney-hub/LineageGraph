@@ -623,11 +623,11 @@ Ermöglicht das automatisierte Platzieren großer Stammbäume (300–1.000+ Pers
 
 **Voraussetzungen je Einsatzart:**
 * **Online-Coding-Agent (nur `Strict Zero-PII`):** Account bei einem Coding-fähigen KI-Dienst (z. B. Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral oder Cursor); empfohlen wird zusätzlich **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) für große Bäume.
-* **100 % Lokale Offline-KI:** Lokal installierte KI-Engine (**Ollama** oder **LM Studio** auf dem eigenen Rechner) mit geeignetem Modell (z. B. Mistral Small 3.x, Devstral, Gemma 3 oder Phi-4) sowie optional Python 3.10+ für den beiliegenden Referenz-Optimierer (`scripts/ai-layout-optimizer/optimize_lgai.py`).
+* **100 % Lokale Offline-KI (direkt in LineageGraph):** Lokal installiertes **Ollama** (`http://127.0.0.1:11434`, Standardport frei lokal anpassbar) mit einem kuratierten europäischen/US-Modell (z. B. Mistral Small 3.1, Devstral, Gemma 3, Phi-4 oder Mistral 7B). Der entkoppelte `.lgai.json`-Datei-Workflow (Stufe 1) bleibt darüber hinaus unabhängig von Ollama mit jedem externen oder lokalen Tool nutzbar.
 * **KI-Hintergrundbilder (optional):** Lokales **ComfyUI** oder Grafikprogramm (z. B. Inkscape) zur Nutzung des exportierten `.lgai.wireframe.svg`.
 
 #### Wie bediene ich sie?
-1. Öffnen Sie im Design Studio im rechten Inspektor den Reiter **🎯 Zielzonen & Masken** und klicken Sie im Bereich **🤖 KI-Layout-Austausch (Zero-PII)** auf **📤 Rohpaket exportieren…**.
+1. Öffnen Sie im Design Studio im rechten Inspektor den Reiter **✨ Layout & KI** und klicken Sie im Bereich **🤖 KI-Layout-Austausch (Zero-PII)** auf **📤 Rohpaket exportieren…**.
 2. Belassen Sie für externe/Online-KIs den Modus auf **Strict Zero-PII (Standard)** und wählen Sie bei Bedarf die Kachelmaß-Rundung (4 px empfohlen) sowie die Begleitdateien (`.lgai.wireframe.svg` und `.lgai.prompt.md`).
 3. Prüfen Sie den Export bei Bedarf direkt über **👁️ Live-Payload-Vorschau anzeigen** und das integrierte Selbstkontroll-Suchfeld (Suche nach einem echten Nachnamen liefert `0 Treffer`).
 4. Speichern Sie das Paket, lassen Sie das Layout extern oder lokal (z. B. mit einem Coding-Agenten oder `optimize_lgai.py`) optimieren – dieser Schritt lässt sich beliebig oft iterativ wiederholen.
@@ -635,6 +635,9 @@ Ermöglicht das automatisierte Platzieren großer Stammbäume (300–1.000+ Pers
 
 #### Was ist das Ergebnis?
 Alle Kacheln, Außenformen, Verbindungslinien-Waypoints und ggf. eingebettete Hintergrundbilder erscheinen sofort mit den echten Personendaten im Design Studio. Zuvor manuell gepinnte Elemente (`📌`) bleiben unverändert geschützt, ein automatischer Undo-Snapshot ermöglicht die sofortige Rücknahme per `Strg+Z`, und später neu ergänzte Nachkommen werden automatisch mit dem Live-Kanten-Router nachgeführt. Beim Teilen des gesamten Projekts als `.lgproj` erhält der Empfänger das fertige Design vollständig (ohne KI-Setup und ohne die lokale Pseudonym-Tabelle).
+
+* **Direkte lokale KI-Steuerung über Ollama (127.0.0.1):** Über **Einstellungen → 🤖 Lokale KI** erkennt LineageGraph automatisch Ihre Grafikkarte (VRAM), RAM und freien Speicherplatz, empfiehlt passende europäische & US-amerikanische Modelle (Mistral Small 3.1, Devstral, Gemma 3, Phi-4, Mistral 7B), hilft beim Start/Installieren von **Ollama** (inkl. automatischer Pfad-Erkennung nach `winget`-Installation ohne Neustart) und lädt Modelle per 1-Klick. Sobald Ollama auf `127.0.0.1` erreichbar ist (Standardport `11434`, lokal frei anpassbar), erscheint im Tab **✨ Layout & KI** zusätzlich die Box **🔒 Direkte lokale KI**, über die Sie Layout-Wünsche direkt als Textanweisung eingeben können (ohne Python-Pflicht dank eingebautem nativem Rust-Optimierer). Externe Cloud-Adressen werden dabei technisch strikt blockiert.
+* **Modularer Baukasten-Workflow (Einzelstamm → Gesamtbaum):** Bei sehr großen Familien können Sie einzelne Stämme zuerst isoliert im Zweig-Modus per KI (Datei-Workflow oder lokale Direkt-KI) in ihre eigene Baum-Silhouette optimieren und anschließend im Master einbetten – gespeicherte Kanten-Waypoints werden im Master automatisch koordinatengenau mitgeführt. Aktivieren Sie beim anschließenden Master-Export bzw. in der lokalen Direkt-KI die Option **🧱 Eingebettete Teilbäume als feste Blöcke behandeln**, damit die KI Ihre einzeln optimierten Stämme innen unverändert lässt und im Gesamtstammbaum ausschließlich als ganze Blöcke anordnet und moderat skaliert.
 
 ---
 

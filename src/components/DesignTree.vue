@@ -42,7 +42,7 @@ const emit = defineEmits<{
   (e: 'select', person: Person | null): void;
   (e: 'clear-selection'): void;
   (e: 'select-proband', personId: string): void;
-  (e: 'open-settings'): void;
+  (e: 'open-settings', tab?: 'trees' | 'local_ai'): void;
   (e: 'open-details', personId: string): void;
   (e: 'update-card-config', config: DesignCardConfig): void;
   (e: 'update-design-config', config: {
@@ -236,6 +236,8 @@ onUnmounted(() => {
         :focus-person="pid => { focusPersonIfVisible(pid, Boolean(isDetailsOpen)); }"
         @card-config-changed="onCardConfigChanged"
         @open-ai-exchange="openAiExchangeModal"
+        @open-local-ai-settings="emit('open-settings', 'local_ai')"
+        @local-ai-applied="handleAiLayoutImported"
       />
 
       <DesignCanvas

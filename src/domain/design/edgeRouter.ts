@@ -490,6 +490,20 @@ function pointNearAabb(pt: [number, number], aabb: { minX: number; minY: number;
 /**
  * Erstellt die Payload für das globale Rust-A*-Obstacle-Routing (Ebene 2).
  */
+function shiftCustomWaypointsForOwnerDoc(
+  rawWaypoints: [number, number][] | undefined,
+  ownerDocId: string,
+  masterDocId: string,
+  embeddedContourShiftByDocId: Map<string, { dx: number; dy: number }>
+): [number, number][] {
+  if (!rawWaypoints || rawWaypoints.length === 0) return [];
+  const emb =
+    ownerDocId !== masterDocId ? embeddedContourShiftByDocId.get(ownerDocId) : undefined;
+  const dx = emb?.dx || 0;
+  const dy = emb?.dy || 0;
+  return rawWaypoints.map(p => [p[0] + dx, p[1] + dy] as [number, number]);
+}
+
 export function buildGlobalRoutingRequest(
   bundle: DesignTreeBundle,
   layout: ContourLayoutOutput
@@ -612,7 +626,12 @@ export function buildGlobalRoutingRequest(
       target_anchors: targetAnchors,
       growth_direction: direction,
       routing_style: routingStyle,
-      custom_waypoints: (wp?.customWaypoints || []).map(p => [p[0], p[1]] as [number, number]),
+      custom_waypoints: shiftCustomWaypointsForOwnerDoc(
+        wp?.customWaypoints,
+        conn.ownerDoc.id,
+        masterDoc.id,
+        layout.embeddedContourShiftByDocId
+      ),
       is_pinned: Boolean(wp?.isPinned),
       ignore_obstacle_ids: Array.from(ignoreIds),
       lane_offset_delta: wp?.laneOffsetDelta || 0,
@@ -878,7 +897,12 @@ export function routeSceneEdges(
     const chEndY = cBand ? (d === -1 ? cBand.bottomY : cBand.topY) : busY;
     const channelKey = `${parentLevel}->${childLevel}`;
 
-    const customWps = (waypoint?.customWaypoints || []).map(p => [p[0], p[1]] as [number, number]);
+    const customWps = shiftCustomWaypointsForOwnerDoc(
+      waypoint?.customWaypoints,
+      conn.ownerDoc.id,
+      masterDoc.id,
+      layout.embeddedContourShiftByDocId
+    );
     const useLevel2Global =
       conn.ownerDoc.id === masterDoc.id &&
       (isTransformedSubtreeTarget ||

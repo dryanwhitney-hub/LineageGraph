@@ -229,6 +229,7 @@ def optimize_envelope(envelope: Dict[str, Any], force_generate_trees: bool = Fal
     rules = envelope.get("rules", {})
     gap = max(6.0, float(rules.get("minCardGapPx", 10.0)))
     respect_pins = bool(rules.get("respectPinnedElements", True))
+    rigid_subtrees = bool(rules.get("treatSubtreesAsRigidBlocks", False))
     scale_range = rules.get("allowedSubtreeScaleRange", [0.75, 1.15])
     min_scale = max(0.35, float(scale_range[0]))
     max_scale = min(1.5, float(scale_range[1]))
@@ -243,13 +244,35 @@ def optimize_envelope(envelope: Dict[str, Any], force_generate_trees: bool = Fal
 
     node_by_id = {n["id"]: n for n in nodes}
     group_by_id = {g["id"]: g for g in groups}
+    subtree_by_id = {s["id"]: s for s in subtrees}
+    master_st_id = next((s["id"] for s in subtrees if s.get("displayMode") == "master"), "st1")
+
+    def resolve_subtree_local_box(st_id: str) -> Tuple[float, float, float, float, float, float]:
+        st = subtree_by_id.get(st_id)
+        if st and st.get("localBox"):
+            lb = st["localBox"]
+            if float(lb.get("w", 0)) > 1.0 and float(lb.get("h", 0)) > 1.0:
+                piv = st.get("pivot") or [float(lb["x"]) + float(lb["w"]) * 0.5, float(lb["y"]) + float(lb["h"]) * 0.5]
+                return (float(lb["x"]), float(lb["y"]), float(lb["w"]), float(lb["h"]), float(piv[0]), float(piv[1]))
+        st_nodes = [n for n in nodes if n["ownerSubtreeId"] == st_id]
+        if st_nodes:
+            min_x = min(float(n["currentPos"]["x"]) for n in st_nodes)
+            min_y = min(float(n["currentPos"]["y"]) for n in st_nodes)
+            max_x = max(float(n["currentPos"]["x"]) + float(n["w"]) * float(n["currentPos"].get("scale", 1.0)) for n in st_nodes)
+            max_y = max(float(n["currentPos"]["y"]) + float(n["h"]) * float(n["currentPos"].get("scale", 1.0)) for n in st_nodes)
+            w, h = max(1.0, max_x - min_x), max(1.0, max_y - min_y)
+            return (min_x, min_y, w, h, min_x + w * 0.5, min_y + h * 0.5)
+        return (0.0, 0.0, 260.0, 180.0, 130.0, 90.0)
 
     # Subtree-Partitionierung ermitteln (entweder mehrere Stämme oder ein Gesamtbaum)
     owner_groups: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for g in groups:
         owner_groups[g["ownerSubtreeId"]].append(g)
 
-    active_subtree_ids = [st["id"] for st in subtrees if owner_groups.get(st["id"])]
+    active_subtree_ids = [
+        st["id"] for st in subtrees
+        if owner_groups.get(st["id"]) or (rigid_subtrees and st.get("displayMode") != "master" and st.get("localBox"))
+    ]
     if not active_subtree_ids and groups:
         active_subtree_ids = sorted(owner_groups.keys())
 
@@ -260,12 +283,16 @@ def optimize_envelope(envelope: Dict[str, Any], force_generate_trees: bool = Fal
     if existing_shapes and not force_generate_trees:
         outer_shapes_out = json.loads(json.dumps(existing_shapes))
     else:
-        # Pro Stamm eine proportional zur Personenanzahl bemessene Baum-Silhouette erzeugen
+        # Pro Stamm eine proportional zur Personenanzahl bzw. Blockgröße bemessene Baum-Silhouette erzeugen
         weights = []
         total_area_needed = 0.0
         for st_id in active_subtree_ids:
-            st_nodes = [n for n in nodes if n["ownerSubtreeId"] == st_id]
-            area = sum((n["w"] + gap) * (n["h"] + gap) for n in st_nodes)
+            if rigid_subtrees and st_id != master_st_id:
+                _, _, bw, bh, _, _ = resolve_subtree_local_box(st_id)
+                area = max((bw + gap * 4.0) * (bh + gap * 4.0) * 1.85, 80000.0)
+            else:
+                st_nodes = [n for n in nodes if n["ownerSubtreeId"] == st_id]
+                area = sum((n["w"] + gap) * (n["h"] + gap) for n in st_nodes)
             total_area_needed += max(area, 40000.0)
             weights.append(math.sqrt(max(area, 40000.0)))
 
@@ -315,6 +342,7 @@ def optimize_envelope(envelope: Dict[str, Any], force_generate_trees: bool = Fal
             zone_for_subtree[st_id] = outer_shapes_out[idx % len(outer_shapes_out)]
 
     # Platzierungs-Ergebnisse sammeln
+    subtree_placements: List[Dict[str, Any]] = []
     group_placements: List[Dict[str, Any]] = []
     node_placements: List[Dict[str, Any]] = []
     node_final_box: Dict[str, Tuple[float, float, float, float]] = {}
@@ -340,6 +368,68 @@ def optimize_envelope(envelope: Dict[str, Any], force_generate_trees: bool = Fal
 
         ys = [p[1] for p in poly]
         poly_min_y, poly_max_y = min(ys), max(ys)
+
+        # Starre Subtree-Blöcke ausschließlich über subtreePlacements bewegen/skalieren
+        if rigid_subtrees and st_id != master_st_id:
+            st_spec = subtree_by_id.get(st_id, {})
+            lb_x, lb_y, lb_w, lb_h, piv_x, piv_y = resolve_subtree_local_box(st_id)
+            if st_spec.get("isPinned") and respect_pins:
+                cur_x = float(st_spec.get("currentX", 0.0))
+                cur_y = float(st_spec.get("currentY", 0.0))
+                cur_sc = max(0.1, float(st_spec.get("currentScale", 1.0)))
+                for n in nodes:
+                    if n["ownerSubtreeId"] == st_id:
+                        wx = piv_x + cur_x + (float(n["currentPos"]["x"]) - piv_x) * cur_sc
+                        wy = piv_y + cur_y + (float(n["currentPos"]["y"]) - piv_y) * cur_sc
+                        nsc = float(n["currentPos"].get("scale", 1.0)) * cur_sc
+                        node_final_box[n["id"]] = (wx, wy, float(n["w"]) * nsc, float(n["h"]) * nsc)
+                continue
+
+            lcx, lcy = lb_x + lb_w * 0.5, lb_y + lb_h * 0.5
+            xs = [p[0] for p in poly]
+            poly_min_x, poly_max_x = min(xs), max(xs)
+            chosen: Optional[Tuple[float, float, float]] = None
+            for step in range(13):
+                t = step / 12.0
+                s = max(0.3, min(max_scale, max(min_scale, min(max_scale, 1.0)) * (1.0 - t) + min_scale * t))
+                sw, sh = lb_w * s, lb_h * s
+                for si in range(37):
+                    frac_y = si / 36.0
+                    y_top = poly_min_y + gap + frac_y * max(0.0, poly_max_y - poly_min_y - sh - gap * 2.0)
+                    y_bot = y_top + sh
+                    if y_bot > poly_max_y - gap:
+                        continue
+                    chord = safe_chord_for_band(poly, y_top, y_bot, margin=gap)
+                    if chord and (chord[1] - chord[0]) >= sw:
+                        chosen = ((chord[0] + chord[1]) * 0.5, y_top + sh * 0.5, s)
+                        break
+                if chosen is not None:
+                    break
+
+            if chosen is None:
+                fit_s = max(0.3, min(max_scale, min((poly_max_x - poly_min_x - gap * 2.0) / max(1.0, lb_w),
+                                                    (poly_max_y - poly_min_y - gap * 2.0) / max(1.0, lb_h))))
+                target_cx, target_cy, final_scale = (poly_min_x + poly_max_x) * 0.5, (poly_min_y + poly_max_y) * 0.5, fit_s
+            else:
+                target_cx, target_cy, final_scale = chosen
+
+            tx = target_cx - piv_x - (lcx - piv_x) * final_scale
+            ty = target_cy - piv_y - (lcy - piv_y) * final_scale
+            subtree_placements.append({
+                "id": st_id,
+                "targetZoneId": z["id"],
+                "x": round(tx, 2),
+                "y": round(ty, 2),
+                "scale": round(final_scale, 3),
+                "rotationDeg": 0.0,
+            })
+            for n in nodes:
+                if n["ownerSubtreeId"] == st_id:
+                    wx = piv_x + tx + (float(n["currentPos"]["x"]) - piv_x) * final_scale
+                    wy = piv_y + ty + (float(n["currentPos"]["y"]) - piv_y) * final_scale
+                    nsc = float(n["currentPos"].get("scale", 1.0)) * final_scale
+                    node_final_box[n["id"]] = (wx, wy, float(n["w"]) * nsc, float(n["h"]) * nsc)
+            continue
 
         st_groups = owner_groups[st_id]
         by_level: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
@@ -512,15 +602,21 @@ def optimize_envelope(envelope: Dict[str, Any], force_generate_trees: bool = Fal
         if not placed_for_st:
             print(f"[Warnung] Stamm {st_id}: Außenform '{z['id']}' war selbst bei Skalierung {chosen_scale:.2f} knapp. Bitte Fläche vergrößern oder --generate-trees nutzen.")
 
-    # Kreuzungsarme orthogonale Edge-Waypoints berechnen
+    # Kreuzungsarme orthogonale Edge-Waypoints berechnen (interne Kanten starrer Subtrees unberührt lassen)
     edge_waypoints: List[Dict[str, Any]] = []
     lane_counter_by_band: Dict[int, int] = defaultdict(int)
     for e in edges:
         if e.get("isPinned") and respect_pins:
             continue
-        p_box = node_final_box.get(e["fromNodeId"])
         grp = group_by_id.get(e["toGroupId"])
-        if not p_box or not grp:
+        if not grp:
+            continue
+        if rigid_subtrees:
+            from_node = node_by_id.get(e["fromNodeId"])
+            if from_node and from_node["ownerSubtreeId"] != master_st_id and grp["ownerSubtreeId"] != master_st_id:
+                continue
+        p_box = node_final_box.get(e["fromNodeId"])
+        if not p_box:
             continue
         child_boxes = [node_final_box[mid] for mid in grp["memberNodeIds"] if mid in node_final_box]
         if not child_boxes:
@@ -549,7 +645,7 @@ def optimize_envelope(envelope: Dict[str, Any], force_generate_trees: bool = Fal
 
     envelope["solution"] = {
         "outerShapes": outer_shapes_out,
-        "subtreePlacements": [],
+        "subtreePlacements": subtree_placements,
         "groupPlacements": group_placements,
         "nodePlacements": node_placements,
         "edgeWaypoints": edge_waypoints,
@@ -571,16 +667,24 @@ def evaluate_solution(envelope: Dict[str, Any]) -> Dict[str, Any]:
 
     node_by_id = {n["id"]: n for n in envelope.get("nodes", [])}
     placed_map = {p["id"]: p for p in sol.get("nodePlacements", [])}
+    st_spec_map = {s["id"]: s for s in envelope.get("subtrees", [])}
+    st_place_map = {p["id"]: p for p in sol.get("subtreePlacements", [])}
     boxes: List[Tuple[str, float, float, float, float]] = []
     for n in envelope.get("nodes", []):
         p = placed_map.get(n["id"])
         if p:
-            sc = float(p.get("scale", 1.0))
-            boxes.append((n["id"], float(p["x"]), float(p["y"]), float(n["w"]) * sc, float(n["h"]) * sc))
+            nx, ny, sc = float(p["x"]), float(p["y"]), float(p.get("scale", 1.0))
         else:
-            sc = float(n["currentPos"].get("scale", 1.0))
-            boxes.append((n["id"], float(n["currentPos"]["x"]), float(n["currentPos"]["y"]),
-                          float(n["w"]) * sc, float(n["h"]) * sc))
+            nx, ny, sc = float(n["currentPos"]["x"]), float(n["currentPos"]["y"]), float(n["currentPos"].get("scale", 1.0))
+        sp = st_place_map.get(n.get("ownerSubtreeId"))
+        if sp:
+            st = st_spec_map.get(n.get("ownerSubtreeId"), {})
+            piv = st.get("pivot") or [nx, ny]
+            st_sc = max(0.1, float(sp.get("scale", 1.0)))
+            nx = float(piv[0]) + float(sp["x"]) + (nx - float(piv[0])) * st_sc
+            ny = float(piv[1]) + float(sp["y"]) + (ny - float(piv[1])) * st_sc
+            sc *= st_sc
+        boxes.append((n["id"], nx, ny, float(n["w"]) * sc, float(n["h"]) * sc))
 
     overlaps = 0
     for i in range(len(boxes)):

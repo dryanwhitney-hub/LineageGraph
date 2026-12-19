@@ -48,6 +48,8 @@ pub struct AiPlacementRules {
     pub compact_parent_child_distance: bool,
     pub respect_pinned_elements: bool,
     pub allowed_subtree_scale_range: [f64; 2],
+    #[serde(default)]
+    pub treat_subtrees_as_rigid_blocks: bool,
 }
 
 impl Default for AiPlacementRules {
@@ -61,6 +63,7 @@ impl Default for AiPlacementRules {
             compact_parent_child_distance: true,
             respect_pinned_elements: true,
             allowed_subtree_scale_range: [0.75, 1.15],
+            treat_subtrees_as_rigid_blocks: false,
         }
     }
 }
@@ -100,6 +103,10 @@ pub struct AiSubtreeSpec {
     pub current_x: f64,
     #[serde(default)]
     pub current_y: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_box: Option<AiBox2D>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_name: Option<String>,
 }
@@ -301,6 +308,18 @@ pub struct MeasuredSubtreeInput {
     pub current_scale: f64,
     pub current_x: f64,
     pub current_y: f64,
+    #[serde(default)]
+    pub local_x: f64,
+    #[serde(default)]
+    pub local_y: f64,
+    #[serde(default)]
+    pub width: f64,
+    #[serde(default)]
+    pub height: f64,
+    #[serde(default)]
+    pub pivot_x: f64,
+    #[serde(default)]
+    pub pivot_y: f64,
     pub local_name: Option<String>,
 }
 
@@ -398,6 +417,8 @@ pub struct AiImportValidationReport {
     pub applied_nodes: usize,
     pub applied_edges: usize,
     pub skipped_pinned_count: usize,
+    #[serde(default)]
+    pub skipped_rigid_subtree_items: usize,
     pub unknown_token_count: usize,
     pub new_unplaced_person_count: usize,
     pub overlap_count: usize,
@@ -666,6 +687,8 @@ pub fn build_design_ai_envelope(
         current_scale: 1.0,
         current_x: 0.0,
         current_y: 0.0,
+        local_box: None,
+        pivot: None,
         local_name: if is_local_full {
             Some(root_doc.name.clone())
         } else {
@@ -688,6 +711,21 @@ pub fn build_design_ai_envelope(
                 .or_default()
                 .push(st_tok.clone());
         }
+        let local_box = if st.width > 0.0 && st.height > 0.0 {
+            Some(AiBox2D {
+                x: round_coord(st.local_x),
+                y: round_coord(st.local_y),
+                w: round_dim(st.width, grid),
+                h: round_dim(st.height, grid),
+            })
+        } else {
+            None
+        };
+        let pivot = if st.width > 0.0 && st.height > 0.0 {
+            Some([round_coord(st.pivot_x), round_coord(st.pivot_y)])
+        } else {
+            None
+        };
         subtrees_out.push(AiSubtreeSpec {
             id: st_tok,
             anchor_node_id: anchor_tok,
@@ -704,6 +742,8 @@ pub fn build_design_ai_envelope(
             }),
             current_x: round_coord(st.current_x),
             current_y: round_coord(st.current_y),
+            local_box,
+            pivot,
             local_name: if is_local_full {
                 st.local_name.clone()
             } else {
@@ -1262,9 +1302,60 @@ fn validate_ai_import_internal(
     let mut applied_nodes = 0usize;
     let mut applied_edges = 0usize;
     let mut skipped_pinned_count = 0usize;
+    let mut skipped_rigid_subtree_items = 0usize;
     let mut unknown_token_count = 0usize;
 
+    let rigid_subtrees = envelope.rules.treat_subtrees_as_rigid_blocks;
+
+    // Owner-Dokument-Lookup für Rigid-Subtree-Schutz
+    let mut group_owner_by_real: HashMap<String, String> = HashMap::new();
+    for cg in &req.current_groups {
+        group_owner_by_real.insert(cg.group_key.clone(), cg.owner_document_id.clone());
+    }
+    for g in &envelope.groups {
+        if let (Some(real_gk), Some(real_doc)) = (
+            reverse_tokens.get(&("group".to_string(), g.id.clone())),
+            reverse_tokens.get(&("subtree".to_string(), g.owner_subtree_id.clone())),
+        ) {
+            group_owner_by_real
+                .entry(real_gk.clone())
+                .or_insert_with(|| real_doc.clone());
+        }
+    }
+
+    let mut node_owner_by_real: HashMap<String, String> = HashMap::new();
+    for cn in &req.current_nodes {
+        node_owner_by_real.insert(cn.person_id.clone(), cn.owner_document_id.clone());
+    }
+    for n in &envelope.nodes {
+        if let (Some(real_pid), Some(real_doc)) = (
+            reverse_tokens.get(&("person".to_string(), n.id.clone())),
+            reverse_tokens.get(&("subtree".to_string(), n.owner_subtree_id.clone())),
+        ) {
+            node_owner_by_real
+                .entry(real_pid.clone())
+                .or_insert_with(|| real_doc.clone());
+        }
+    }
+
+    let mut edge_owner_by_real: HashMap<String, String> = HashMap::new();
+    for ce in &req.current_edges {
+        edge_owner_by_real.insert(ce.edge_key.clone(), ce.owner_document_id.clone());
+    }
+    for e in &envelope.edges {
+        if let Some(real_ek) = reverse_tokens.get(&("edge".to_string(), e.id.clone())) {
+            if !edge_owner_by_real.contains_key(real_ek) {
+                if let Some(real_gk) = reverse_tokens.get(&("group".to_string(), e.to_group_id.clone())) {
+                    if let Some(owner) = group_owner_by_real.get(real_gk) {
+                        edge_owner_by_real.insert(real_ek.clone(), owner.clone());
+                    }
+                }
+            }
+        }
+    }
+
     // Subtree-Platzierungen prüfen
+    let mut subtree_placement_by_tok: HashMap<String, &AiSubtreePlacement> = HashMap::new();
     for sp in &envelope.solution.subtree_placements {
         if !sp.x.is_finite() || !sp.y.is_finite() || !sp.scale.is_finite() {
             errors.push(format!("Ungültige Koordinaten bei Subtree '{}'.", sp.id));
@@ -1276,6 +1367,7 @@ fn validate_ai_import_internal(
                     skipped_pinned_count += 1;
                 } else {
                     applied_subtrees += 1;
+                    subtree_placement_by_tok.insert(sp.id.clone(), sp);
                 }
             }
             None => unknown_token_count += 1,
@@ -1297,7 +1389,13 @@ fn validate_ai_import_internal(
         }
         match reverse_tokens.get(&("group".to_string(), gp.id.clone())) {
             Some(real_gk) => {
-                if pinned_groups.contains(real_gk) && envelope.rules.respect_pinned_elements {
+                let owner_doc_id = group_owner_by_real
+                    .get(real_gk)
+                    .map(|s| s.as_str())
+                    .unwrap_or(req.document_id.as_str());
+                if rigid_subtrees && owner_doc_id != req.document_id.as_str() {
+                    skipped_rigid_subtree_items += 1;
+                } else if pinned_groups.contains(real_gk) && envelope.rules.respect_pinned_elements {
                     skipped_pinned_count += 1;
                 } else {
                     applied_groups += 1;
@@ -1324,7 +1422,13 @@ fn validate_ai_import_internal(
         }
         match reverse_tokens.get(&("person".to_string(), np.id.clone())) {
             Some(real_pid) => {
-                if pinned_persons.contains(real_pid) && envelope.rules.respect_pinned_elements {
+                let owner_doc_id = node_owner_by_real
+                    .get(real_pid)
+                    .map(|s| s.as_str())
+                    .unwrap_or(req.document_id.as_str());
+                if rigid_subtrees && owner_doc_id != req.document_id.as_str() {
+                    skipped_rigid_subtree_items += 1;
+                } else if pinned_persons.contains(real_pid) && envelope.rules.respect_pinned_elements {
                     skipped_pinned_count += 1;
                 } else {
                     applied_nodes += 1;
@@ -1349,7 +1453,13 @@ fn validate_ai_import_internal(
         }
         match reverse_tokens.get(&("edge".to_string(), ew.id.clone())) {
             Some(real_ek) => {
-                if pinned_edges.contains(real_ek) && envelope.rules.respect_pinned_elements {
+                let owner_doc_id = edge_owner_by_real
+                    .get(real_ek)
+                    .map(|s| s.as_str())
+                    .unwrap_or(req.document_id.as_str());
+                if rigid_subtrees && owner_doc_id != req.document_id.as_str() {
+                    skipped_rigid_subtree_items += 1;
+                } else if pinned_edges.contains(real_ek) && envelope.rules.respect_pinned_elements {
                     skipped_pinned_count += 1;
                 } else {
                     applied_edges += 1;
@@ -1419,10 +1529,13 @@ fn validate_ai_import_internal(
         .filter_map(|s| s.target_zone_id.clone().map(|z| (s.id.clone(), z)))
         .collect();
 
-    // Effektive Kachel-Boxen berechnen
+    let subtree_spec_by_tok: HashMap<String, &AiSubtreeSpec> =
+        envelope.subtrees.iter().map(|s| (s.id.clone(), s)).collect();
+
+    // Effektive Kachel-Boxen berechnen (inkl. Rigid-Subtree-Transformation falls aktiv)
     let mut eval_boxes: Vec<(String, f64, f64, f64, f64, Option<String>)> = Vec::new();
     for node in &envelope.nodes {
-        let (nx, ny, nscale) = if let Some(&(px, py, sc)) = placed_node_pos_by_tok.get(&node.id) {
+        let (mut nx, mut ny, mut nscale) = if let Some(&(px, py, sc)) = placed_node_pos_by_tok.get(&node.id) {
             (px, py, sc)
         } else if let Some(&(gx, gy, _)) = placed_group_pos_by_tok.get(&node.group_id) {
             let orig_box = group_by_tok.get(&node.group_id).map(|g| &g.current_box);
@@ -1440,6 +1553,18 @@ fn validate_ai_import_internal(
                 node.current_pos.scale,
             )
         };
+
+        if let Some(sp) = subtree_placement_by_tok.get(&node.owner_subtree_id) {
+            let st_spec = subtree_spec_by_tok.get(&node.owner_subtree_id);
+            let [piv_x, piv_y] = st_spec
+                .and_then(|s| s.pivot)
+                .unwrap_or([nx, ny]);
+            let st_sc = sp.scale.clamp(0.1, 10.0);
+            nx = piv_x + sp.x + (nx - piv_x) * st_sc;
+            ny = piv_y + sp.y + (ny - piv_y) * st_sc;
+            nscale *= st_sc;
+        }
+
         let eff_zone = placed_group_pos_by_tok
             .get(&node.group_id)
             .and_then(|g| g.2.clone())
@@ -1523,6 +1648,13 @@ fn validate_ai_import_internal(
         ));
     }
 
+    if skipped_rigid_subtree_items > 0 {
+        warnings.push(format!(
+            "{} interne Subtree-Einträge wurden gemäß Block-Schutz (treatSubtreesAsRigidBlocks) übersprungen; eingebettete Stämme blieben innen unverändert.",
+            skipped_rigid_subtree_items
+        ));
+    }
+
     let report = AiImportValidationReport {
         valid: errors.is_empty(),
         document_matched,
@@ -1533,6 +1665,7 @@ fn validate_ai_import_internal(
         applied_nodes,
         applied_edges,
         skipped_pinned_count,
+        skipped_rigid_subtree_items,
         unknown_token_count,
         new_unplaced_person_count: new_unplaced_person_ids.len(),
         overlap_count,
@@ -1573,6 +1706,7 @@ pub fn apply_design_ai_import(
     let envelope = &validated.envelope;
     let reverse = &validated.reverse_tokens;
     let respect_pins = envelope.rules.respect_pinned_elements;
+    let rigid_subtrees = envelope.rules.treat_subtrees_as_rigid_blocks;
     let now = Utc::now().to_rfc3339();
 
     // 1. Zielzonen / Außenformen re-hydrieren (bestehende updaten, neue von KI ergänzen)
@@ -1713,6 +1847,9 @@ pub fn apply_design_ai_import(
             .get(real_gk)
             .cloned()
             .unwrap_or_else(|| bundle.root_document.id.clone());
+        if rigid_subtrees && owner_doc_id != bundle.root_document.id {
+            continue;
+        }
         let doc = if owner_doc_id == bundle.root_document.id {
             &mut bundle.root_document
         } else if let Some(sub) = bundle.sub_documents.get_mut(&owner_doc_id) {
@@ -1801,6 +1938,9 @@ pub fn apply_design_ai_import(
                     .cloned()
             })
             .unwrap_or_else(|| bundle.root_document.id.clone());
+        if rigid_subtrees && owner_doc_id != bundle.root_document.id {
+            continue;
+        }
 
         let (grp_x, grp_y) = real_gk
             .as_ref()
@@ -1890,7 +2030,17 @@ pub fn apply_design_ai_import(
         let owner_doc_id = edge_meta_by_real
             .get(real_ek)
             .map(|e| e.owner_document_id.clone())
+            .or_else(|| {
+                env_edge_by_tok
+                    .get(&ew.id)
+                    .and_then(|e| reverse.get(&("group".to_string(), e.to_group_id.clone())))
+                    .and_then(|gk| group_owner_by_real.get(gk))
+                    .cloned()
+            })
             .unwrap_or_else(|| bundle.root_document.id.clone());
+        if rigid_subtrees && owner_doc_id != bundle.root_document.id {
+            continue;
+        }
         let doc = if owner_doc_id == bundle.root_document.id {
             &mut bundle.root_document
         } else if let Some(sub) = bundle.sub_documents.get_mut(&owner_doc_id) {
@@ -2383,5 +2533,286 @@ mod tests {
         // Waypoints und Hintergrundbild wurden übernommen
         assert_eq!(result.bundle.root_document.edge_waypoints.len(), 1);
         assert!(result.bundle.root_document.bg_asset_id.is_some());
+    }
+
+    #[test]
+    fn test_rigid_subtree_blocks_preserve_internal_layout_and_apply_mount_transform() {
+        let (mut conn, master_id) = seed_test_db();
+        let sub_id = "doc_sub_branch_alpha".to_string();
+        let sub_grp_key = format!("{}::grp_I_ClaraSecret_1915", sub_id);
+        let sub_edge_key = format!("I_ClaraSecret_1915-->{}", sub_grp_key);
+
+        // Einzeln voroptimierter Subtree mit eigenen Gruppen-, Kachel- und Waypoint-Regeln
+        let sub_doc = DesignDocumentDto {
+            id: sub_id.clone(),
+            name: "Zweig Clara".to_string(),
+            root_person_id: "I_ClaraSecret_1915".to_string(),
+            document_kind: "subtree".to_string(),
+            growth_direction: "bottom_up".to_string(),
+            lineage_policy: "patrilinear".to_string(),
+            routing_style: "orthogonal_bus".to_string(),
+            enable_line_bridges: true,
+            card_density_profile: "standard".to_string(),
+            card_config_json: "{}".to_string(),
+            card_display_config: None,
+            bg_asset_id: None,
+            bg_config_json: None,
+            placement_settings: design_repo::PlacementSettingsDto::default(),
+            known_person_ids: vec![
+                "I_ClaraSecret_1915".to_string(),
+                "I_LukasNew_1945".to_string(),
+            ],
+            target_zones: vec![],
+            created_at: Utc::now().to_rfc3339(),
+            updated_at: Utc::now().to_rfc3339(),
+            person_rules: vec![PersonDesignRuleDto {
+                person_id: "I_LukasNew_1945".to_string(),
+                is_hidden: false,
+                custom_group_key: None,
+                level_offset: 0,
+                implex_active_parent_id: None,
+                split_children_by_marriage: false,
+                layout_override: LayoutOverrideDto {
+                    offset_x: 42.0,
+                    offset_y: -18.0,
+                    rotation_deg: 0.0,
+                    scale: 1.0,
+                    is_pinned: false,
+                },
+                needs_review: false,
+                review_reason: None,
+                auto_placed_at: None,
+            }],
+            group_rules: vec![GroupDesignRuleDto {
+                group_key: sub_grp_key.clone(),
+                anchor_parent_id: Some("I_ClaraSecret_1915".to_string()),
+                max_columns_per_row: Some(3),
+                relative_delta_x: 0.0,
+                dock_target_group_key: None,
+                custom_member_ids: None,
+                level_override: None,
+                detach_from_level_band: true,
+                target_zone_id: None,
+                auto_transform: Some(Transform2DDto {
+                    x: 222.0,
+                    y: 333.0,
+                    rotation_deg: 0.0,
+                    scale: 1.0,
+                }),
+                layout_override: LayoutOverrideDto::default(),
+            }],
+            subtree_mounts: vec![],
+            edge_waypoints: vec![EdgeWaypointRuleDto {
+                edge_key: sub_edge_key.clone(),
+                parent_person_id: "I_ClaraSecret_1915".to_string(),
+                lane_offset_delta: 0.0,
+                vertical_channel_delta_x: 0.0,
+                bus_offset_delta: 0.0,
+                custom_waypoints: vec![[250.0, 420.0], [250.0, 380.0], [310.0, 380.0]],
+                is_pinned: false,
+            }],
+        };
+        design_repo::save_design_document(&mut conn, sub_doc, true).unwrap();
+
+        // Subtree im Master einhängen
+        let mut master_doc = design_repo::load_design_document(&conn, &master_id).unwrap();
+        master_doc
+            .subtree_mounts
+            .push(design_repo::SubtreeMountRuleDto {
+                anchor_person_id: "I_ClaraSecret_1915".to_string(),
+                sub_document_id: sub_id.clone(),
+                display_mode: "inline".to_string(),
+                relative_delta_x: 0.0,
+                target_zone_id: None,
+                detach_from_level_bands: false,
+                auto_transform: Transform2DDto::default(),
+                layout_override: LayoutOverrideDto::default(),
+            });
+        design_repo::save_design_document(&mut conn, master_doc, true).unwrap();
+
+        // Export mit aktiviertem Block-Schutz (treat_subtrees_as_rigid_blocks = true)
+        let mut req = sample_export_req(&master_id);
+        req.rules = Some(AiPlacementRules {
+            treat_subtrees_as_rigid_blocks: true,
+            ..Default::default()
+        });
+        req.subtrees.push(MeasuredSubtreeInput {
+            sub_document_id: sub_id.clone(),
+            anchor_person_id: "I_ClaraSecret_1915".to_string(),
+            parent_document_id: master_id.clone(),
+            display_mode: "inline".to_string(),
+            node_count: 2,
+            generation_span: 2,
+            is_pinned: false,
+            current_zone_id: None,
+            current_scale: 1.0,
+            current_x: 0.0,
+            current_y: 0.0,
+            local_x: 200.0,
+            local_y: 300.0,
+            width: 320.0,
+            height: 240.0,
+            pivot_x: 360.0,
+            pivot_y: 420.0,
+            local_name: Some("Zweig Clara".to_string()),
+        });
+        req.groups.push(MeasuredGroupInput {
+            group_key: sub_grp_key.clone(),
+            owner_document_id: sub_id.clone(),
+            anchor_parent_id: Some("I_ClaraSecret_1915".to_string()),
+            level: 3,
+            member_ids: vec!["I_LukasNew_1945".to_string()],
+            max_columns_per_row: Some(3),
+            is_pinned: false,
+            current_zone_id: None,
+            x: 222.0,
+            y: 333.0,
+            width: 170.0,
+            height: 70.0,
+        });
+        req.nodes.push(MeasuredNodeInput {
+            person_id: "I_LukasNew_1945".to_string(),
+            group_key: sub_grp_key.clone(),
+            owner_document_id: sub_id.clone(),
+            level: 3,
+            sibling_order: 0,
+            width: 170.0,
+            height: 70.0,
+            is_capsule: false,
+            is_pinned: false,
+            x: 264.0,
+            y: 315.0,
+            scale: 1.0,
+            slot_local_x: 0.0,
+            slot_local_y: 0.0,
+            local_label: None,
+        });
+        req.edges.push(MeasuredEdgeInput {
+            edge_key: sub_edge_key.clone(),
+            owner_document_id: sub_id.clone(),
+            parent_person_id: "I_ClaraSecret_1915".to_string(),
+            target_group_key: sub_grp_key.clone(),
+            is_pinned: false,
+            current_waypoints: vec![[250.0, 420.0], [250.0, 380.0], [310.0, 380.0]],
+        });
+
+        let mut env = build_design_ai_envelope(&conn, &req).unwrap();
+        assert!(env.rules.treat_subtrees_as_rigid_blocks);
+        let sub_spec = env
+            .subtrees
+            .iter()
+            .find(|s| s.display_mode == "inline")
+            .expect("Subtree-Spec muss exportiert sein");
+        assert!(sub_spec.local_box.is_some());
+        assert_eq!(sub_spec.pivot, Some([360.0, 420.0]));
+
+        let sub_tok = sub_spec.id.clone();
+        let sub_grp_tok = env
+            .groups
+            .iter()
+            .find(|g| g.owner_subtree_id == sub_tok)
+            .unwrap()
+            .id
+            .clone();
+        let sub_node_tok = env
+            .nodes
+            .iter()
+            .find(|n| n.owner_subtree_id == sub_tok)
+            .unwrap()
+            .id
+            .clone();
+        let sub_edge_tok = env
+            .edges
+            .iter()
+            .find(|e| e.to_group_id == sub_grp_tok)
+            .unwrap()
+            .id
+            .clone();
+
+        // KI liefert Subtree-Mount-Transform UND versucht fälschlicherweise innere Subtree-Elemente zu ändern
+        env.solution.subtree_placements.push(AiSubtreePlacement {
+            id: sub_tok,
+            target_zone_id: Some(env.outer_shapes[0].id.clone()),
+            x: 120.0,
+            y: -45.0,
+            scale: 0.9,
+            rotation_deg: 0.0,
+        });
+        env.solution.group_placements.push(AiGroupPlacement {
+            id: sub_grp_tok,
+            target_zone_id: None,
+            x: 999.0,
+            y: 999.0,
+            max_columns_per_row: Some(1),
+            detach_from_level_band: true,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        });
+        env.solution.node_placements.push(AiNodePlacement {
+            id: sub_node_tok,
+            x: 888.0,
+            y: 888.0,
+            scale: 0.5,
+            rotation_deg: 0.0,
+        });
+        env.solution.edge_waypoints.push(AiEdgeWaypointSolution {
+            id: sub_edge_tok,
+            waypoints: vec![[1.0, 1.0], [2.0, 2.0]],
+        });
+
+        let import_req = AiImportRequest {
+            document_id: master_id.clone(),
+            envelope_json: serde_json::to_string(&env).unwrap(),
+            current_nodes: req.nodes.clone(),
+            current_groups: req.groups.clone(),
+            current_edges: req.edges.clone(),
+            canvas: Some(req.canvas.clone()),
+        };
+
+        let result = apply_design_ai_import(&mut conn, &import_req).unwrap();
+        assert!(result.report.valid);
+        assert_eq!(result.report.applied_subtrees, 1);
+        assert_eq!(result.report.skipped_rigid_subtree_items, 3);
+
+        // Master-Mount wurde sauber aktualisiert
+        let mount = result
+            .bundle
+            .root_document
+            .subtree_mounts
+            .iter()
+            .find(|m| m.sub_document_id == sub_id)
+            .unwrap();
+        assert!((mount.auto_transform.x - 120.0).abs() < 1e-6);
+        assert!((mount.auto_transform.y - (-45.0)).abs() < 1e-6);
+        assert!((mount.auto_transform.scale - 0.9).abs() < 1e-6);
+        assert_eq!(mount.target_zone_id.as_deref(), Some("zone_geheim_krone"));
+
+        // Innere Subtree-Regeln sind zu 100 % unverändert geblieben!
+        let persisted_sub = result.bundle.sub_documents.get(&sub_id).unwrap();
+        let grp_rule = persisted_sub
+            .group_rules
+            .iter()
+            .find(|g| g.group_key == sub_grp_key)
+            .unwrap();
+        assert!((grp_rule.auto_transform.as_ref().unwrap().x - 222.0).abs() < 1e-6);
+        assert_eq!(grp_rule.max_columns_per_row, Some(3));
+
+        let person_rule = persisted_sub
+            .person_rules
+            .iter()
+            .find(|p| p.person_id == "I_LukasNew_1945")
+            .unwrap();
+        assert!((person_rule.layout_override.offset_x - 42.0).abs() < 1e-6);
+        assert!((person_rule.layout_override.offset_y - (-18.0)).abs() < 1e-6);
+
+        let edge_rule = persisted_sub
+            .edge_waypoints
+            .iter()
+            .find(|e| e.edge_key == sub_edge_key)
+            .unwrap();
+        assert_eq!(
+            edge_rule.custom_waypoints,
+            vec![[250.0, 420.0], [250.0, 380.0], [310.0, 380.0]]
+        );
     }
 }

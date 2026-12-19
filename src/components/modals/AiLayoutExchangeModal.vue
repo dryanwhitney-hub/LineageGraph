@@ -27,6 +27,11 @@ const privacyMode = ref<AiPrivacyMode>('zero_pii');
 const dimensionRoundingPx = ref<0 | 4 | 8>(4);
 const includeWireframeSvg = ref(true);
 const includeCompanionPrompt = ref(true);
+const treatSubtreesAsRigidBlocks = ref(true);
+
+const hasEmbeddedSubtrees = computed(
+  () => (props.store.sceneGraph.value?.subtreeFrames?.length ?? 0) > 0
+);
 
 const isBusy = ref(false);
 const previewEnvelope = ref<LgAiEnvelopeV1 | null>(null);
@@ -46,6 +51,10 @@ const currentExportOptions = computed<AiExportOptions>(() => ({
   dimensionRoundingPx: dimensionRoundingPx.value,
   includeWireframeSvg: includeWireframeSvg.value,
   includeCompanionPrompt: includeCompanionPrompt.value,
+  rules: {
+    treatSubtreesAsRigidBlocks:
+      hasEmbeddedSubtrees.value && treatSubtreesAsRigidBlocks.value,
+  },
 }));
 
 const piiSearchMatchCount = computed<number | null>(() => {
@@ -77,7 +86,7 @@ watch(
   }
 );
 
-watch([privacyMode, dimensionRoundingPx], () => {
+watch([privacyMode, dimensionRoundingPx, treatSubtreesAsRigidBlocks], () => {
   if (props.open && showPreviewPanel.value) {
     refreshPreview();
   }
@@ -254,6 +263,13 @@ async function handleApplyImport() {
             </div>
           </div>
 
+          <div v-if="hasEmbeddedSubtrees" class="ai-field-group">
+            <label class="ai-check" :title="t('design_ai_rigid_subtrees_tt')">
+              <input v-model="treatSubtreesAsRigidBlocks" type="checkbox" />
+              <span>🧱 {{ t('design_ai_rigid_subtrees_label') }}</span>
+            </label>
+          </div>
+
           <div class="ai-preview-bar">
             <button
               type="button"
@@ -344,6 +360,9 @@ async function handleApplyImport() {
               </span>
               <span v-if="importReport.hasBackgroundImage" class="ai-pill info">
                 🖼️ {{ t('design_ai_report_bg_detected') }}
+              </span>
+              <span v-if="(importReport.skippedRigidSubtreeItems ?? 0) > 0" class="ai-pill info">
+                🧱 {{ t('design_ai_report_rigid_protected', { count: importReport.skippedRigidSubtreeItems }) }}
               </span>
             </div>
 

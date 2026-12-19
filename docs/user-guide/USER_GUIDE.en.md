@@ -604,11 +604,11 @@ Enables AI-assisted placement of very large family trees (300–1,000+ persons a
 
 **Prerequisites by usage mode:**
 * **Cloud Coding Agent (`Strict Zero-PII` only):** Account for a coding-capable AI service (e.g., Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral, or Cursor); **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) is recommended for large trees.
-* **100 % Local Offline AI:** Locally installed AI engine (**Ollama** or **LM Studio**) with a suitable model (e.g., Mistral Small 3.x, Devstral, Gemma 3, or Phi-4), plus optional Python 3.10+ for the bundled reference optimizer (`scripts/ai-layout-optimizer/optimize_lgai.py`).
+* **100 % Local Offline AI (direct in LineageGraph):** Locally installed **Ollama** (`http://127.0.0.1:11434`, local port configurable) with a curated European/US model (e.g., Mistral Small 3.1, Devstral, Gemma 3, Phi-4, or Mistral 7B). The decoupled `.lgai.json` file workflow remains engine-independent and works with any external or local tool.
 * **AI Background Images (optional):** Local **ComfyUI** or a vector graphics tool (e.g., Inkscape) using the exported `.lgai.wireframe.svg`.
 
 #### How do I use it?
-1. Open the right inspector in Design Studio, switch to the **🎯 Target Zones & Masks** tab, and click **📤 Export Bundle…** in the **🤖 AI Layout Exchange (Zero-PII)** card.
+1. Open the right inspector in Design Studio, switch to the **✨ Layout & AI** tab, and click **📤 Export Bundle…** in the **🤖 AI Layout Exchange (Zero-PII)** card.
 2. Keep **Strict Zero-PII (Default)** for external/online AIs, choose the desired dimension rounding (4 px recommended), and toggle companion files (`.lgai.wireframe.svg` and `.lgai.prompt.md`).
 3. Optionally open **👁️ Show Live Payload Preview** and use the built-in self-check search box (searching a real surname returns `0 matches`).
 4. Save the bundle and optimize it externally or locally (e.g., via a coding agent or `optimize_lgai.py`); you can repeat this roundtrip iteratively as many times as needed.
@@ -616,6 +616,9 @@ Enables AI-assisted placement of very large family trees (300–1,000+ persons a
 
 #### What is the result?
 All cards, outer shapes, edge waypoints, and optional AI background images appear immediately with real person data in Design Studio. Manually pinned items (`📌`) remain untouched, an automatic Undo snapshot lets you revert with `Ctrl+Z`, and newly added descendants continue to be routed live by the built-in edge router. Sharing the full project via `.lgproj` includes the complete finished design for the recipient (with zero AI setup needed and without exporting your local pseudonym map).
+
+* **Direct Local AI Execution via Ollama (127.0.0.1):** Under **Settings → 🤖 Local AI**, LineageGraph automatically detects your GPU (VRAM), RAM, and free disk space, recommends suitable European & US models (Mistral Small 3.1, Devstral, Gemma 3, Phi-4, Mistral 7B), assists with starting/installing **Ollama** (including automatic Windows path resolution after `winget` installation without restarting), and supports 1-click model downloads. Whenever Ollama is reachable on `127.0.0.1` (default port `11434`, configurable locally), Design Studio's **✨ Layout & AI** tab unlocks the **🔒 Direct Local AI** prompt card for iterative natural-language adjustments (powered by a built-in native Rust tree-silhouette optimizer requiring no Python). External internet or LAN hosts are strictly blocked in code.
+* **Modular Building-Block Workflow (Single Branch → Master):** For very large families, you can first optimize individual branches in isolation (Subtree Mode) via file exchange or direct local AI, and then mount them into the master chart—saved subtree edge waypoints automatically shift in sync with the mounted subtree. When subsequently optimizing the master chart, enable **🧱 Treat embedded subtrees as rigid blocks** in the export dialog or direct local AI card so each pre-optimized branch remains untouched inside and is positioned/scaled only as a whole block in the master.
 
 ---
 

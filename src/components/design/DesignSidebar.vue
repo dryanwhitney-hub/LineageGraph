@@ -560,7 +560,7 @@ async function executeCryptoAction() {
           :title="t('design_tt_tb_dock_zones')"
           @click="openDockTab('zones')"
         >
-          🎯 {{ t('design_dock_tab_zones') }}
+          ✨ {{ t('design_dock_tab_zones') }}
         </button>
 
         <button

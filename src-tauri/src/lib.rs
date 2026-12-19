@@ -10,6 +10,7 @@ pub mod design_repo;
 pub mod design_solver;
 pub mod design_router;
 pub mod design_ai_bridge;
+pub mod design_ai_local;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -5573,6 +5574,91 @@ fn reset_design_ai_tokens(
     design_ai_bridge::reset_document_tokens(&conn, &document_id)
 }
 
+fn local_ai_pull_cancel_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    static FLAG: std::sync::OnceLock<std::sync::Arc<std::sync::atomic::AtomicBool>> =
+        std::sync::OnceLock::new();
+    FLAG.get_or_init(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)))
+        .clone()
+}
+
+#[tauri::command]
+async fn detect_local_ai_hardware() -> Result<design_ai_local::LocalAiHardwareReport, String> {
+    tauri::async_runtime::spawn_blocking(design_ai_local::detect_local_ai_hardware)
+        .await
+        .map_err(|e| format!("Hardware-Erkennung fehlgeschlagen: {}", e))
+}
+
+#[tauri::command]
+async fn check_local_ai_engine(
+    endpoint_url: Option<String>,
+) -> Result<design_ai_local::LocalAiEngineStatus, String> {
+    let ep = endpoint_url
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| design_ai_local::DEFAULT_OLLAMA_ENDPOINT.to_string());
+    design_ai_local::check_local_ai_engine(&ep).await
+}
+
+#[tauri::command]
+async fn install_or_start_local_ai_engine(action: String) -> Result<String, String> {
+    design_ai_local::install_or_start_local_ai_engine(&action).await
+}
+
+#[tauri::command]
+async fn pull_local_ai_model(
+    app: tauri::AppHandle,
+    endpoint_url: Option<String>,
+    model_id: String,
+) -> Result<String, String> {
+    let ep = endpoint_url
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| design_ai_local::DEFAULT_OLLAMA_ENDPOINT.to_string());
+    let flag = local_ai_pull_cancel_flag();
+    design_ai_local::pull_local_ai_model(&ep, &model_id, flag, move |payload| {
+        let _ = app.emit("local-ai-pull-progress", payload);
+    })
+    .await
+}
+
+#[tauri::command]
+fn cancel_local_ai_pull() -> Result<(), String> {
+    local_ai_pull_cancel_flag().store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+async fn delete_local_ai_model(
+    endpoint_url: Option<String>,
+    model_id: String,
+) -> Result<String, String> {
+    let ep = endpoint_url
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| design_ai_local::DEFAULT_OLLAMA_ENDPOINT.to_string());
+    design_ai_local::delete_local_ai_model(&ep, &model_id).await
+}
+
+#[tauri::command]
+async fn run_local_ai_layout_pass(
+    state: State<'_, AppState>,
+    request: design_ai_local::LocalAiLayoutRunRequest,
+) -> Result<design_ai_local::LocalAiLayoutRunResult, String> {
+    let envelope = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        design_ai_bridge::build_design_ai_envelope(&conn, &request.export_request)?
+    };
+
+    let preview_fn = |check_req: &design_ai_bridge::AiImportRequest| {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        design_ai_bridge::preview_design_ai_import(&conn, check_req)
+    };
+    let apply_fn = |_env: design_ai_bridge::LgAiEnvelopeV1,
+                    import_req: design_ai_bridge::AiImportRequest| {
+        let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+        design_ai_bridge::apply_design_ai_import(&mut conn, &import_req)
+    };
+
+    design_ai_local::run_local_ai_layout_pass(apply_fn, preview_fn, envelope, &request).await
+}
+
 #[tauri::command]
 fn export_encrypted_project(
     state: State<'_, AppState>,
@@ -6940,6 +7026,13 @@ pub fn run() {
             preview_design_ai_import,
             apply_design_ai_import,
             reset_design_ai_tokens,
+            detect_local_ai_hardware,
+            check_local_ai_engine,
+            install_or_start_local_ai_engine,
+            pull_local_ai_model,
+            cancel_local_ai_pull,
+            delete_local_ai_model,
+            run_local_ai_layout_pass,
             resolve_review_flag,
             upload_design_media_asset,
             get_design_media_asset,

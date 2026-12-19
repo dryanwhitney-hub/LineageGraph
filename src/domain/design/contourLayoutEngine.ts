@@ -197,6 +197,7 @@ export interface ContourLayoutOutput {
     string,
     { parentDocId: string; localMatrix: AffineMatrix2D; localTransform: Transform2D }
   >;
+  embeddedContourShiftByDocId: Map<string, { dx: number; dy: number }>;
   groupParentConnections: {
     ownerDoc: DesignDocumentModel;
     group: ResolvedGroupNode;
@@ -1231,6 +1232,7 @@ export function computeSynchronizedContourLayout(
       parentEdgeCountByLevelGap: new Map(),
       worldMatrixByDocId: new Map([[masterDoc.id, IDENTITY_AFFINE]]),
       localSubtreeMatrixByDocId: new Map(),
+      embeddedContourShiftByDocId: new Map(),
       groupParentConnections: [],
     };
   }
@@ -1810,6 +1812,7 @@ export function computeSynchronizedContourLayout(
     parentEdgeCountByLevelGap,
     worldMatrixByDocId,
     localSubtreeMatrixByDocId,
+    embeddedContourShiftByDocId,
     groupParentConnections,
   };
 }

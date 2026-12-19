@@ -25,6 +25,7 @@ import type {
 } from '../../composables/usePersons';
 import { useLineageBranches } from '../../composables/useLineageBranches';
 import BranchColorPicker from '../common/BranchColorPicker.vue';
+import LocalAiSettingsPane from './LocalAiSettingsPane.vue';
 import {
   formatBranchRefLabel,
   resolveLineageBranchIndex,
@@ -36,7 +37,7 @@ import thirdPartyLicensesText from '../../../THIRD_PARTY_LICENSES.txt?raw';
 
 const showThirdPartyLicenses = ref(false);
 
-export type SettingsTab = 'general' | 'trees' | 'storage' | 'table_view' | 'research' | 'about';
+export type SettingsTab = 'general' | 'trees' | 'storage' | 'table_view' | 'research' | 'local_ai' | 'about';
 
 export interface DesignConfigState {
   horizontalLaneGap: number;
@@ -1408,6 +1409,16 @@ onBeforeUnmount(() => {
           <button
             type="button"
             role="tab"
+            :aria-selected="activeTab === 'local_ai'"
+            class="settings-nav-item"
+            :class="{ active: activeTab === 'local_ai' }"
+            @click="emit('update:activeTab', 'local_ai')"
+          >
+            🤖 {{ t('settings_tab_local_ai') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
             :aria-selected="activeTab === 'about'"
             class="settings-nav-item settings-nav-item-bottom"
             :class="{ active: activeTab === 'about' }"
@@ -2641,6 +2652,11 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- 5b. Lokale KI (streng 127.0.0.1) -->
+          <div v-if="activeTab === 'local_ai'" class="settings-tab-pane">
+            <LocalAiSettingsPane />
           </div>
 
           <!-- 6. Über LineageGraph & App-Aktualisierung -->

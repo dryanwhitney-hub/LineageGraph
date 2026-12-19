@@ -63,6 +63,7 @@ graph TD
     CAT_DSG --> REQ_DSG_006["REQ-DSG-006: Hierarchical Master/Subtree Layouts"]:::req
     CAT_DSG --> REQ_DSG_007["REQ-DSG-007: Encrypted Project Export/Import"]:::req
     CAT_DSG --> REQ_DSG_008["REQ-DSG-008: Zero-PII AI Layout Exchange (.lgai.json)"]:::req
+    CAT_DSG --> REQ_DSG_009["REQ-DSG-009: Strictly Local Direct AI Execution (127.0.0.1)"]:::req
 
     CAT_IMP --> REQ_IMP_001["REQ-IMP-001: Atomic GEDCOM Full Import"]:::req
     CAT_IMP --> REQ_IMP_002["REQ-IMP-002: GEDCOM Staging & Matching"]:::req
@@ -414,7 +415,18 @@ graph TD
   3. **Stable Local Token Vault (`design_ai_token_map`):** Document-scoped pseudonym mappings persist locally in SQLite across iterative export/import passes (with an explicit token-rotation option) and are automatically stripped from `.lgproj` exports so mappings never leave the local database.
   4. **Validated Re-Hydration & Pin Protection:** Before applying an imported `.lgai.json`, LineageGraph runs a dry-run validation reporting document match, card overlaps, outer-shape boundary violations, estimated edge crossings, protected `isPinned` elements, optional AI-supplied background images (`dataUrl`), and newly added persons flagged with `needs_review = true`.
   5. **Undo & Live Edge Fallback:** Applying an AI layout creates an Undo snapshot, writes positions/zones/waypoints/backgrounds into standard Design Studio tables (fully shareable via `.lgproj`), and keeps the built-in edge router active as a live fallback for subsequent manual edits or newly added descendants.
+  6. **Modular Building-Block Workflow (Subtree → Master):** Individual branches (subtree documents) can be AI-optimized in isolation; when mounted into a master chart, their local `edgeWaypoints` automatically align via `embeddedContourShiftByDocId`. Exporting or running local AI on the master supports `treatSubtreesAsRigidBlocks` (preserving each embedded subtree's internal card positions and waypoints while allowing AI placement/scaling solely via `solution.subtreePlacements` using `localBox` and `pivot`).
 - **Technical Specification:** See [SPEC-DSG-008 in SPEC.md](./SPEC.md#spec-dsg-008---req-dsg-008)
+
+#### REQ-DSG-009: Strictly Local Direct AI Layout Execution, Hardware Advisor & 1-Click Setup (127.0.0.1)
+- **Title & Summary:** Optional direct AI layout assistant inside Design Studio backed strictly by a local **Ollama** loopback instance (`127.0.0.1:11434` default, custom local port configurable), featuring automatic hardware detection, a curated European & US model catalog (excluding Chinese models), 1-click Ollama setup and model management, and an iterative native Rust tree-silhouette optimizer. The decoupled `.lgai.json` workflow (`REQ-DSG-008`) remains completely engine-independent.
+- **Business Value:** Allows power users and privacy-conscious genealogists to refine large tree layouts via natural-language prompts directly inside LineageGraph without ever sending data over the internet or LAN and without requiring external Python setup.
+- **Acceptance Criteria & Business Rules:**
+  1. **Strict Loopback Enforcement:** Every HTTP request in the local AI client is validated against `http://127.0.0.1`, `http://[::1]`, or `http://localhost` (no proxy, no HTTPS/cloud endpoints, no LAN IPs).
+  2. **Hardware Detection & Curated EU/US Catalog:** Detects GPU & exact VRAM (DXGI on Windows without 4 GB WMI cap, `nvidia-smi` fallback, Apple Unified Memory on macOS), system RAM, CPU cores, and free disk space at the model directory, recommending only curated European (Mistral AI) and US (Google, Microsoft) models with a minimum 2 GB disk-space buffer check.
+  3. **Guided Ollama & Model Setup:** Detects Ollama natively via `/api/tags` (with Windows PATH + `%LOCALAPPDATA%\Programs\Ollama\ollama.exe` binary resolution so `winget`-installed Ollama works immediately without restarting LineageGraph), supports starting Ollama locally (`ollama serve`), optional winget installation on user confirmation, streaming 1-click model pull with progress and cancellation, and model deletion.
+  4. **Direct Prompt Execution & Auto-Validation:** Unlocks a prompt card in the Design Studio `zones` tab only when a local engine and model are ready; executes the local LLM for layout directives, runs up to 3 iterations of the native Rust contour/tree-silhouette optimizer validated through `design_ai_bridge`, respects `isPinned` elements, and creates an Undo snapshot before applying.
+- **Technical Specification:** See [SPEC-DSG-009 in SPEC.md](./SPEC.md#spec-dsg-009---req-dsg-009)
 
 ---
 

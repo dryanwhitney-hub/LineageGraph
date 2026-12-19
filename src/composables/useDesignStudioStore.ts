@@ -4276,6 +4276,12 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         current_scale: f.localTransform?.scale ?? 1,
         current_x: f.localTransform?.x ?? 0,
         current_y: f.localTransform?.y ?? 0,
+        local_x: f.x,
+        local_y: f.y,
+        width: f.width,
+        height: f.height,
+        pivot_x: f.pivotX,
+        pivot_y: f.pivotY,
         local_name: includeLocalLabels ? f.subDocumentName : null,
       };
     });
@@ -4368,6 +4374,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
                 compactParentChildDistance: true,
                 respectPinnedElements: true,
                 allowedSubtreeScaleRange: [0.75, 1.15],
+                treatSubtreesAsRigidBlocks: false,
                 ...options.rules,
               }
             : null,
@@ -4551,6 +4558,122 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     }
   }
 
+  const isRunningLocalAi = ref(false);
+  const lastLocalAiRun = ref<{
+    modelUsed: string;
+    aiRationale: string;
+    optimizerEngine: string;
+    iterations: number;
+    report: AiImportValidationReport;
+  } | null>(null);
+
+  async function runLocalAiLayoutPass(params: {
+    endpointUrl: string;
+    modelId: string;
+    userPrompt: string;
+    privacyMode: 'zero_pii' | 'local_full';
+    forceGenerateTrees: boolean;
+    treatSubtreesAsRigidBlocks?: boolean;
+  }): Promise<AiImportValidationReport | null> {
+    if (isRunningLocalAi.value) return null;
+    const doc = await ensureActiveDocSavedForAi();
+    if (!doc) return null;
+
+    isRunningLocalAi.value = true;
+    localDbWriteInFlight++;
+    try {
+      const measured = collectMeasuredSceneGeometryForAi(doc, params.privacyMode === 'local_full');
+      pushUndoSnapshot();
+
+      const res = await invoke<{
+        applyResult: {
+          bundle: DesignTreeBundleDto;
+          report: AiImportValidationReport;
+        };
+        aiRationale: string;
+        optimizerEngine: string;
+        iterations: number;
+        modelUsed: string;
+      }>('run_local_ai_layout_pass', {
+        request: {
+          endpoint_url: params.endpointUrl,
+          model_id: params.modelId,
+          user_prompt: params.userPrompt,
+          force_generate_trees: params.forceGenerateTrees,
+          export_request: {
+            document_id: doc.id,
+            privacy_mode: params.privacyMode,
+            dimension_rounding_px: 4,
+            canvas: measured.canvas,
+            rules: params.treatSubtreesAsRigidBlocks
+              ? {
+                  strictOuterShapeContainment: true,
+                  uprightCardsOnly: true,
+                  preventCardOverlaps: true,
+                  minCardGapPx: 10,
+                  minimizeEdgeBridges: true,
+                  compactParentChildDistance: true,
+                  respectPinnedElements: true,
+                  allowedSubtreeScaleRange: [0.75, 1.15],
+                  treatSubtreesAsRigidBlocks: true,
+                }
+              : null,
+            subtrees: measured.subtrees,
+            groups: measured.groups,
+            nodes: measured.nodes,
+            edges: measured.edges,
+          },
+        },
+      });
+
+      const importedBundle = bundleDtoToModel(res.applyResult.bundle);
+      const nextDocs: Record<string, DesignDocumentModel> = {
+        ...documentsById.value,
+        [importedBundle.rootDocument.id]: importedBundle.rootDocument,
+      };
+      if (importedBundle.rootDocument.updatedAt) {
+        baseUpdatedAtById.value[importedBundle.rootDocument.id] =
+          importedBundle.rootDocument.updatedAt;
+        lastSeenDbDesignTimestamps[importedBundle.rootDocument.id] =
+          importedBundle.rootDocument.updatedAt;
+      }
+      for (const [sid, subModel] of Object.entries(importedBundle.subDocuments || {})) {
+        nextDocs[sid] = subModel;
+        if (subModel.updatedAt) {
+          baseUpdatedAtById.value[sid] = subModel.updatedAt;
+          lastSeenDbDesignTimestamps[sid] = subModel.updatedAt;
+        }
+      }
+      documentsById.value = nextDocs;
+      mediaAssets.value = { ...mediaAssets.value, ...importedBundle.mediaAssets };
+      mediaMetas.value = { ...mediaMetas.value, ...importedBundle.mediaMetas };
+
+      lastLocalAiRun.value = {
+        modelUsed: res.modelUsed,
+        aiRationale: res.aiRationale,
+        optimizerEngine: res.optimizerEngine,
+        iterations: res.iterations,
+        report: res.applyResult.report,
+      };
+
+      isDirty.value = false;
+      layoutRevision.value++;
+      saveDraftToLocal();
+      await runGlobalRoutingNow();
+
+      showStatus(
+        `Lokale KI (${res.modelUsed}): ${res.applyResult.report.appliedNodes} Kacheln platziert (${res.applyResult.report.overlapCount} Überlappungen).`
+      );
+      return res.applyResult.report;
+    } catch (err) {
+      showError(`Lokale KI fehlgeschlagen: ${String(err)}`);
+      return null;
+    } finally {
+      localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
+      isRunningLocalAi.value = false;
+    }
+  }
+
   watch(
     persons,
     () => {
@@ -4720,12 +4843,15 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     exportZonesAsSvgDocument,
     saveZonesAsSvgFile,
     importZonesFromSvgInput,
-    // Zero-PII KI-Layout-Austausch (Stufe 1)
+    // Zero-PII KI-Layout-Austausch (Stufe 1) & Lokale Direkt-KI (Stufe 2)
     generateAiEnvelopePreview,
     exportAiLayoutFiles,
     previewAiLayoutFile,
     applyAiLayoutFile,
     resetAiTokensForActiveDoc,
+    isRunningLocalAi,
+    lastLocalAiRun,
+    runLocalAiLayoutPass,
     pinnedItems,
     unpinItem,
     unpinAllItems,

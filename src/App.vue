@@ -1230,7 +1230,7 @@ onUnmounted(() => {
         @select="p => { selectedPerson = p; if (!p) activePartnerPath = []; }"
         @clear-selection="() => { selectedPerson = null; activePartnerPath = []; }"
         @select-proband="pid => setProbandTab(pid)"
-        @open-settings="showSettings = true; activeSettingsTab = 'trees'; loadRootAncestors()"
+        @open-settings="tab => { showSettings = true; activeSettingsTab = tab || 'trees'; if (!tab || tab === 'trees') loadRootAncestors(); }"
         @open-details="pid => {
           const p = persons.find(x => x.id === pid);
           if (p) {
