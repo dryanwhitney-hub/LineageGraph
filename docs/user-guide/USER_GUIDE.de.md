@@ -41,6 +41,7 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
     - [2.4.4 Hintergrundbilder & Familienwappen einbinden](#244-hintergrundbilder--familienwappen-einbinden)
     - [2.4.5 Design-Zustände anlegen, öffnen, speichern und teilen](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)
     - [2.4.6 Hierarchische Stamm- und Zweig-Layouts (Zweig-Designs)](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)
+    - [2.4.7 KI-Layout-Austausch (Zero-PII) für große Stammbäume & Außenformen](#247-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen)
   - [2.5 GEDCOM-Import & 3-Wege-Datenabgleich](#25-gedcom-import--3-wege-datenabgleich)
     - [2.5.1 GEDCOM-Dateien importieren: Neues Projekt vs. Ersetzen](#251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen)
     - [2.5.2 Der intelligente Abgleich-Assistent (Staging & Erkennung)](#252-der-intelligente-abgleich-assistent-staging--erkennung)
@@ -614,6 +615,26 @@ Dabei sorgt das System für eine vollautomatische, kollisionsfreie Einbettung:
 
 #### Was ist das Ergebnis?
 Komplexe und weit verzweigte Stammbäume lassen sich übersichtlich in handhabbare Teilstämme zerlegen und unabhängig pflegen. Im Master-Stammbaum ist der Zweig optisch durch ein Zweig-Symbol (**🌿**) an der Personenkarte, ein Vorhängeschloss (**🔒**) an den Gruppen und eine dezente grüne Umrandung gekennzeichnet. Lokale Hintergrundbilder und Wappen des Teilstamms werden maßstabsgetreu und harmonisch an der Position des Zweigs eingeblendet.
+
+### 2.4.7 KI-Layout-Austausch (Zero-PII) für große Stammbäume & Außenformen
+
+#### Was macht die Funktion?
+Ermöglicht das automatisierte Platzieren großer Stammbäume (300–1.000+ Personen über mehrere Stämme) in vorgegebene oder KI-erzeugte Außenformen (z. B. eine oder mehrere unterschiedlich große Baumkronen) mithilfe externer oder lokaler KI-Werkzeuge – **ohne dass personenbezogene Daten LineageGraph verlassen**. Im Standardmodus (*Strict Zero-PII*) exportiert LineageGraph ausschließlich lokal gemessene Kachelgrößen, die Verwandtschaftstopologie, Außenkonturen und anonyme Pseudonym-Tokens (`n1`, `g1`, `st1`, `z1`, `e1`) als `.lgai.json` (optional ergänzt um ein anonymes Wireframe-SVG und eine KI-Arbeitsanweisung). Nach der Optimierung importieren Sie das Ergebnis wieder nach LineageGraph, wo es automatisch geprüft und lokal mit allen echten Personendaten gefüllt wird.
+
+**Voraussetzungen je Einsatzart:**
+* **Online-Coding-Agent (nur `Strict Zero-PII`):** Account bei einem Coding-fähigen KI-Dienst (z. B. Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral oder Cursor); empfohlen wird zusätzlich **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) für große Bäume.
+* **100 % Lokale Offline-KI:** Lokal installierte KI-Engine (**Ollama** oder **LM Studio** auf dem eigenen Rechner) mit geeignetem Modell (z. B. Mistral Small 3.x, Devstral, Gemma 3 oder Phi-4) sowie optional Python 3.10+ für den beiliegenden Referenz-Optimierer (`scripts/ai-layout-optimizer/optimize_lgai.py`).
+* **KI-Hintergrundbilder (optional):** Lokales **ComfyUI** oder Grafikprogramm (z. B. Inkscape) zur Nutzung des exportierten `.lgai.wireframe.svg`.
+
+#### Wie bediene ich sie?
+1. Öffnen Sie im Design Studio im rechten Inspektor den Reiter **🎯 Zielzonen & Masken** und klicken Sie im Bereich **🤖 KI-Layout-Austausch (Zero-PII)** auf **📤 Rohpaket exportieren…**.
+2. Belassen Sie für externe/Online-KIs den Modus auf **Strict Zero-PII (Standard)** und wählen Sie bei Bedarf die Kachelmaß-Rundung (4 px empfohlen) sowie die Begleitdateien (`.lgai.wireframe.svg` und `.lgai.prompt.md`).
+3. Prüfen Sie den Export bei Bedarf direkt über **👁️ Live-Payload-Vorschau anzeigen** und das integrierte Selbstkontroll-Suchfeld (Suche nach einem echten Nachnamen liefert `0 Treffer`).
+4. Speichern Sie das Paket, lassen Sie das Layout extern oder lokal (z. B. mit einem Coding-Agenten oder `optimize_lgai.py`) optimieren – dieser Schritt lässt sich beliebig oft iterativ wiederholen.
+5. Klicken Sie anschließend auf **📥 KI-Layout importieren…**, wählen Sie die bearbeitete `.lgai.json` aus, prüfen Sie den angezeigten Prüfbericht (Überlappungen, Formtreue, Kreuzungen, geschützte Pins, optionales Hintergrundbild) und bestätigen Sie mit **✨ Layout übernehmen & mit Echtdaten füllen**.
+
+#### Was ist das Ergebnis?
+Alle Kacheln, Außenformen, Verbindungslinien-Waypoints und ggf. eingebettete Hintergrundbilder erscheinen sofort mit den echten Personendaten im Design Studio. Zuvor manuell gepinnte Elemente (`📌`) bleiben unverändert geschützt, ein automatischer Undo-Snapshot ermöglicht die sofortige Rücknahme per `Strg+Z`, und später neu ergänzte Nachkommen werden automatisch mit dem Live-Kanten-Router nachgeführt. Beim Teilen des gesamten Projekts als `.lgproj` erhält der Empfänger das fertige Design vollständig (ohne KI-Setup und ohne die lokale Pseudonym-Tabelle).
 
 ---
 

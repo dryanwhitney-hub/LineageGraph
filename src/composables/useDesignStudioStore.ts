@@ -26,6 +26,13 @@ import {
   targetZoneToExportSvgPath,
 } from '../domain/design/affineTransform';
 import {
+  generateAnonymizedWireframeSvg,
+  generateCompanionAiPrompt,
+  type AiExportOptions,
+  type AiImportValidationReport,
+  type LgAiEnvelopeV1,
+} from '../domain/design/aiLayoutContract';
+import {
   createDefaultLayoutOverride,
   createDefaultPlacementSettings,
   createDefaultTransform2D,
@@ -4222,6 +4229,328 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     }
   }
 
+  // ============================================================================
+  // Zero-PII KI-Layout-Austausch (.lgai.json / Wireframe-SVG / Companion-Prompt)
+  // ============================================================================
+
+  async function ensureActiveDocSavedForAi(): Promise<DesignDocumentModel | null> {
+    const current = activeDocument.value;
+    if (!current) return null;
+    if (current.id.startsWith('draft_') || isDirty.value) {
+      const saved = await saveActiveDocument();
+      if (!saved) return null;
+    }
+    const fresh = activeDocument.value;
+    if (!fresh || fresh.id.startsWith('draft_')) return null;
+    return fresh;
+  }
+
+  function collectMeasuredSceneGeometryForAi(
+    targetDoc: DesignDocumentModel,
+    includeLocalLabels: boolean
+  ) {
+    const sg = sceneGraph.value;
+    const refRect = sg?.zoneReferenceRect;
+    const canvas = {
+      x: refRect?.x ?? 0,
+      y: refRect?.y ?? 0,
+      width: Math.max(400, refRect?.width ?? 1600),
+      height: Math.max(300, refRect?.height ?? 1200),
+      growthDirection: targetDoc.growthDirection || 'bottom_up',
+    };
+
+    const groupByKey = new Map((sg?.groups || []).map(g => [g.groupKey, g]));
+
+    const subtrees = (sg?.subtreeFrames || []).map(f => {
+      const parentDoc = documentsById.value[f.parentDocumentId] || targetDoc;
+      const mount = parentDoc.subtreeMounts[f.anchorPersonId];
+      return {
+        sub_document_id: f.subDocumentId,
+        anchor_person_id: f.anchorPersonId,
+        parent_document_id: f.parentDocumentId,
+        display_mode: f.displayMode,
+        node_count: f.personCount,
+        generation_span: f.generationSpan,
+        is_pinned: Boolean(f.isPinned || mount?.layoutOverride?.isPinned),
+        current_zone_id: f.targetZoneId ?? mount?.targetZoneId ?? null,
+        current_scale: f.localTransform?.scale ?? 1,
+        current_x: f.localTransform?.x ?? 0,
+        current_y: f.localTransform?.y ?? 0,
+        local_name: includeLocalLabels ? f.subDocumentName : null,
+      };
+    });
+
+    const groups = (sg?.groups || []).map(g => {
+      const ownerDoc = documentsById.value[g.ownerDocumentId] || targetDoc;
+      const rule = ownerDoc.groupRules[g.groupKey];
+      return {
+        group_key: g.groupKey,
+        owner_document_id: g.ownerDocumentId,
+        anchor_parent_id: g.anchorParentId ?? null,
+        level: g.level,
+        member_ids: [...g.memberIds],
+        max_columns_per_row: g.maxColumnsPerRow ?? null,
+        is_pinned: Boolean(rule?.layoutOverride?.isPinned),
+        current_zone_id: rule?.targetZoneId ?? null,
+        x: g.x,
+        y: g.y,
+        width: g.width,
+        height: g.height,
+      };
+    });
+
+    const nodes = (sg?.cards || []).map(c => {
+      const ownerDoc = documentsById.value[c.ownerDocumentId] || targetDoc;
+      const grp = groupByKey.get(c.groupKey);
+      const ovr = ownerDoc.personRules[c.personId]?.layoutOverride;
+      const dx = ovr?.offsetX || 0;
+      const dy = ovr?.offsetY || 0;
+      const siblingOrder = grp ? Math.max(0, grp.memberIds.indexOf(c.personId)) : c.colIndex;
+      const slotLocalX = grp ? c.x - grp.x - dx : 0;
+      const slotLocalY = grp ? c.y - grp.y - dy : 0;
+      return {
+        person_id: c.personId,
+        group_key: c.groupKey,
+        owner_document_id: c.ownerDocumentId,
+        level: c.level,
+        sibling_order: siblingOrder,
+        width: c.width,
+        height: c.height,
+        is_capsule: c.isCapsule,
+        is_pinned: Boolean(c.isPinned || ovr?.isPinned),
+        x: c.x,
+        y: c.y,
+        scale: c.scale || 1,
+        slot_local_x: slotLocalX,
+        slot_local_y: slotLocalY,
+        local_label: includeLocalLabels ? c.fullName : null,
+      };
+    });
+
+    const edges = (sg?.edges || []).map(e => {
+      const ownerDoc = documentsById.value[e.ownerDocumentId] || targetDoc;
+      const wp = ownerDoc.edgeWaypoints[e.edgeKey] || targetDoc.edgeWaypoints[e.edgeKey];
+      return {
+        edge_key: e.edgeKey,
+        owner_document_id: e.ownerDocumentId,
+        parent_person_id: e.parentPersonId,
+        target_group_key: e.targetGroupKey,
+        is_pinned: Boolean(e.isPinned || wp?.isPinned),
+        current_waypoints: wp?.customWaypoints?.length
+          ? wp.customWaypoints
+          : e.polylinePoints || [],
+      };
+    });
+
+    return { canvas, subtrees, groups, nodes, edges };
+  }
+
+  async function generateAiEnvelopePreview(
+    options: AiExportOptions
+  ): Promise<LgAiEnvelopeV1 | null> {
+    try {
+      const doc = await ensureActiveDocSavedForAi();
+      if (!doc) return null;
+      const measured = collectMeasuredSceneGeometryForAi(doc, options.privacyMode === 'local_full');
+      const envelope = await invoke<LgAiEnvelopeV1>('build_design_ai_envelope', {
+        request: {
+          document_id: doc.id,
+          privacy_mode: options.privacyMode,
+          dimension_rounding_px: options.dimensionRoundingPx,
+          canvas: measured.canvas,
+          rules: options.rules
+            ? {
+                strictOuterShapeContainment: true,
+                uprightCardsOnly: true,
+                preventCardOverlaps: true,
+                minCardGapPx: 10,
+                minimizeEdgeBridges: true,
+                compactParentChildDistance: true,
+                respectPinnedElements: true,
+                allowedSubtreeScaleRange: [0.75, 1.15],
+                ...options.rules,
+              }
+            : null,
+          subtrees: measured.subtrees,
+          groups: measured.groups,
+          nodes: measured.nodes,
+          edges: measured.edges,
+        },
+      });
+      return envelope;
+    } catch (err) {
+      showError(`KI-Paket konnte nicht erstellt werden: ${String(err)}`);
+      return null;
+    }
+  }
+
+  async function exportAiLayoutFiles(
+    options: AiExportOptions
+  ): Promise<{ jsonPath: string; svgPath?: string; promptPath?: string } | null> {
+    const envelope = await generateAiEnvelopePreview(options);
+    if (!envelope) return null;
+    const doc = activeDocument.value;
+    const cleanName = (doc?.name || 'stammbaum').replace(/[^a-zA-Z0-9äöüÄÖÜß_-]+/g, '_');
+    const baseSuggestion =
+      options.privacyMode === 'zero_pii'
+        ? `lineagegraph_${envelope.documentToken}.lgai.json`
+        : `${cleanName}_local.lgai.json`;
+    try {
+      const filePath = await save({
+        title: 'KI-Layout-Paket (.lgai.json) speichern',
+        defaultPath: baseSuggestion,
+        filters: [{ name: 'LineageGraph KI-Layout (*.lgai.json)', extensions: ['json'] }],
+      });
+      if (!filePath || typeof filePath !== 'string') return null;
+
+      await invoke('save_design_file', {
+        filePath,
+        content: JSON.stringify(envelope, null, 2),
+      });
+
+      const stem = filePath.replace(/\.lgai\.json$/i, '').replace(/\.json$/i, '');
+      const fileName = filePath.split(/[\\/]/).pop() || baseSuggestion;
+      const result: { jsonPath: string; svgPath?: string; promptPath?: string } = {
+        jsonPath: filePath,
+      };
+
+      if (options.includeWireframeSvg) {
+        const svgPath = `${stem}.lgai.wireframe.svg`;
+        const svgContent = generateAnonymizedWireframeSvg(envelope);
+        await invoke('save_design_file', { filePath: svgPath, content: svgContent });
+        result.svgPath = svgPath;
+      }
+
+      if (options.includeCompanionPrompt) {
+        const promptPath = `${stem}.lgai.prompt.md`;
+        const promptContent = generateCompanionAiPrompt(envelope, fileName);
+        await invoke('save_design_file', { filePath: promptPath, content: promptContent });
+        result.promptPath = promptPath;
+      }
+
+      showStatus(`KI-Layout-Paket nach ${filePath} exportiert.`);
+      return result;
+    } catch (err) {
+      showError(`KI-Export fehlgeschlagen: ${String(err)}`);
+      return null;
+    }
+  }
+
+  async function previewAiLayoutFile(
+    explicitPath?: string
+  ): Promise<{ filePath: string; report: AiImportValidationReport } | null> {
+    try {
+      const doc = await ensureActiveDocSavedForAi();
+      if (!doc) return null;
+      let filePath = explicitPath;
+      if (!filePath) {
+        const selected = await open({
+          title: 'KI-Layout-Ergebnis (.lgai.json) auswählen',
+          multiple: false,
+          filters: [{ name: 'LineageGraph KI-Layout (*.json)', extensions: ['json'] }],
+        });
+        if (!selected || typeof selected !== 'string') return null;
+        filePath = selected;
+      }
+
+      const content = await invoke<string>('read_design_file', { filePath });
+      const measured = collectMeasuredSceneGeometryForAi(doc, false);
+      const report = await invoke<AiImportValidationReport>('preview_design_ai_import', {
+        request: {
+          document_id: doc.id,
+          envelope_json: content,
+          current_nodes: measured.nodes,
+          current_groups: measured.groups,
+          current_edges: measured.edges,
+          canvas: measured.canvas,
+        },
+      });
+      return { filePath, report };
+    } catch (err) {
+      showError(`KI-Prüfung fehlgeschlagen: ${String(err)}`);
+      return null;
+    }
+  }
+
+  async function applyAiLayoutFile(
+    filePath: string
+  ): Promise<AiImportValidationReport | null> {
+    const doc = await ensureActiveDocSavedForAi();
+    if (!doc) return null;
+    localDbWriteInFlight++;
+    try {
+      const content = await invoke<string>('read_design_file', { filePath });
+      const measured = collectMeasuredSceneGeometryForAi(doc, false);
+      pushUndoSnapshot();
+
+      const res = await invoke<{
+        bundle: DesignTreeBundleDto;
+        report: AiImportValidationReport;
+      }>('apply_design_ai_import', {
+        request: {
+          document_id: doc.id,
+          envelope_json: content,
+          current_nodes: measured.nodes,
+          current_groups: measured.groups,
+          current_edges: measured.edges,
+          canvas: measured.canvas,
+        },
+      });
+
+      const importedBundle = bundleDtoToModel(res.bundle);
+      const nextDocs: Record<string, DesignDocumentModel> = {
+        ...documentsById.value,
+        [importedBundle.rootDocument.id]: importedBundle.rootDocument,
+      };
+      if (importedBundle.rootDocument.updatedAt) {
+        baseUpdatedAtById.value[importedBundle.rootDocument.id] =
+          importedBundle.rootDocument.updatedAt;
+        lastSeenDbDesignTimestamps[importedBundle.rootDocument.id] =
+          importedBundle.rootDocument.updatedAt;
+      }
+      for (const [sid, subModel] of Object.entries(importedBundle.subDocuments || {})) {
+        nextDocs[sid] = subModel;
+        if (subModel.updatedAt) {
+          baseUpdatedAtById.value[sid] = subModel.updatedAt;
+          lastSeenDbDesignTimestamps[sid] = subModel.updatedAt;
+        }
+      }
+      documentsById.value = nextDocs;
+      mediaAssets.value = { ...mediaAssets.value, ...importedBundle.mediaAssets };
+      mediaMetas.value = { ...mediaMetas.value, ...importedBundle.mediaMetas };
+
+      isDirty.value = false;
+      layoutRevision.value++;
+      saveDraftToLocal();
+      await runGlobalRoutingNow();
+
+      showStatus(
+        `KI-Layout übernommen: ${res.report.appliedGroups} Gruppen, ${res.report.appliedNodes} Kacheln, ${res.report.appliedEdges} Kanten.`
+      );
+      return res.report;
+    } catch (err) {
+      showError(`KI-Layout-Import fehlgeschlagen: ${String(err)}`);
+      return null;
+    } finally {
+      localDbWriteInFlight = Math.max(0, localDbWriteInFlight - 1);
+    }
+  }
+
+  async function resetAiTokensForActiveDoc(): Promise<number> {
+    try {
+      const doc = await ensureActiveDocSavedForAi();
+      if (!doc) return 0;
+      const count = await invoke<number>('reset_design_ai_tokens', {
+        documentId: doc.id,
+      });
+      showStatus(`${count} Pseudonym-Token(s) zurückgesetzt.`);
+      return count;
+    } catch (err) {
+      showError(`Token-Reset fehlgeschlagen: ${String(err)}`);
+      return 0;
+    }
+  }
+
   watch(
     persons,
     () => {
@@ -4391,6 +4720,12 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     exportZonesAsSvgDocument,
     saveZonesAsSvgFile,
     importZonesFromSvgInput,
+    // Zero-PII KI-Layout-Austausch (Stufe 1)
+    generateAiEnvelopePreview,
+    exportAiLayoutFiles,
+    previewAiLayoutFile,
+    applyAiLayoutFile,
+    resetAiTokensForActiveDoc,
     pinnedItems,
     unpinItem,
     unpinAllItems,

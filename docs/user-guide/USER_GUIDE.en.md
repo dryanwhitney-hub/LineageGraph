@@ -41,6 +41,7 @@ This guide walks you step by step through every feature of the application. Line
     - [2.4.4 Embedding Background Images & Family Crests](#244-embedding-background-images--family-crests)
     - [2.4.5 Creating, Opening, Saving, and Sharing Design States](#245-creating-opening-saving-and-sharing-design-states)
     - [2.4.6 Hierarchical Master and Subtree Layouts (Branch Designs)](#246-hierarchical-master-and-subtree-layouts-branch-designs)
+    - [2.4.7 AI Layout Exchange (Zero-PII) for Large Trees & Outer Shapes](#247-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes)
   - [2.5 GEDCOM Import & 3-Way Data Reconciliation](#25-gedcom-import--3-way-data-reconciliation)
     - [2.5.1 Importing GEDCOM Files: New Project vs. Replace](#251-importing-gedcom-files-new-project-vs-replace)
     - [2.5.2 The Smart Reconciliation Wizard (Staging & Matching)](#252-the-smart-reconciliation-wizard-staging--matching)
@@ -595,6 +596,26 @@ The engine handles collision-free embedding automatically:
 
 #### What is the result?
 Large, deeply branched trees break down cleanly into manageable sub-designs with branch badges (**🌿**), lock icons (**🔒**), and scaled local crests.
+
+### 2.4.7 AI Layout Exchange (Zero-PII) for Large Trees & Outer Shapes
+
+#### What does it do?
+Enables AI-assisted placement of very large family trees (300–1,000+ persons across multiple branches) into predefined or AI-generated outer shapes (such as one or several differently sized tree silhouettes) using external or local AI tools—**without exposing personal data**. In the default *Strict Zero-PII* mode, LineageGraph exports only locally measured card dimensions, tree topology, outer contours, and opaque pseudonym tokens (`n1`, `g1`, `st1`, `z1`, `e1`) as `.lgai.json` (optionally paired with an anonymized wireframe SVG and an AI instruction prompt). Once optimized, the file is validated and re-imported locally to populate all real person records.
+
+**Prerequisites by usage mode:**
+* **Cloud Coding Agent (`Strict Zero-PII` only):** Account for a coding-capable AI service (e.g., Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral, or Cursor); **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) is recommended for large trees.
+* **100 % Local Offline AI:** Locally installed AI engine (**Ollama** or **LM Studio**) with a suitable model (e.g., Mistral Small 3.x, Devstral, Gemma 3, or Phi-4), plus optional Python 3.10+ for the bundled reference optimizer (`scripts/ai-layout-optimizer/optimize_lgai.py`).
+* **AI Background Images (optional):** Local **ComfyUI** or a vector graphics tool (e.g., Inkscape) using the exported `.lgai.wireframe.svg`.
+
+#### How do I use it?
+1. Open the right inspector in Design Studio, switch to the **🎯 Target Zones & Masks** tab, and click **📤 Export Bundle…** in the **🤖 AI Layout Exchange (Zero-PII)** card.
+2. Keep **Strict Zero-PII (Default)** for external/online AIs, choose the desired dimension rounding (4 px recommended), and toggle companion files (`.lgai.wireframe.svg` and `.lgai.prompt.md`).
+3. Optionally open **👁️ Show Live Payload Preview** and use the built-in self-check search box (searching a real surname returns `0 matches`).
+4. Save the bundle and optimize it externally or locally (e.g., via a coding agent or `optimize_lgai.py`); you can repeat this roundtrip iteratively as many times as needed.
+5. Click **📥 Import AI Layout…**, select the updated `.lgai.json`, review the dry-run validation report (overlaps, contour containment, crossings, protected pins, optional background image), and click **✨ Apply Layout & Populate Real Data**.
+
+#### What is the result?
+All cards, outer shapes, edge waypoints, and optional AI background images appear immediately with real person data in Design Studio. Manually pinned items (`📌`) remain untouched, an automatic Undo snapshot lets you revert with `Ctrl+Z`, and newly added descendants continue to be routed live by the built-in edge router. Sharing the full project via `.lgproj` includes the complete finished design for the recipient (with zero AI setup needed and without exporting your local pseudonym map).
 
 ---
 

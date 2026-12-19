@@ -2262,6 +2262,10 @@ pub fn rename_person_design_references(
         conn.execute(sql, params![to_id, from_id])
             .map_err(|e| e.to_string())?;
     }
+    let _ = conn.execute(
+        "UPDATE OR IGNORE design_ai_token_map SET real_id = ?1 WHERE entity_kind = 'person' AND real_id = ?2",
+        params![to_id, from_id],
+    );
     Ok(())
 }
 
@@ -2326,6 +2330,15 @@ pub fn reconcile_design_on_person_merge(
     )
     .map_err(|e| e.to_string())?;
 
+    let _ = tx.execute(
+        "UPDATE OR IGNORE design_ai_token_map SET real_id = ?1 WHERE entity_kind = 'person' AND real_id = ?2",
+        params![target_id, source_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM design_ai_token_map WHERE entity_kind = 'person' AND real_id = ?1",
+        [source_id],
+    );
+
     Ok(())
 }
 
@@ -2348,6 +2361,27 @@ pub fn export_encrypted_project(
 
     conn.execute("VACUUM INTO ?1", [&temp_str])
         .map_err(|e| format!("Datenbank-Snapshot fehlgeschlagen: {}", e))?;
+
+    // Lokale KI-Pseudonym-Zuordnungen verlassen niemals die eigene Datenbank
+    {
+        let tmp_conn = Connection::open(&temp_db)
+            .map_err(|e| format!("Snapshot-Bereinigung fehlgeschlagen: {}", e))?;
+        let has_token_table: bool = tmp_conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'design_ai_token_map')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if has_token_table {
+            tmp_conn
+                .execute("DELETE FROM design_ai_token_map", [])
+                .map_err(|e| format!("Bereinigung von design_ai_token_map fehlgeschlagen: {}", e))?;
+            tmp_conn
+                .execute("VACUUM", [])
+                .map_err(|e| format!("Snapshot-VACUUM fehlgeschlagen: {}", e))?;
+        }
+    }
 
     let db_bytes = fs::read(&temp_db).map_err(|e| format!("Lesen des Snapshots fehlgeschlagen: {}", e))?;
     let _ = fs::remove_file(&temp_db);

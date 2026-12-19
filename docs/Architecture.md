@@ -74,6 +74,7 @@ The following matrix maps the end-to-end connection between business requirement
 | **[REQ-DSG-005](./REQ.md#req-dsg-005-document-persistence-v2-file-io--undoredo-history)** | Document Persistence (v2) & Undo/Redo | [SPEC-DSG-005](./SPEC.md#spec-dsg-005---req-dsg-005) | Frontend Store / Backend Design Repo / SQLite | [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/components/design/DesignSidebar.vue`](../src/components/design/DesignSidebar.vue), [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) |
 | **[REQ-DSG-006](./REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition)** | Hierarchical Master/Subtree & Central Branches | [SPEC-DSG-006](./SPEC.md#spec-dsg-006---req-dsg-006) | Frontend Scene Graph / Branch Sync / Backend Design Repo | [`src/domain/design/sceneTypes.ts`](../src/domain/design/sceneTypes.ts), [`src/domain/design/sceneGraphBuilder.ts`](../src/domain/design/sceneGraphBuilder.ts), [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/components/DesignTree.vue`](../src/components/DesignTree.vue), [`src/components/design/DesignSidebar.vue`](../src/components/design/DesignSidebar.vue), [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs) |
 | **[REQ-DSG-007](./REQ.md#req-dsg-007-encrypted-project-export--import-lgproj)** | Encrypted Project Export/Import (.lgproj) | [SPEC-DSG-007](./SPEC.md#spec-dsg-007---req-dsg-007) | Backend Crypto & Repo / Frontend Store | [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts) |
+| **[REQ-DSG-008](./REQ.md#req-dsg-008-zero-pii-ai-layout-exchange--re-hydration-lgaijson)** | Zero-PII AI Layout Exchange (.lgai.json) | [SPEC-DSG-008](./SPEC.md#spec-dsg-008---req-dsg-008) | Backend AI Bridge / Frontend Domain & Modal / SQLite | [`src-tauri/src/design_ai_bridge.rs`](../src-tauri/src/design_ai_bridge.rs), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs), [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src/domain/design/aiLayoutContract.ts`](../src/domain/design/aiLayoutContract.ts), [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/components/modals/AiLayoutExchangeModal.vue`](../src/components/modals/AiLayoutExchangeModal.vue), [`src/components/design/DesignInspectorDock.vue`](../src/components/design/DesignInspectorDock.vue), [`src/components/DesignTree.vue`](../src/components/DesignTree.vue), [`scripts/ai-layout-optimizer/optimize_lgai.py`](../scripts/ai-layout-optimizer/optimize_lgai.py) |
 | **[REQ-IMP-001](./REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x)** | Atomic Full GEDCOM & GEDZIP Import | [SPEC-IMP-001](./SPEC.md#spec-imp-001---req-imp-001) | Backend Parser / Lib | [`src-tauri/src/gedcom_core.rs`](../src-tauri/src/gedcom_core.rs), [`src-tauri/src/parser.rs`](../src-tauri/src/parser.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) |
 | **[REQ-IMP-002](./REQ.md#req-imp-002-smart-gedcom-staging--matching)** | GEDCOM Staging & Matching | [SPEC-IMP-002](./SPEC.md#spec-imp-002---req-imp-002) | Backend Staging Engine | [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) |
 | **[REQ-IMP-003](./REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution)** | Differential 3-Way Merge | [SPEC-IMP-003](./SPEC.md#spec-imp-003---req-imp-003) | Backend Merge / UI Modal | [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs), [`src/components/modals/GedcomImportModal.vue`](../src/components/modals/GedcomImportModal.vue) |
@@ -535,10 +536,19 @@ erDiagram
         REAL target_fill_ratio "Target fill ratio"
     }
 
+    DESIGN_AI_TOKEN_MAP {
+        TEXT document_id PK, FK "Reference to DESIGN_DOCUMENTS"
+        TEXT entity_kind PK "doc | person | group | subtree | zone | edge"
+        TEXT real_id PK "Local database entity identifier"
+        TEXT token_id UK "Opaque pseudonym token (n1, g1, z1, ...)"
+        TEXT created_at "ISO-8601 timestamp"
+    }
+
     DESIGN_DOCUMENTS ||--o| MEDIA_ASSETS : "references background"
     DESIGN_DOCUMENTS ||--o{ DESIGN_PERSON_RULES : "contains person rules"
     DESIGN_DOCUMENTS ||--o{ DESIGN_GROUP_RULES : "contains group rules"
     DESIGN_DOCUMENTS ||--o{ DESIGN_SUBTREE_MOUNTS : "mounts branches"
     DESIGN_DOCUMENTS ||--o{ DESIGN_EDGE_WAYPOINTS : "stores waypoints"
     DESIGN_DOCUMENTS ||--o{ DESIGN_TARGET_ZONES : "defines target zones"
+    DESIGN_DOCUMENTS ||--o{ DESIGN_AI_TOKEN_MAP : "maps local AI pseudonyms"
 ```

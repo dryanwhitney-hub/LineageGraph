@@ -62,6 +62,7 @@ graph TD
     CAT_DSG --> REQ_DSG_005["REQ-DSG-005: Document Persistence & Undo/Redo"]:::req
     CAT_DSG --> REQ_DSG_006["REQ-DSG-006: Hierarchical Master/Subtree Layouts"]:::req
     CAT_DSG --> REQ_DSG_007["REQ-DSG-007: Encrypted Project Export/Import"]:::req
+    CAT_DSG --> REQ_DSG_008["REQ-DSG-008: Zero-PII AI Layout Exchange (.lgai.json)"]:::req
 
     CAT_IMP --> REQ_IMP_001["REQ-IMP-001: Atomic GEDCOM Full Import"]:::req
     CAT_IMP --> REQ_IMP_002["REQ-IMP-002: GEDCOM Staging & Matching"]:::req
@@ -403,6 +404,17 @@ graph TD
   2. Binary files start with the magic header `LGPROJ01` followed by salt, nonce, and ciphertext.
   3. On import (`import_encrypted_project`), the password is verified, decryption is authenticated, and the design bundle (including media assets) is imported atomically into the active tree's database.
 - **Technical Specification:** See [SPEC-DSG-007 in SPEC.md](./SPEC.md#spec-dsg-007---req-dsg-007)
+
+#### REQ-DSG-008: Zero-PII AI Layout Exchange & Re-Hydration (.lgai.json)
+- **Title & Summary:** Privacy-preserving export of anonymized family tree layout packages (`.lgai.json`, optional wireframe SVG and companion prompt) for external or local AI optimization inside predefined or AI-generated outer shapes (e.g., tree silhouettes), followed by validated local re-hydration with real person data.
+- **Business Value:** Enables high-readability placement of very large family trees (300–1,000+ persons) into custom outer contours with minimal edge crossings without exposing personal data (PII) to external AI services, while preserving full manual post-editing and `.lgproj` sharing.
+- **Acceptance Criteria & Business Rules:**
+  1. **Strict Zero-PII Default (`zero_pii`):** Exports use an allowlist contract (`lineagegraph-ai-layout-v1`) containing only locally measured card dimensions (optionally rounded to a 4/8 px anti-fingerprinting grid), graph topology, outer target shapes, placement rules, and opaque document-scoped tokens (`n1`, `g1`, `st1`, `z1`, `e1`). No names, dates, places, notes, Henry codes, XREFs, custom group keys, document names, or filenames appear in the output.
+  2. **Optional Local Full-Context Mode (`local_full`):** Opt-in mode with an explicit privacy warning for strictly offline local AI pipelines.
+  3. **Stable Local Token Vault (`design_ai_token_map`):** Document-scoped pseudonym mappings persist locally in SQLite across iterative export/import passes (with an explicit token-rotation option) and are automatically stripped from `.lgproj` exports so mappings never leave the local database.
+  4. **Validated Re-Hydration & Pin Protection:** Before applying an imported `.lgai.json`, LineageGraph runs a dry-run validation reporting document match, card overlaps, outer-shape boundary violations, estimated edge crossings, protected `isPinned` elements, optional AI-supplied background images (`dataUrl`), and newly added persons flagged with `needs_review = true`.
+  5. **Undo & Live Edge Fallback:** Applying an AI layout creates an Undo snapshot, writes positions/zones/waypoints/backgrounds into standard Design Studio tables (fully shareable via `.lgproj`), and keeps the built-in edge router active as a live fallback for subsequent manual edits or newly added descendants.
+- **Technical Specification:** See [SPEC-DSG-008 in SPEC.md](./SPEC.md#spec-dsg-008---req-dsg-008)
 
 ---
 

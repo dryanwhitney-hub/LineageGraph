@@ -21,6 +21,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'card-config-changed', cfg: DesignCardConfig): void;
+  (e: 'open-ai-exchange', tab: 'export' | 'import'): void;
 }>();
 
 const { t } = useI18n();
@@ -669,6 +670,31 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
 
         <!-- TAB 2: Zielzonen & Masken -->
         <div v-else-if="activeTab === 'zones'" class="dock-panel">
+          <section class="dock-section ai-exchange-card">
+            <div class="section-head">
+              <h4>🤖 {{ t('design_ai_dock_title') }}</h4>
+            </div>
+            <p class="hint-note">{{ t('design_ai_dock_desc') }}</p>
+            <div class="btn-row">
+              <button
+                type="button"
+                class="dock-btn primary"
+                :title="t('design_ai_tt_export')"
+                @click="emit('open-ai-exchange', 'export')"
+              >
+                📤 {{ t('design_ai_dock_export_btn') }}
+              </button>
+              <button
+                type="button"
+                class="dock-btn"
+                :title="t('design_ai_tt_import')"
+                @click="emit('open-ai-exchange', 'import')"
+              >
+                📥 {{ t('design_ai_dock_import_btn') }}
+              </button>
+            </div>
+          </section>
+
           <section class="dock-section solver-card">
             <div class="section-head">
               <h4>🧩 {{ t('design_dock_solver_title') }}</h4>

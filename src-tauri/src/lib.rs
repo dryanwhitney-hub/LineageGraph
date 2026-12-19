@@ -9,6 +9,7 @@ pub mod research;
 pub mod design_repo;
 pub mod design_solver;
 pub mod design_router;
+pub mod design_ai_bridge;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -5537,6 +5538,42 @@ fn get_design_media_asset(
 }
 
 #[tauri::command]
+fn build_design_ai_envelope(
+    state: State<'_, AppState>,
+    request: design_ai_bridge::BuildAiEnvelopeRequest,
+) -> Result<design_ai_bridge::LgAiEnvelopeV1, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_ai_bridge::build_design_ai_envelope(&conn, &request)
+}
+
+#[tauri::command]
+fn preview_design_ai_import(
+    state: State<'_, AppState>,
+    request: design_ai_bridge::AiImportRequest,
+) -> Result<design_ai_bridge::AiImportValidationReport, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_ai_bridge::preview_design_ai_import(&conn, &request)
+}
+
+#[tauri::command]
+fn apply_design_ai_import(
+    state: State<'_, AppState>,
+    request: design_ai_bridge::AiImportRequest,
+) -> Result<design_ai_bridge::AiImportApplyResult, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_ai_bridge::apply_design_ai_import(&mut conn, &request)
+}
+
+#[tauri::command]
+fn reset_design_ai_tokens(
+    state: State<'_, AppState>,
+    document_id: String,
+) -> Result<usize, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    design_ai_bridge::reset_document_tokens(&conn, &document_id)
+}
+
+#[tauri::command]
 fn export_encrypted_project(
     state: State<'_, AppState>,
     file_path: String,
@@ -5808,7 +5845,7 @@ fn save_latex_book_config(
 
 #[tauri::command]
 async fn save_design_file(file_path: String, content: String) -> Result<(), String> {
-    validate_user_file_path(&file_path, &["json", "svg", "html", "htm", "tex"])?;
+    validate_user_file_path(&file_path, &["json", "svg", "html", "htm", "tex", "md"])?;
     tauri::async_runtime::spawn_blocking(move || {
         fs::write(&file_path, content).map_err(|e| e.to_string())
     })
@@ -6899,6 +6936,10 @@ pub fn run() {
             delete_edge_waypoint,
             route_design_edges_global,
             solve_design_layout,
+            build_design_ai_envelope,
+            preview_design_ai_import,
+            apply_design_ai_import,
+            reset_design_ai_tokens,
             resolve_review_flag,
             upload_design_media_asset,
             get_design_media_asset,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, toRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   DEFAULT_CARD_CONFIG,
@@ -11,6 +11,7 @@ import { useDesignStudioStore } from '../composables/useDesignStudioStore';
 import DesignSidebar from './design/DesignSidebar.vue';
 import DesignInspectorDock from './design/DesignInspectorDock.vue';
 import DesignCanvas from './design/DesignCanvas.vue';
+import AiLayoutExchangeModal from './modals/AiLayoutExchangeModal.vue';
 
 const { locale } = useI18n();
 
@@ -125,6 +126,19 @@ function focusPersonIfVisible(personId: string, rightDrawerOpen: boolean = false
 }
 
 const activeDocumentName = computed(() => store.activeDocument.value?.name || null);
+const isAiExchangeOpen = ref(false);
+const aiExchangeInitialTab = ref<'export' | 'import'>('export');
+
+function openAiExchangeModal(tab: 'export' | 'import' = 'export') {
+  aiExchangeInitialTab.value = tab;
+  isAiExchangeOpen.value = true;
+}
+
+function handleAiLayoutImported() {
+  nextTick(() => {
+    fitToScreen();
+  });
+}
 
 defineExpose({
   focusPersonIfVisible,
@@ -221,6 +235,7 @@ onUnmounted(() => {
         :store="store"
         :focus-person="pid => { focusPersonIfVisible(pid, Boolean(isDetailsOpen)); }"
         @card-config-changed="onCardConfigChanged"
+        @open-ai-exchange="openAiExchangeModal"
       />
 
       <DesignCanvas
@@ -244,6 +259,14 @@ onUnmounted(() => {
         @open-details="pid => emit('open-details', pid)"
       />
     </div>
+
+    <AiLayoutExchangeModal
+      :open="isAiExchangeOpen"
+      :initial-tab="aiExchangeInitialTab"
+      :store="store"
+      @close="isAiExchangeOpen = false"
+      @imported="handleAiLayoutImported"
+    />
 
     <!-- Status- & Fehlermeldungen -->
     <div v-if="store.statusToast.value" class="studio-toast success">

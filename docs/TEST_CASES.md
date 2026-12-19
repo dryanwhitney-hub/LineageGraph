@@ -489,6 +489,19 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * Wrong passphrase fails cleanly with a decryption error without mutating the target database.
   * Correct passphrase restores master document, mounted subtrees, all rule tables, and `media_assets` in full.
 
+#### TC-DSG-008: Zero-PII AI Layout Exchange & Re-Hydration (`.lgai.json`)
+- **Traceability:** [REQ-DSG-008](./REQ.md#req-dsg-008-zero-pii-ai-layout-exchange--re-hydration-lgaijson) -> [SPEC-DSG-008](./SPEC.md#spec-dsg-008---req-dsg-008)
+- **Test Type:** Unit & Integration Test (`design_ai_bridge::tests::*`, `AiLayoutExchangeModal.vue`)
+- **Objective:** Verify zero PII leakage in `zero_pii` exports, stable iterative token persistence, stripping of `design_ai_token_map` on `.lgproj` export, `is_pinned` protection, and geometry violation reporting during re-hydration.
+- **Preconditions:** Design document containing individuals with canary PII strings (including readable GEDCOM XREFs and custom group keys), target zones, and at least one pinned person.
+- **Test Steps:**
+  1. Execute `test_zero_pii_export_strips_all_canaries` and assert that none of the canary names, places, XREFs, custom group keys, zone names, or filenames appear in the serialized `.lgai.json`.
+  2. Execute `test_token_stability_and_lgproj_sanitization` across repeated exports, a newly added descendant, `reset_document_tokens`, and an encrypted `.lgproj` roundtrip.
+  3. Execute `test_rehydration_respects_pins_and_reports_violations` with modified group/card placements, edge waypoints, an out-of-bounds group, a move attempt on a pinned card, and an embedded PNG background.
+- **Expected Result:**
+  * Zero canary substrings appear in `zero_pii` output; tokens remain stable across iterations and are empty (`0` rows) in decrypted `.lgproj` snapshots.
+  * Pinned elements retain their original offsets; movable elements, waypoints, and backgrounds are re-hydrated; out-of-bounds/overlap violations are accurately reported.
+
 ---
 
 ### 2.6 Domain: Import & Differential Data Reconciliation (IMP)
@@ -711,6 +724,7 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **DSG** | [REQ-DSG-005](./REQ.md#req-dsg-005-document-persistence-v2-file-io--undoredo-history) | [SPEC-DSG-005](./SPEC.md#spec-dsg-005---req-dsg-005) | **TC-DSG-005** | Integration Test (History / DB) | 100% |
 | **DSG** | [REQ-DSG-006](./REQ.md#req-dsg-006-hierarchical-master--subtree-layouts-subtree-composition) | [SPEC-DSG-006](./SPEC.md#spec-dsg-006---req-dsg-006) | **TC-DSG-006** | Unit & Integration Test (Rust / Vue) | 100% |
 | **DSG** | [REQ-DSG-007](./REQ.md#req-dsg-007-encrypted-project-export--import-lgproj) | [SPEC-DSG-007](./SPEC.md#spec-dsg-007---req-dsg-007) | **TC-DSG-007** | Unit & Integration Test (Crypto / DB) | 100% |
+| **DSG** | [REQ-DSG-008](./REQ.md#req-dsg-008-zero-pii-ai-layout-exchange--re-hydration-lgaijson) | [SPEC-DSG-008](./SPEC.md#spec-dsg-008---req-dsg-008) | **TC-DSG-008** | Unit & Integration Test (Zero-PII Bridge / DB) | 100% |
 | **IMP** | [REQ-IMP-001](./REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x) | [SPEC-IMP-001](./SPEC.md#spec-imp-001---req-imp-001) | **TC-IMP-001** | Unit & Integration Test (Parser / GEDZIP) | 100% |
 | **IMP** | [REQ-IMP-002](./REQ.md#req-imp-002-smart-gedcom-staging--matching) | [SPEC-IMP-002](./SPEC.md#spec-imp-002---req-imp-002) | **TC-IMP-002** | Unit Test (Staging Engine) | 100% |
 | **IMP** | [REQ-IMP-003](./REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) | [SPEC-IMP-003](./SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge / RESN Guard) | 100% |

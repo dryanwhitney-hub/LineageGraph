@@ -386,6 +386,18 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE,
             FOREIGN KEY(parent_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS design_ai_token_map (
+            document_id TEXT NOT NULL,
+            entity_kind TEXT NOT NULL,
+            real_id TEXT NOT NULL,
+            token_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (document_id, entity_kind, real_id),
+            UNIQUE (document_id, token_id),
+            FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_design_ai_tokens_doc ON design_ai_token_map(document_id);
     ")?;
 
     // Migration für Individuals-Tabelle (Lebensdaten)
@@ -695,6 +707,20 @@ pub fn ensure_design_v3_schema(conn: &Connection) -> Result<()> {
             conn.execute(ddl, [])?;
         }
     }
+
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS design_ai_token_map (
+            document_id TEXT NOT NULL,
+            entity_kind TEXT NOT NULL,
+            real_id TEXT NOT NULL,
+            token_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (document_id, entity_kind, real_id),
+            UNIQUE (document_id, token_id),
+            FOREIGN KEY(document_id) REFERENCES design_documents(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_design_ai_tokens_doc ON design_ai_token_map(document_id);",
+    )?;
 
     let ra_cols = table_column_names(conn, "root_ancestors")?;
     if !ra_cols.is_empty() {
