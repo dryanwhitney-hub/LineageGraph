@@ -5,9 +5,13 @@ import type { AiPrivacyMode } from '../domain/design/aiLayoutContract';
 
 export interface CuratedLocalModelDto {
   id: string;
+  familyId: string;
+  familyName: string;
+  variantLabel: string;
   displayName: string;
   provider: string;
   region: string;
+  originCode: string;
   parameters: string;
   sizeGb: number;
   minVramGb: number;
@@ -39,6 +43,13 @@ export interface LocalInstalledModel {
   id: string;
   sizeGb?: number | null;
   family?: string | null;
+  supportsVision?: boolean;
+  originCode?: string | null;
+}
+
+export function matchesModelTag(a: string, b: string): boolean {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/:latest$/, '');
+  return norm(a) === norm(b);
 }
 
 export interface LocalAiEngineStatus {
@@ -255,7 +266,14 @@ export function useLocalAiSettings() {
         modelId,
       });
       localAiFeedback.value = msg;
-      await checkEngine();
+      const st = await checkEngine();
+      if (st?.reachable) {
+        if (st.installedModels.length === 0) {
+          setSelectedModelId('');
+        } else if (matchesModelTag(selectedModelId.value, modelId)) {
+          setSelectedModelId(st.installedModels[0].id);
+        }
+      }
       await detectHardware();
       return true;
     } catch (err) {

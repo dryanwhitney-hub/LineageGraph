@@ -1,4 +1,5 @@
 import type { TargetZoneShape } from './sceneTypes';
+import { renderSceneSvgToRaster } from '../../utils/designSceneExport';
 
 export const LGAI_FORMAT_V1 = 'lineagegraph-ai-layout-v1';
 
@@ -180,6 +181,7 @@ export interface LgAiEnvelopeV1 {
 export interface AiExportOptions {
   privacyMode: AiPrivacyMode;
   dimensionRoundingPx: 0 | 4 | 8;
+  includeWireframePng: boolean;
   includeWireframeSvg: boolean;
   includeCompanionPrompt: boolean;
   rules?: Partial<AiPlacementRules>;
@@ -270,10 +272,14 @@ function outerShapeToSvgPath(shape: AiTargetZoneShapeDto, canvas: AiCanvasSpec):
 }
 
 /**
- * Erzeugt ein strikt PII-freies Wireframe-SVG (nur neutrale Kachel-Boxen mit Token-IDs,
- * Kanten und Zielkonturen) für Vision-KIs, ComfyUI-Masken oder visuelle Prüfung.
+ * Erzeugt ein strikt PII-freies Wireframe-SVG inkl. Abmessungen (nur neutrale
+ * Kachel-Boxen mit Token-IDs, Kanten und Zielkonturen).
  */
-export function generateAnonymizedWireframeSvg(envelope: LgAiEnvelopeV1): string {
+export function generateAnonymizedWireframeSvgWithMetrics(envelope: LgAiEnvelopeV1): {
+  svg: string;
+  width: number;
+  height: number;
+} {
   const { canvas } = envelope;
   let minX = canvas.x;
   let minY = canvas.y;
@@ -291,8 +297,8 @@ export function generateAnonymizedWireframeSvg(envelope: LgAiEnvelopeV1): string
   const pad = 40;
   const vx = Math.floor(minX - pad);
   const vy = Math.floor(minY - pad);
-  const vw = Math.ceil(maxX - minX + pad * 2);
-  const vh = Math.ceil(maxY - minY + pad * 2);
+  const vw = Math.max(64, Math.ceil(maxX - minX + pad * 2));
+  const vh = Math.max(64, Math.ceil(maxY - minY + pad * 2));
 
   const nodeById = new Map(envelope.nodes.map(n => [n.id, n]));
   const groupById = new Map(envelope.groups.map(g => [g.id, g]));
@@ -343,7 +349,7 @@ export function generateAnonymizedWireframeSvg(envelope: LgAiEnvelopeV1): string
     })
     .join('\n');
 
-  return [
+  const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="${vx} ${vy} ${vw} ${vh}">`,
     `  <rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#ffffff" />`,
     `  <g id="outer-shapes">`,
@@ -357,17 +363,89 @@ export function generateAnonymizedWireframeSvg(envelope: LgAiEnvelopeV1): string
     `  </g>`,
     `</svg>`,
   ].join('\n');
+
+  return { svg, width: vw, height: vh };
+}
+
+/**
+ * Erzeugt ein strikt PII-freies Wireframe-SVG (nur neutrale Kachel-Boxen mit Token-IDs,
+ * Kanten und Zielkonturen) für Vision-KIs, ComfyUI-Masken oder visuelle Prüfung.
+ */
+export function generateAnonymizedWireframeSvg(envelope: LgAiEnvelopeV1): string {
+  return generateAnonymizedWireframeSvgWithMetrics(envelope).svg;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('PNG-Blob konnte nicht als Data-URL gelesen werden.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Fehler beim Lesen des Wireframe-PNG-Blobs.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Rastert das strikt PII-freie Wireframe-SVG lokal als PNG mit weißem Hintergrund
+ * und begrenzter maximaler Kantenlänge (Standard: 1400 px) für Ollama Vision und
+ * externe Bild-/Vision-Tools.
+ */
+export async function renderAnonymizedWireframePng(
+  envelope: LgAiEnvelopeV1,
+  maxEdgePx = 1400
+): Promise<{ blob: Blob; dataUrl: string; width: number; height: number }> {
+  const { svg, width, height } = generateAnonymizedWireframeSvgWithMetrics(envelope);
+  const longest = Math.max(1, width, height);
+  const fitScale = Math.min(1, maxEdgePx / longest);
+  const targetW = Math.max(64, Math.round(width * fitScale));
+  const targetH = Math.max(64, Math.round(height * fitScale));
+  const { blob, pixelWidth, pixelHeight } = await renderSceneSvgToRaster(
+    svg,
+    targetW,
+    targetH,
+    'png',
+    1
+  );
+  const dataUrl = await blobToDataUrl(blob);
+  return {
+    blob,
+    dataUrl,
+    width: pixelWidth,
+    height: pixelHeight,
+  };
 }
 
 /**
  * Erzeugt eine kompakte Begleit-Anweisung (.lgai.prompt.md) für Coding-Agenten und LLMs.
  */
-export function generateCompanionAiPrompt(envelope: LgAiEnvelopeV1, jsonFileName: string): string {
+export function generateCompanionAiPrompt(
+  envelope: LgAiEnvelopeV1,
+  jsonFileName: string,
+  companionFiles?: { wireframePngFileName?: string; wireframeSvgFileName?: string }
+): string {
   const r = envelope.rules;
+  const visualLines: string[] = [];
+  if (companionFiles?.wireframePngFileName) {
+    visualLines.push(
+      `- **Anonymes Wireframe-PNG (Vision-Vorschau):** \`${companionFiles.wireframePngFileName}\` (strikt PII-frei, nur Pseudonym-Boxen, Kanten & Zielkonturen)`
+    );
+  }
+  if (companionFiles?.wireframeSvgFileName) {
+    visualLines.push(
+      `- **Anonymes Wireframe-SVG (Vektor-Vorlage):** \`${companionFiles.wireframeSvgFileName}\` (z. B. für Inkscape / ComfyUI)`
+    );
+  }
+  const visualSection = visualLines.length > 0 ? `\n${visualLines.join('\n')}` : '';
+
   return `# LineageGraph KI-Layout-Auftrag (${envelope.format})
 
 ## Kontext & Dateien
-- **Eingabedatei:** \`${jsonFileName}\`
+- **Eingabedatei:** \`${jsonFileName}\`${visualSection}
 - **Dokument-Token:** \`${envelope.documentToken}\`
 - **Datenschutz-Modus:** \`${envelope.privacyMode}\` (alle IDs sind anonyme Tokens wie \`n1\`, \`g1\`, \`st1\`, \`z1\`, \`e1\`)
 - **Umfang:** ${envelope.nodes.length} Kacheln, ${envelope.groups.length} Geschwistergruppen, ${envelope.subtrees.length} Stamm/Teilbäume, ${envelope.edges.length} Verbindungslinien, ${envelope.outerShapes.length} vorhandene Außenform(en)
@@ -388,10 +466,10 @@ export function generateCompanionAiPrompt(envelope: LgAiEnvelopeV1, jsonFileName
 
 ## Empfohlenes Vorgehen für Coding-Agenten (bei 300–1.000+ Kacheln)
 Berechne Koordinaten **nicht manuell im Text**, sondern nutze bzw. verfeinere ein Python-Skript (\`shapely\`, \`networkx\`, \`numpy\`, \`scipy\` – siehe \`scripts/ai-layout-optimizer/optimize_lgai.py\`):
-1. Lade \`${jsonFileName}\`.
+1. Lade \`${jsonFileName}\` (und nutze bei Vision-Modellen optional das beiliegende anonyme Wireframe-PNG zur visuellen Orientierung).
 2. Optimiere Außenformen, Gruppen-/Kachelpositionen und \`edgeWaypoints\`.
 3. Prüfe programmatisch: \`overlaps == 0\`, \`out_of_bounds == 0\`, minimale Kreuzungen.
-4. Rendere eine Wireframe-SVG-Vorschau zur visuellen Kontrolle.
+4. Rendere eine Wireframe-Vorschau (PNG/SVG) zur visuellen Kontrolle.
 5. Schreibe ausschließlich den Block \`solution\` in \`${jsonFileName}\` (alle bestehenden Top-Level-Felder inkl. \`format\` und \`documentToken\` unverändert lassen!).
 
 ## Erwartete Struktur in \`solution\`
@@ -400,7 +478,7 @@ Berechne Koordinaten **nicht manuell im Text**, sondern nutze bzw. verfeinere ei
 - \`groupPlacements\`: \`[{ id, targetZoneId, x, y, maxColumnsPerRow, detachFromLevelBand: true, scale: 1, rotationDeg: 0 }]\`
 - \`nodePlacements\`: \`[{ id, x, y, scale, rotationDeg: 0 }]\` (Weltkoordinaten der linken oberen Kachelecke)
 - \`edgeWaypoints\`: \`[{ id, waypoints: [[x1, y1], [x2, y2], ...] }]\`
-- \`background\`: optional \`{ dataUrl: "data:image/png;base64,...", width, height, x, y, scale: 100, opacity: 45 }\`
+- \`background\`: optional ein generiertes Hintergrundbild als PNG-Data-URL \`{ dataUrl: "data:image/png;base64,...", width, height, x, y, scale: 100, opacity: 45 }\` (wird beim Re-Import validiert und lokal im Design Studio gespeichert)
 `;
 }
 

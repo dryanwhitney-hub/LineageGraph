@@ -25,6 +25,7 @@ const { t } = useI18n();
 const activeTab = ref<'export' | 'import'>('export');
 const privacyMode = ref<AiPrivacyMode>('zero_pii');
 const dimensionRoundingPx = ref<0 | 4 | 8>(4);
+const includeWireframePng = ref(true);
 const includeWireframeSvg = ref(true);
 const includeCompanionPrompt = ref(true);
 const treatSubtreesAsRigidBlocks = ref(true);
@@ -38,9 +39,12 @@ const previewEnvelope = ref<LgAiEnvelopeV1 | null>(null);
 const previewJsonText = ref('');
 const showPreviewPanel = ref(false);
 const piiSearchTerm = ref('');
-const lastExportResult = ref<{ jsonPath: string; svgPath?: string; promptPath?: string } | null>(
-  null
-);
+const lastExportResult = ref<{
+  jsonPath: string;
+  pngPath?: string;
+  svgPath?: string;
+  promptPath?: string;
+} | null>(null);
 const tokenResetDone = ref<number | null>(null);
 
 const selectedImportPath = ref('');
@@ -49,6 +53,7 @@ const importReport = ref<AiImportValidationReport | null>(null);
 const currentExportOptions = computed<AiExportOptions>(() => ({
   privacyMode: privacyMode.value,
   dimensionRoundingPx: dimensionRoundingPx.value,
+  includeWireframePng: includeWireframePng.value,
   includeWireframeSvg: includeWireframeSvg.value,
   includeCompanionPrompt: includeCompanionPrompt.value,
   rules: {
@@ -253,6 +258,10 @@ async function handleApplyImport() {
             <div class="ai-field-group">
               <label class="ai-group-label">{{ t('design_ai_companions_label') }}</label>
               <label class="ai-check">
+                <input v-model="includeWireframePng" type="checkbox" />
+                <span>{{ t('design_ai_include_png') }}</span>
+              </label>
+              <label class="ai-check">
                 <input v-model="includeWireframeSvg" type="checkbox" />
                 <span>{{ t('design_ai_include_svg') }}</span>
               </label>
@@ -321,6 +330,7 @@ async function handleApplyImport() {
             <strong>✓ {{ t('design_ai_export_success') }}</strong>
             <ul class="ai-path-list">
               <li><code>{{ lastExportResult.jsonPath }}</code></li>
+              <li v-if="lastExportResult.pngPath"><code>{{ lastExportResult.pngPath }}</code></li>
               <li v-if="lastExportResult.svgPath"><code>{{ lastExportResult.svgPath }}</code></li>
               <li v-if="lastExportResult.promptPath"><code>{{ lastExportResult.promptPath }}</code></li>
             </ul>

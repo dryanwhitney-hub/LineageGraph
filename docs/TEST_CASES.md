@@ -499,24 +499,28 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   2. Execute `test_token_stability_and_lgproj_sanitization` across repeated exports, a newly added descendant, `reset_document_tokens`, and an encrypted `.lgproj` roundtrip.
   3. Execute `test_rehydration_respects_pins_and_reports_violations` with modified group/card placements, edge waypoints, an out-of-bounds group, a move attempt on a pinned card, and an embedded PNG background.
   4. Execute `test_rigid_subtree_blocks_preserve_internal_layout_and_apply_mount_transform` with `treat_subtrees_as_rigid_blocks = true` on a master + mounted subtree bundle.
+  5. Execute `node scripts/test-png-mask-to-polygon.mjs` verifying alpha-transparency masks (rectangle + noise speck), dark-on-white circle masks, white-on-black masks, and blank-image rejection.
 - **Expected Result:**
   * Zero canary substrings appear in `zero_pii` output; tokens remain stable across iterations and are empty (`0` rows) in decrypted `.lgproj` snapshots.
-  * Pinned elements retain their original offsets; movable elements, waypoints, and backgrounds are re-hydrated; out-of-bounds/overlap violations are accurately reported.
+  * Pinned elements retain their original offsets; movable elements, waypoints, and PNG backgrounds are re-hydrated; out-of-bounds/overlap violations are accurately reported.
   * With `treat_subtrees_as_rigid_blocks = true`, internal subtree group/card/waypoint rules remain 100% unchanged (`skipped_rigid_subtree_items == 3`), while `subtree_mounts.auto_transform` and `target_zone_id` update cleanly.
+  * PNG contour mask extraction yields exact 4-corner normalized `[0, 1]` rectangles, smooth 24–120-vertex circles within radius tolerance, ignores small noise specks, and cleanly rejects contrastless images.
 
 #### TC-DSG-009: Strictly Local Direct AI Execution, Loopback Guard & Hardware Advisor
 - **Traceability:** [REQ-DSG-009](./REQ.md#req-dsg-009-strictly-local-direct-ai-layout-execution-hardware-advisor--1-click-setup-127001) -> [SPEC-DSG-009](./SPEC.md#spec-dsg-009---req-dsg-009)
 - **Test Type:** Unit & Integration Test (`design_ai_local::tests::*`, `LocalAiSettingsPane.vue`)
-- **Objective:** Verify strict loopback-only URL validation, hardware-tier recommendation using exclusively curated EU/US models (no Chinese models), disk-space warnings, and collision-free native Rust tree-silhouette placement.
+- **Objective:** Verify strict loopback-only URL validation, hardware-tier recommendation using exclusively curated EU/US models (no Chinese models), disk-space warnings, Vision wireframe PNG validation/payload construction, and collision-free native Rust tree-silhouette placement.
 - **Preconditions:** None (pure deterministic unit tests in `design_ai_local.rs`).
 - **Test Steps:**
   1. Execute `test_loopback_guard_rejects_non_localhost` and `test_ollama_default_endpoint_config` verifying `DEFAULT_OLLAMA_ENDPOINT` (`http://127.0.0.1:11434`), custom local Ollama ports, binary resolution, and rejection of cloud URLs, LAN IPs (`192.168.1.10`, `10.0.0.5`), HTTPS, and userinfo-spoofed URLs.
   2. Execute `test_hardware_model_recommendation_no_china` across high (24 GB), medium (12 GB), compact (8 GB) VRAM profiles and low disk space (6 GB free).
   3. Execute `test_native_tree_silhouette_optimizer_zero_overlaps` on a 2-branch graph (30 cards) and assert 2 generated tree contours, 30 placed cards, generated waypoints, and `0` pairwise overlaps.
   4. Execute `test_native_optimizer_rigid_subtree_blocks_collision_free` on a master + 2 embedded subtrees with `treat_subtrees_as_rigid_blocks = true`.
+  5. Execute `test_wireframe_png_data_url_validation`, `test_chat_payload_vision_vs_text_only`, and `test_validate_ollama_model_tag_and_origin_inference` verifying strict PNG data-URL header/size validation (`<= 6 MB`, rejecting SVG/JPEG/HTTP/invalid base64), multimodal `image_url` payloads for Gemma 4 Vision models vs. text-only payloads, Ollama tag sanitization, and EU/US/CN origin inference.
 - **Expected Result:**
   * All non-loopback endpoints are rejected; all curated models belong exclusively to EU/US providers; low disk space triggers a warning and fallback model; native optimizer achieves `0` card overlaps.
   * Rigid embedded subtrees are placed collision-free solely via `subtree_placements`, leaving all internal subtree nodes, groups, and edges untouched.
+  * Valid PNG data URLs pass and build multimodal `image_url` payloads for Vision models; invalid/oversized/non-PNG inputs are rejected cleanly, and text-only models receive plain text payloads.
 
 ---
 

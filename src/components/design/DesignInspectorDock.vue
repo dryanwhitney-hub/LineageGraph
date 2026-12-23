@@ -31,6 +31,7 @@ const localAi = useLocalAiSettings();
 const localAiPrompt = ref('');
 const localAiGenerateTrees = ref(true);
 const localAiRigidSubtrees = ref(true);
+const localAiSendVisionPng = ref(true);
 const hasEmbeddedSubtrees = computed(
   () => (scene.value?.subtreeFrames?.length ?? 0) > 0
 );
@@ -44,6 +45,7 @@ async function handleRunLocalAi() {
     privacyMode: localAi.localPrivacyMode.value,
     forceGenerateTrees: localAiGenerateTrees.value,
     treatSubtreesAsRigidBlocks: hasEmbeddedSubtrees.value && localAiRigidSubtrees.value,
+    sendWireframePng: localAiSendVisionPng.value,
   });
   if (rep) {
     emit('local-ai-applied');
@@ -68,6 +70,7 @@ onMounted(() => {
 const { t } = useI18n();
 
 const bgFileInputRef = ref<HTMLInputElement | null>(null);
+const pngMaskFileInputRef = ref<HTMLInputElement | null>(null);
 const svgImportInput = ref('');
 const svgActionStatus = ref('');
 
@@ -237,6 +240,26 @@ async function handleCopySvg() {
 async function handleSaveSvg() {
   await props.store.saveZonesAsSvgFile();
   svgActionStatus.value = 'SVG-Export ausgeführt';
+}
+
+function triggerPngMaskSelect() {
+  pngMaskFileInputRef.value?.click();
+}
+
+async function onPngMaskFileInputChange(ev: Event) {
+  const input = ev.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const res = await props.store.importZoneFromPngMaskFile(file);
+  if (res) {
+    svgActionStatus.value = t('design_dock_png_mask_imported', {
+      name: res.zoneName,
+      points: res.pointCount,
+    });
+  } else {
+    svgActionStatus.value = t('design_dock_png_mask_failed');
+  }
 }
 
 function focusAndSelectReview(personId: string) {
@@ -765,6 +788,10 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
                 <input v-model="localAiGenerateTrees" type="checkbox" />
                 <span>{{ t('local_ai_dock_gen_trees') }}</span>
               </label>
+              <label class="single-check" :title="t('local_ai_dock_send_vision_png_tt')">
+                <input v-model="localAiSendVisionPng" type="checkbox" />
+                <span>🖼️ {{ t('local_ai_dock_send_vision_png') }}</span>
+              </label>
               <label
                 v-if="hasEmbeddedSubtrees"
                 class="single-check"
@@ -787,6 +814,7 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
               </button>
               <p v-if="store.lastLocalAiRun.value" class="status-note">
                 <strong>{{ store.lastLocalAiRun.value.aiRationale }}</strong><br />
+                <span v-if="store.lastLocalAiRun.value.usedVision">👁️ Vision · </span>
                 {{ t('design_ai_metric_overlaps') }}: {{ store.lastLocalAiRun.value.report.overlapCount }} ·
                 {{ t('design_ai_metric_oob') }}: {{ store.lastLocalAiRun.value.report.outOfBoundsCount }} ·
                 {{ t('design_ai_metric_crossings') }}: {{ store.lastLocalAiRun.value.report.estimatedEdgeCrossings }}
@@ -1056,6 +1084,21 @@ function focusPinnedItem(kind: 'person' | 'group' | 'subtree' | 'edge', key: str
           <details class="dock-section dock-collapsible">
             <summary class="dock-collapsible-summary">{{ t('design_dock_comfy_svg_toggle') }}</summary>
             <div class="dock-collapsible-body">
+              <input
+                ref="pngMaskFileInputRef"
+                type="file"
+                accept="image/png,image/webp,image/jpeg"
+                style="display: none"
+                @change="onPngMaskFileInputChange"
+              />
+              <button
+                type="button"
+                class="dock-btn full-width"
+                :title="t('design_tt_png_mask_import')"
+                @click="triggerPngMaskSelect"
+              >
+                🖼️ {{ t('design_dock_png_mask_import') }}
+              </button>
               <textarea
                 v-model="svgImportInput"
                 class="svg-textarea"

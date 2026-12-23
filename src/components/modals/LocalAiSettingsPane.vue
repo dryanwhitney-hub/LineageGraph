@@ -1,29 +1,133 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useLocalAiSettings } from '../../composables/useLocalAiSettings';
+import {
+  matchesModelTag,
+  useLocalAiSettings,
+  type CuratedLocalModelDto,
+} from '../../composables/useLocalAiSettings';
 import type { AiPrivacyMode } from '../../domain/design/aiLayoutContract';
+import OriginFlagIcon from '../common/OriginFlagIcon.vue';
 
 const { t } = useI18n();
 const localAi = useLocalAiSettings();
 
 const confirmWingetInstall = ref(false);
 const endpointDraft = ref(localAi.endpointUrl.value);
+const customTagDraft = ref('');
+const confirmDeleteModelId = ref<string | null>(null);
+const selectedVariantByFamily = reactive<Record<string, string>>({});
 
-const installedIds = computed(() => {
-  const set = new Set<string>();
-  for (const m of localAi.engineStatus.value?.installedModels || []) {
-    set.add(m.id);
-    if (m.id.endsWith(':latest')) {
-      set.add(m.id.slice(0, -7));
-    }
-  }
-  return set;
+const CN_PREFIXES = ['qwen', 'deepseek', 'yi', 'baichuan', 'glm', 'chatglm', 'ernie', 'internlm'];
+
+const customTagOriginHint = computed<'CN' | null>(() => {
+  const raw = customTagDraft.value.trim().toLowerCase();
+  if (!raw) return null;
+  const namePart = raw.split('/').pop() || raw;
+  return CN_PREFIXES.some(p => namePart.startsWith(p)) ? 'CN' : null;
 });
 
 function isModelInstalled(modelId: string): boolean {
-  return installedIds.value.has(modelId);
+  const list = localAi.engineStatus.value?.installedModels || [];
+  return list.some(m => matchesModelTag(m.id, modelId));
+}
+
+function isModelActive(modelId: string): boolean {
+  return Boolean(localAi.effectiveModelId.value) && matchesModelTag(localAi.effectiveModelId.value, modelId);
+}
+
+interface ModelFamilyGroup {
+  familyId: string;
+  familyName: string;
+  provider: string;
+  region: string;
+  originCode: string;
+  hasRecommended: boolean;
+  variants: CuratedLocalModelDto[];
+}
+
+const modelFamilies = computed<ModelFamilyGroup[]>(() => {
+  const models = localAi.hardwareReport.value?.curatedModels || [];
+  const map = new Map<string, ModelFamilyGroup>();
+  for (const m of models) {
+    let grp = map.get(m.familyId);
+    if (!grp) {
+      grp = {
+        familyId: m.familyId,
+        familyName: m.familyName,
+        provider: m.provider,
+        region: m.region,
+        originCode: m.originCode,
+        hasRecommended: false,
+        variants: [],
+      };
+      map.set(m.familyId, grp);
+    }
+    if (m.recommended) grp.hasRecommended = true;
+    grp.variants.push(m);
+  }
+  return Array.from(map.values());
+});
+
+function activeVariantForFamily(fam: ModelFamilyGroup): CuratedLocalModelDto {
+  const chosenId = selectedVariantByFamily[fam.familyId];
+  if (chosenId) {
+    const found = fam.variants.find(v => v.id === chosenId);
+    if (found) return found;
+  }
+  return (
+    fam.variants.find(v => v.recommended) ||
+    fam.variants.find(v => isModelActive(v.id)) ||
+    fam.variants.find(v => isModelInstalled(v.id)) ||
+    fam.variants.find(v => v.fitsVram && v.fitsDisk) ||
+    fam.variants[0]
+  );
+}
+
+watch(
+  modelFamilies,
+  families => {
+    for (const fam of families) {
+      if (!selectedVariantByFamily[fam.familyId]) {
+        selectedVariantByFamily[fam.familyId] = activeVariantForFamily(fam).id;
+      }
+    }
+  },
+  { immediate: true }
+);
+
+function selectFamilyVariant(familyId: string, modelId: string) {
+  selectedVariantByFamily[familyId] = modelId;
+  confirmDeleteModelId.value = null;
+}
+
+function requestDeleteModel(modelId: string) {
+  confirmDeleteModelId.value = modelId;
+}
+
+function cancelDeleteModel() {
+  confirmDeleteModelId.value = null;
+}
+
+async function confirmAndDeleteModel(modelId: string) {
+  confirmDeleteModelId.value = null;
+  await localAi.deleteModel(modelId);
+}
+
+async function handleCustomPull() {
+  const tag = customTagDraft.value.trim();
+  if (!tag) return;
+  const ok = await localAi.pullModel(tag);
+  if (ok) {
+    customTagDraft.value = '';
+  }
+}
+
+async function openOllamaLibraryPage() {
+  try {
+    await openUrl('https://ollama.com/library');
+  } catch {}
 }
 
 async function applyEndpointAndCheck(url?: string) {
@@ -222,14 +326,38 @@ onMounted(async () => {
               </option>
             </select>
             <button
-              v-if="localAi.engineStatus.value.reachable && localAi.effectiveModelId.value"
+              v-if="
+                localAi.engineStatus.value.reachable &&
+                localAi.effectiveModelId.value &&
+                confirmDeleteModelId !== localAi.effectiveModelId.value
+              "
               type="button"
               class="lai-btn danger-ghost"
               :disabled="localAi.isEngineActionBusy.value"
               :title="t('local_ai_delete_model_btn')"
-              @click="localAi.deleteModel(localAi.effectiveModelId.value)"
+              @click="requestDeleteModel(localAi.effectiveModelId.value)"
             >
               🗑️
+            </button>
+          </div>
+          <div
+            v-if="
+              localAi.effectiveModelId.value &&
+              confirmDeleteModelId === localAi.effectiveModelId.value
+            "
+            class="confirm-inline delete-confirm-bar"
+          >
+            <span>{{ t('local_ai_delete_confirm_prompt', { model: localAi.effectiveModelId.value }) }}</span>
+            <button
+              type="button"
+              class="lai-btn danger-solid"
+              :disabled="localAi.isEngineActionBusy.value"
+              @click="confirmAndDeleteModel(localAi.effectiveModelId.value)"
+            >
+              {{ t('local_ai_delete_confirm_yes') }}
+            </button>
+            <button type="button" class="lai-btn ghost" @click="cancelDeleteModel">
+              {{ t('local_ai_delete_cancel') }}
             </button>
           </div>
         </label>
@@ -255,7 +383,85 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 3. Kuratierter Europa- & US-Modellkatalog -->
+    <!-- 3. Dynamische Liste lokal installierter Modelle -->
+    <div v-if="localAi.engineStatus.value?.reachable" class="settings-section local-card">
+      <div class="card-head">
+        <h3>📦 {{ t('local_ai_installed_title') }} ({{ localAi.engineStatus.value.installedModels.length }})</h3>
+      </div>
+
+      <p
+        v-if="localAi.engineStatus.value.installedModels.length === 0"
+        class="setup-hint"
+      >
+        {{ t('local_ai_installed_empty') }}
+      </p>
+
+      <div v-else class="catalog-list">
+        <div
+          v-for="im in localAi.engineStatus.value.installedModels"
+          :key="im.id"
+          class="catalog-item installed-row"
+          :class="{ recommended: isModelActive(im.id) }"
+        >
+          <div class="catalog-main">
+            <div class="catalog-title-row">
+              <OriginFlagIcon :code="im.originCode" :title="im.originCode || undefined" />
+              <strong>{{ im.id }}</strong>
+              <span v-if="im.supportsVision" class="badge vision">👁️ Vision</span>
+              <span v-if="isModelActive(im.id)" class="badge active-badge">✓ {{ t('local_ai_selected_btn') }}</span>
+            </div>
+            <div class="catalog-meta">
+              <span v-if="im.sizeGb">{{ im.sizeGb.toFixed(1) }} GB</span>
+              <span v-if="im.family">· {{ im.family }}</span>
+            </div>
+          </div>
+
+          <div class="catalog-actions">
+            <template v-if="confirmDeleteModelId === im.id">
+              <div class="confirm-inline">
+                <span>{{ t('local_ai_delete_confirm_prompt', { model: im.id }) }}</span>
+                <button
+                  type="button"
+                  class="lai-btn danger-solid"
+                  :disabled="localAi.isEngineActionBusy.value"
+                  @click="confirmAndDeleteModel(im.id)"
+                >
+                  {{ t('local_ai_delete_confirm_yes') }}
+                </button>
+                <button type="button" class="lai-btn ghost" @click="cancelDeleteModel">
+                  {{ t('local_ai_delete_cancel') }}
+                </button>
+              </div>
+            </template>
+            <template v-else>
+              <button
+                type="button"
+                class="lai-btn"
+                :class="isModelActive(im.id) ? 'primary' : 'secondary'"
+                @click="localAi.setSelectedModelId(im.id)"
+              >
+                {{
+                  isModelActive(im.id)
+                    ? `✓ ${t('local_ai_selected_btn')}`
+                    : t('local_ai_use_model_btn')
+                }}
+              </button>
+              <button
+                type="button"
+                class="lai-btn danger-ghost"
+                :disabled="localAi.isEngineActionBusy.value"
+                :title="t('local_ai_delete_model_btn')"
+                @click="requestDeleteModel(im.id)"
+              >
+                🗑️
+              </button>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Gruppierter Europa- & US-Modellkatalog -->
     <div class="settings-section local-card">
       <div class="card-head">
         <h3>🌍 {{ t('local_ai_catalog_title') }}</h3>
@@ -280,43 +486,95 @@ onMounted(async () => {
 
       <div v-if="localAi.hardwareReport.value" class="catalog-list">
         <div
-          v-for="m in localAi.hardwareReport.value.curatedModels"
-          :key="m.id"
-          class="catalog-item"
-          :class="{ recommended: m.recommended }"
+          v-for="fam in modelFamilies"
+          :key="fam.familyId"
+          class="catalog-item family-card"
+          :class="{ recommended: activeVariantForFamily(fam).recommended }"
         >
           <div class="catalog-main">
             <div class="catalog-title-row">
-              <strong>{{ m.displayName }}</strong>
-              <span class="badge region">{{ m.region }}</span>
-              <span v-if="m.supportsVision" class="badge vision">👁️ Vision</span>
-              <span v-if="m.recommended" class="badge rec">⭐ {{ t('local_ai_recommended_badge') }}</span>
+              <OriginFlagIcon :code="fam.originCode" :title="fam.region" />
+              <strong>{{ fam.familyName }}</strong>
+              <span class="badge region">{{ fam.region }}</span>
+              <span v-if="activeVariantForFamily(fam).supportsVision" class="badge vision">👁️ Vision</span>
+              <span v-if="activeVariantForFamily(fam).recommended" class="badge rec">
+                ⭐ {{ t('local_ai_recommended_badge') }}
+              </span>
             </div>
-            <p class="catalog-desc">{{ m.description }}</p>
+
+            <!-- Varianten-Auswahlbuttons -->
+            <div v-if="fam.variants.length > 1" class="variant-picker" role="group" :aria-label="t('local_ai_variant_label')">
+              <span class="variant-label">{{ t('local_ai_variant_label') }}:</span>
+              <button
+                v-for="v in fam.variants"
+                :key="v.id"
+                type="button"
+                class="variant-pill"
+                :class="{
+                  selected: activeVariantForFamily(fam).id === v.id,
+                  installed: isModelInstalled(v.id),
+                  rec: v.recommended,
+                }"
+                :title="`${v.displayName} · ${v.sizeGb.toFixed(1)} GB · ≥ ${v.minVramGb} GB VRAM`"
+                @click="selectFamilyVariant(fam.familyId, v.id)"
+              >
+                <span>{{ v.variantLabel }}</span>
+                <span v-if="isModelInstalled(v.id)" class="variant-dot" title="Installiert">●</span>
+              </button>
+            </div>
+
+            <p class="catalog-desc">{{ activeVariantForFamily(fam).description }}</p>
             <div class="catalog-meta">
-              <span>{{ m.provider }}</span>
-              <span>· {{ m.sizeGb.toFixed(1) }} GB</span>
-              <span>· ≥ {{ m.minVramGb }} GB VRAM</span>
-              <span :class="m.fitsVram ? 'fit-ok' : 'fit-warn'">
-                · {{ m.fitsVram ? `✓ ${t('local_ai_fits_hw')}` : `⚠ ${t('local_ai_tight_hw')}` }}
+              <span>{{ fam.provider }}</span>
+              <span>· <code>{{ activeVariantForFamily(fam).id }}</code></span>
+              <span>· {{ activeVariantForFamily(fam).sizeGb.toFixed(1) }} GB</span>
+              <span>· ≥ {{ activeVariantForFamily(fam).minVramGb }} GB VRAM</span>
+              <span :class="activeVariantForFamily(fam).fitsVram ? 'fit-ok' : 'fit-warn'">
+                · {{ activeVariantForFamily(fam).fitsVram ? `✓ ${t('local_ai_fits_hw')}` : `⚠ ${t('local_ai_tight_hw')}` }}
               </span>
             </div>
           </div>
 
           <div class="catalog-actions">
-            <button
-              v-if="isModelInstalled(m.id)"
-              type="button"
-              class="lai-btn"
-              :class="localAi.effectiveModelId.value === m.id ? 'primary' : 'secondary'"
-              @click="localAi.setSelectedModelId(m.id)"
-            >
-              {{
-                localAi.effectiveModelId.value === m.id
-                  ? `✓ ${t('local_ai_selected_btn')}`
-                  : t('local_ai_use_model_btn')
-              }}
-            </button>
+            <template v-if="confirmDeleteModelId === activeVariantForFamily(fam).id">
+              <div class="confirm-inline">
+                <span>{{ t('local_ai_delete_confirm_prompt', { model: activeVariantForFamily(fam).id }) }}</span>
+                <button
+                  type="button"
+                  class="lai-btn danger-solid"
+                  :disabled="localAi.isEngineActionBusy.value"
+                  @click="confirmAndDeleteModel(activeVariantForFamily(fam).id)"
+                >
+                  {{ t('local_ai_delete_confirm_yes') }}
+                </button>
+                <button type="button" class="lai-btn ghost" @click="cancelDeleteModel">
+                  {{ t('local_ai_delete_cancel') }}
+                </button>
+              </div>
+            </template>
+            <template v-else-if="isModelInstalled(activeVariantForFamily(fam).id)">
+              <button
+                type="button"
+                class="lai-btn"
+                :class="isModelActive(activeVariantForFamily(fam).id) ? 'primary' : 'secondary'"
+                @click="localAi.setSelectedModelId(activeVariantForFamily(fam).id)"
+              >
+                {{
+                  isModelActive(activeVariantForFamily(fam).id)
+                    ? `✓ ${t('local_ai_selected_btn')}`
+                    : t('local_ai_use_model_btn')
+                }}
+              </button>
+              <button
+                type="button"
+                class="lai-btn danger-ghost"
+                :disabled="localAi.isEngineActionBusy.value"
+                :title="t('local_ai_delete_model_btn')"
+                @click="requestDeleteModel(activeVariantForFamily(fam).id)"
+              >
+                🗑️
+              </button>
+            </template>
             <button
               v-else
               type="button"
@@ -324,20 +582,56 @@ onMounted(async () => {
               :disabled="
                 localAi.isPullingModel.value ||
                 !localAi.engineStatus.value?.reachable ||
-                !m.fitsDisk
+                !activeVariantForFamily(fam).fitsDisk
               "
               :title="
                 !localAi.engineStatus.value?.reachable
                   ? t('local_ai_pull_requires_ollama')
-                  : !m.fitsDisk
+                  : !activeVariantForFamily(fam).fitsDisk
                     ? t('local_ai_disk_too_low')
                     : ''
               "
-              @click="localAi.pullModel(m.id)"
+              @click="localAi.pullModel(activeVariantForFamily(fam).id)"
             >
               ⬇️ {{ t('local_ai_pull_btn') }}
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- Eigenes Ollama-Tag laden -->
+      <div class="custom-pull-box">
+        <div class="custom-pull-head">
+          <strong>{{ t('local_ai_custom_pull_title') }}</strong>
+          <button type="button" class="lai-btn ghost" @click="openOllamaLibraryPage">
+            🌐 {{ t('local_ai_open_library_btn') }}
+          </button>
+        </div>
+        <div class="endpoint-row">
+          <input
+            v-model="customTagDraft"
+            type="text"
+            class="lai-input"
+            :placeholder="t('local_ai_custom_pull_placeholder')"
+            :disabled="localAi.isPullingModel.value"
+            @keydown.enter="handleCustomPull"
+          />
+          <button
+            type="button"
+            class="lai-btn primary"
+            :disabled="
+              localAi.isPullingModel.value ||
+              !localAi.engineStatus.value?.reachable ||
+              !customTagDraft.trim()
+            "
+            @click="handleCustomPull"
+          >
+            ⬇️ {{ t('local_ai_custom_pull_btn') }}
+          </button>
+        </div>
+        <div v-if="customTagOriginHint === 'CN'" class="local-ai-banner warn origin-warn-row">
+          <OriginFlagIcon code="CN" title="CN" />
+          <span>{{ t('local_ai_custom_pull_region_warn') }}</span>
         </div>
       </div>
     </div>
@@ -712,5 +1006,103 @@ onMounted(async () => {
 
 .lai-btn.danger-ghost:hover:not(:disabled) {
   background: #fef2f2;
+}
+
+.lai-btn.danger-solid {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.lai-btn.danger-solid:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.delete-confirm-bar {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  flex-wrap: wrap;
+}
+
+.variant-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 2px;
+}
+
+.variant-label {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.variant-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+}
+
+.variant-pill:hover {
+  background: #e2e8f0;
+}
+
+.variant-pill.selected {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.variant-dot {
+  font-size: 8px;
+  color: #16a34a;
+}
+
+.variant-pill.selected .variant-dot {
+  color: #bbf7d0;
+}
+
+.badge.active-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.custom-pull-box {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-pull-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #0f172a;
+}
+
+.origin-warn-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 </style>

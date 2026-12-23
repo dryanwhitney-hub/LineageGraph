@@ -1,3 +1,4 @@
+use base64::Engine;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -17,6 +18,7 @@ use crate::design_ai_bridge::{
 use crate::design_repo::TargetZoneShapeDto;
 
 pub const DEFAULT_OLLAMA_ENDPOINT: &str = "http://127.0.0.1:11434";
+pub const MAX_WIREFRAME_PNG_DATA_URL_BYTES: usize = 6 * 1024 * 1024;
 const MIN_DISK_BUFFER_GB: f64 = 2.0;
 
 // ============================================================================
@@ -27,9 +29,13 @@ const MIN_DISK_BUFFER_GB: f64 = 2.0;
 #[serde(rename_all = "camelCase")]
 pub struct CuratedLocalModelDto {
     pub id: String,
+    pub family_id: String,
+    pub family_name: String,
+    pub variant_label: String,
     pub display_name: String,
     pub provider: String,
     pub region: String, // "EU (FR)" | "US"
+    pub origin_code: String, // "EU" | "US"
     pub parameters: String,
     pub size_gb: f64,
     pub min_vram_gb: f64,
@@ -65,6 +71,10 @@ pub struct LocalInstalledModel {
     pub id: String,
     pub size_gb: Option<f64>,
     pub family: Option<String>,
+    #[serde(default)]
+    pub supports_vision: bool,
+    #[serde(default)]
+    pub origin_code: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -98,6 +108,8 @@ pub struct LocalAiLayoutRunRequest {
     pub user_prompt: String,
     #[serde(default)]
     pub force_generate_trees: bool,
+    #[serde(default)]
+    pub wireframe_png_data_url: Option<String>,
     pub export_request: BuildAiEnvelopeRequest,
 }
 
@@ -109,13 +121,19 @@ pub struct LocalAiLayoutRunResult {
     pub optimizer_engine: String,
     pub iterations: usize,
     pub model_used: String,
+    #[serde(default)]
+    pub used_vision: bool,
 }
 
 struct StaticModelSpec {
     id: &'static str,
+    family_id: &'static str,
+    family_name: &'static str,
+    variant_label: &'static str,
     display_name: &'static str,
     provider: &'static str,
     region: &'static str,
+    origin_code: &'static str,
     parameters: &'static str,
     size_gb: f64,
     min_vram_gb: f64,
@@ -127,9 +145,13 @@ struct StaticModelSpec {
 const CURATED_EU_US_MODELS: &[StaticModelSpec] = &[
     StaticModelSpec {
         id: "mistral-small3.1:24b",
+        family_id: "mistral-small3.1",
+        family_name: "Mistral Small 3.1",
+        variant_label: "24B",
         display_name: "Mistral Small 3.1 (24B)",
         provider: "Mistral AI",
         region: "EU (FR)",
+        origin_code: "EU",
         parameters: "24B",
         size_gb: 15.0,
         min_vram_gb: 16.0,
@@ -139,9 +161,13 @@ const CURATED_EU_US_MODELS: &[StaticModelSpec] = &[
     },
     StaticModelSpec {
         id: "devstral:24b",
+        family_id: "devstral",
+        family_name: "Devstral",
+        variant_label: "24B",
         display_name: "Devstral (24B)",
         provider: "Mistral AI",
         region: "EU (FR)",
+        origin_code: "EU",
         parameters: "24B",
         size_gb: 14.3,
         min_vram_gb: 16.0,
@@ -150,12 +176,32 @@ const CURATED_EU_US_MODELS: &[StaticModelSpec] = &[
         description: "Europäisches Coding- & Struktur-Modell für präzise JSON-Layout-Direktiven (ab 16 GB VRAM).",
     },
     StaticModelSpec {
-        id: "gemma3:12b",
-        display_name: "Gemma 3 (12B)",
+        id: "gemma4:26b",
+        family_id: "gemma4",
+        family_name: "Gemma 4",
+        variant_label: "26B",
+        display_name: "Gemma 4 (26B)",
         provider: "Google",
         region: "US",
+        origin_code: "US",
+        parameters: "26B",
+        size_gb: 16.5,
+        min_vram_gb: 20.0,
+        supports_vision: true,
+        tier: "high",
+        description: "Leistungsstarkes multimodales MoE-Modell inkl. Vision für Workstations (ab 20 GB VRAM).",
+    },
+    StaticModelSpec {
+        id: "gemma4:12b",
+        family_id: "gemma4",
+        family_name: "Gemma 4",
+        variant_label: "12B",
+        display_name: "Gemma 4 (12B)",
+        provider: "Google",
+        region: "US",
+        origin_code: "US",
         parameters: "12B",
-        size_gb: 8.1,
+        size_gb: 8.0,
         min_vram_gb: 10.0,
         supports_vision: true,
         tier: "medium",
@@ -163,9 +209,13 @@ const CURATED_EU_US_MODELS: &[StaticModelSpec] = &[
     },
     StaticModelSpec {
         id: "phi4:14b",
+        family_id: "phi4",
+        family_name: "Phi-4",
+        variant_label: "14B",
         display_name: "Phi-4 (14B)",
         provider: "Microsoft",
         region: "US",
+        origin_code: "US",
         parameters: "14B",
         size_gb: 9.1,
         min_vram_gb: 10.0,
@@ -175,9 +225,13 @@ const CURATED_EU_US_MODELS: &[StaticModelSpec] = &[
     },
     StaticModelSpec {
         id: "mistral:7b",
+        family_id: "mistral",
+        family_name: "Mistral",
+        variant_label: "7B",
         display_name: "Mistral 7B",
         provider: "Mistral AI",
         region: "EU (FR)",
+        origin_code: "EU",
         parameters: "7B",
         size_gb: 4.4,
         min_vram_gb: 6.0,
@@ -186,12 +240,32 @@ const CURATED_EU_US_MODELS: &[StaticModelSpec] = &[
         description: "Kompaktes europäisches Modell für GPUs mit 6–9 GB VRAM.",
     },
     StaticModelSpec {
-        id: "gemma3:4b",
-        display_name: "Gemma 3 (4B)",
+        id: "gemma4:e4b",
+        family_id: "gemma4",
+        family_name: "Gemma 4",
+        variant_label: "E4B",
+        display_name: "Gemma 4 (E4B)",
         provider: "Google",
         region: "US",
-        parameters: "4B",
-        size_gb: 3.3,
+        origin_code: "US",
+        parameters: "E4B",
+        size_gb: 6.6,
+        min_vram_gb: 6.0,
+        supports_vision: true,
+        tier: "compact",
+        description: "Effizientes multimodales Laptop-Modell inkl. Vision (ab 6 GB VRAM).",
+    },
+    StaticModelSpec {
+        id: "gemma4:e2b",
+        family_id: "gemma4",
+        family_name: "Gemma 4",
+        variant_label: "E2B",
+        display_name: "Gemma 4 (E2B)",
+        provider: "Google",
+        region: "US",
+        origin_code: "US",
+        parameters: "E2B",
+        size_gb: 4.0,
         min_vram_gb: 4.5,
         supports_vision: true,
         tier: "compact",
@@ -390,11 +464,11 @@ pub fn recommend_models_for_hardware(
     let (hardware_tier, primary_id, can_run_smoothly) = if gpu_vram_gb >= 16.0 {
         ("high".to_string(), Some("mistral-small3.1:24b"), true)
     } else if gpu_vram_gb >= 10.0 {
-        ("medium".to_string(), Some("gemma3:12b"), true)
+        ("medium".to_string(), Some("gemma4:12b"), true)
     } else if gpu_vram_gb >= 6.0 {
         ("compact".to_string(), Some("mistral:7b"), true)
     } else if total_ram_gb >= 16.0 {
-        ("cpu_only".to_string(), Some("gemma3:4b"), false)
+        ("cpu_only".to_string(), Some("gemma4:e2b"), false)
     } else {
         ("cpu_only".to_string(), None, false)
     };
@@ -411,9 +485,13 @@ pub fn recommend_models_for_hardware(
             let fits_disk = free_disk_gb >= spec.size_gb + MIN_DISK_BUFFER_GB;
             CuratedLocalModelDto {
                 id: spec.id.to_string(),
+                family_id: spec.family_id.to_string(),
+                family_name: spec.family_name.to_string(),
+                variant_label: spec.variant_label.to_string(),
                 display_name: spec.display_name.to_string(),
                 provider: spec.provider.to_string(),
                 region: spec.region.to_string(),
+                origin_code: spec.origin_code.to_string(),
                 parameters: spec.parameters.to_string(),
                 size_gb: spec.size_gb,
                 min_vram_gb: spec.min_vram_gb,
@@ -536,6 +614,50 @@ fn detect_ollama_cli() -> (bool, Option<String>) {
     }
 }
 
+pub fn infer_model_origin_code(model_id: &str) -> Option<String> {
+    let low = model_id.trim().to_lowercase();
+    if low.is_empty() {
+        return None;
+    }
+    if let Some(spec) = CURATED_EU_US_MODELS.iter().find(|s| s.id.to_lowercase() == low) {
+        return Some(spec.origin_code.to_string());
+    }
+    let name_part = low.rsplit('/').next().unwrap_or(&low);
+    let eu_prefixes = ["mistral", "devstral", "mixtral", "codestral", "pixtral", "ministral", "eurollm"];
+    if eu_prefixes.iter().any(|p| name_part.starts_with(p)) {
+        return Some("EU".to_string());
+    }
+    let us_prefixes = ["gemma", "phi", "llama", "nemotron", "gpt-oss", "granite"];
+    if us_prefixes.iter().any(|p| name_part.starts_with(p)) {
+        return Some("US".to_string());
+    }
+    let cn_prefixes = ["qwen", "deepseek", "yi", "baichuan", "glm", "chatglm", "ernie", "internlm"];
+    if cn_prefixes.iter().any(|p| name_part.starts_with(p)) {
+        return Some("CN".to_string());
+    }
+    None
+}
+
+pub fn validate_ollama_model_tag(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Kein Modellname angegeben.".to_string());
+    }
+    if trimmed.len() > 128 {
+        return Err("Modellname ist zu lang (max. 128 Zeichen).".to_string());
+    }
+    let valid = trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-'));
+    if !valid || trimmed.starts_with('-') || trimmed.starts_with('/') || trimmed.ends_with(':') {
+        return Err(format!(
+            "Ungültiger Ollama-Modell-Tag '{}'. Erlaubt sind z. B. 'gemma4:12b' oder 'mistral-nemo:latest'.",
+            trimmed
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
 pub async fn check_local_ai_engine(raw_endpoint: &str) -> Result<LocalAiEngineStatus, String> {
     let endpoint = validate_loopback_endpoint(raw_endpoint)?;
     let (ollama_cli_installed, ollama_version) = detect_ollama_cli();
@@ -547,21 +669,30 @@ pub async fn check_local_ai_engine(raw_endpoint: &str) -> Result<LocalAiEngineSt
         Ok(resp) if resp.status().is_success() => {
             if let Ok(val) = resp.json::<serde_json::Value>().await {
                 if let Some(arr) = val.get("models").and_then(|m| m.as_array()) {
-                    let models = arr
-                        .iter()
-                        .filter_map(|m| {
-                            let id = m.get("name").and_then(|s| s.as_str())?.to_string();
-                            let size_gb = m.get("size").and_then(|n| n.as_u64()).map(|b| {
-                                ((b as f64 / (1024.0 * 1024.0 * 1024.0)) * 10.0).round() / 10.0
-                            });
-                            let family = m
-                                .get("details")
-                                .and_then(|d| d.get("family"))
-                                .and_then(|s| s.as_str())
-                                .map(|s| s.to_string());
-                            Some(LocalInstalledModel { id, size_gb, family })
-                        })
-                        .collect();
+                    let mut models: Vec<LocalInstalledModel> = Vec::with_capacity(arr.len());
+                    for m in arr {
+                        let Some(id) = m.get("name").and_then(|s| s.as_str()).map(|s| s.to_string()) else {
+                            continue;
+                        };
+                        let size_gb = m.get("size").and_then(|n| n.as_u64()).map(|b| {
+                            ((b as f64 / (1024.0 * 1024.0 * 1024.0)) * 10.0).round() / 10.0
+                        });
+                        let family = m
+                            .get("details")
+                            .and_then(|d| d.get("family"))
+                            .and_then(|s| s.as_str())
+                            .map(|s| s.to_string());
+                        let supports_vision =
+                            detect_model_vision_capability(&client, &endpoint, &id).await;
+                        let origin_code = infer_model_origin_code(&id);
+                        models.push(LocalInstalledModel {
+                            id,
+                            size_gb,
+                            family,
+                            supports_vision,
+                            origin_code,
+                        });
+                    }
                     return Ok(LocalAiEngineStatus {
                         reachable: true,
                         endpoint_url: endpoint,
@@ -682,14 +813,11 @@ where
     F: FnMut(LocalAiPullProgressPayload),
 {
     let endpoint = validate_loopback_endpoint(raw_endpoint)?;
-    let trimmed_model = model_id.trim();
-    if trimmed_model.is_empty() {
-        return Err("Kein Modellname angegeben.".to_string());
-    }
+    let trimmed_model = validate_ollama_model_tag(model_id)?;
 
-    // Speicherplatzprüfung für kuratierte Modelle
+    // Speicherplatzprüfung (kuratierte Modelle inkl. exakter Größe, freie Tags mit Mindestpuffer)
+    let free_gb = detect_free_disk_gb_for_path(&resolve_model_storage_dir());
     if let Some(spec) = CURATED_EU_US_MODELS.iter().find(|m| m.id == trimmed_model) {
-        let free_gb = detect_free_disk_gb_for_path(&resolve_model_storage_dir());
         let needed = spec.size_gb + MIN_DISK_BUFFER_GB;
         if free_gb < needed {
             return Err(format!(
@@ -697,6 +825,11 @@ where
                 free_gb, needed
             ));
         }
+    } else if free_gb < MIN_DISK_BUFFER_GB {
+        return Err(format!(
+            "Nicht genügend freier Speicherplatz ({:.1} GB frei, mindestens {:.1} GB Puffer erforderlich).",
+            free_gb, MIN_DISK_BUFFER_GB
+        ));
     }
 
     cancel_flag.store(false, Ordering::SeqCst);
@@ -840,12 +973,134 @@ fn extract_json_object_from_llm(raw: &str) -> Option<String> {
     None
 }
 
+pub fn validate_wireframe_png_data_url(raw: &str) -> Result<&str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Wireframe-PNG Data-URL ist leer.".to_string());
+    }
+    if trimmed.len() > MAX_WIREFRAME_PNG_DATA_URL_BYTES {
+        return Err(format!(
+            "Wireframe-PNG überschreitet das Größenlimit von {} MB.",
+            MAX_WIREFRAME_PNG_DATA_URL_BYTES / (1024 * 1024)
+        ));
+    }
+    const PNG_PREFIX: &str = "data:image/png;base64,";
+    let b64 = trimmed.strip_prefix(PNG_PREFIX).ok_or_else(|| {
+        "Wireframe-PNG muss zwingend mit 'data:image/png;base64,' beginnen.".to_string()
+    })?;
+    if b64.is_empty() {
+        return Err("Wireframe-PNG enthält keine Base64-Daten.".to_string());
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|_| "Wireframe-PNG enthält ungültige Base64-Daten.".to_string())?;
+    if decoded.len() < 8 || &decoded[..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err("Wireframe-PNG besitzt keinen gültigen PNG-Header.".to_string());
+    }
+    Ok(trimmed)
+}
+
+pub fn curated_model_vision_support(model_id: &str) -> Option<bool> {
+    let low = model_id.trim().to_lowercase();
+    if low.is_empty() {
+        return None;
+    }
+    CURATED_EU_US_MODELS
+        .iter()
+        .find(|spec| spec.id.to_lowercase() == low)
+        .map(|spec| spec.supports_vision)
+}
+
+async fn detect_model_vision_capability(
+    client: &reqwest::Client,
+    endpoint: &str,
+    model_id: &str,
+) -> bool {
+    if let Some(known) = curated_model_vision_support(model_id) {
+        return known;
+    }
+    let show_url = format!("{}/api/show", endpoint);
+    let resp = match client
+        .post(&show_url)
+        .timeout(Duration::from_secs(6))
+        .json(&serde_json::json!({ "name": model_id }))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r,
+        _ => return false,
+    };
+    let val: serde_json::Value = match resp.json().await {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    if let Some(caps) = val.get("capabilities").and_then(|c| c.as_array()) {
+        if caps
+            .iter()
+            .filter_map(|v| v.as_str())
+            .any(|c| c.eq_ignore_ascii_case("vision"))
+        {
+            return true;
+        }
+    }
+    if let Some(info) = val.get("model_info").and_then(|m| m.as_object()) {
+        if info.keys().any(|k| k.to_lowercase().contains("vision")) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn build_chat_completions_payload(
+    model_id: &str,
+    system_msg: &str,
+    user_msg: &str,
+    wireframe_png_data_url: Option<&str>,
+) -> serde_json::Value {
+    if let Some(png_url) = wireframe_png_data_url {
+        let vision_system = format!(
+            "{} Nutze zusätzlich das angehängte, strikt anonyme Wireframe-PNG (nur Pseudonym-Boxen, Kanten und Zielkonturen), \
+um visuelle Balance, Konturpassung und Baumverteilung direkt mit zu beurteilen.",
+            system_msg
+        );
+        serde_json::json!({
+            "model": model_id,
+            "temperature": 0.2,
+            "messages": [
+                { "role": "system", "content": vision_system },
+                {
+                    "role": "user",
+                    "content": [
+                        { "type": "text", "text": user_msg },
+                        { "type": "image_url", "image_url": { "url": png_url } }
+                    ]
+                }
+            ]
+        })
+    } else {
+        serde_json::json!({
+            "model": model_id,
+            "temperature": 0.2,
+            "messages": [
+                { "role": "system", "content": system_msg },
+                { "role": "user", "content": user_msg }
+            ]
+        })
+    }
+}
+
 async fn query_local_llm_for_directives(
     endpoint: &str,
     model_id: &str,
     envelope: &LgAiEnvelopeV1,
     user_prompt: &str,
-) -> Result<LocalAiDirectives, String> {
+    wireframe_png_data_url: Option<&str>,
+) -> Result<(LocalAiDirectives, bool), String> {
+    let validated_png = match wireframe_png_data_url {
+        Some(raw) if !raw.trim().is_empty() => Some(validate_wireframe_png_data_url(raw)?),
+        _ => None,
+    };
+
     let client = build_loopback_http_client(120)?;
     let url = format!("{}/v1/chat/completions", endpoint);
 
@@ -884,21 +1139,36 @@ Benutzer-Anweisung: {}",
         user_prompt.trim()
     );
 
-    let payload = serde_json::json!({
-        "model": model_id,
-        "temperature": 0.2,
-        "messages": [
-            { "role": "system", "content": system_msg },
-            { "role": "user", "content": user_msg }
-        ]
-    });
+    let supports_vision = if validated_png.is_some() {
+        detect_model_vision_capability(&client, endpoint, model_id).await
+    } else {
+        false
+    };
 
-    let resp = client
-        .post(&url)
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| format!("Lokaler KI-Aufruf fehlgeschlagen: {}", e))?;
+    let mut used_vision = supports_vision && validated_png.is_some();
+    let payload = build_chat_completions_payload(
+        model_id,
+        system_msg,
+        &user_msg,
+        if used_vision { validated_png } else { None },
+    );
+
+    let mut resp = client.post(&url).json(&payload).send().await;
+
+    // Robuster Text-Only-Fallback, falls Ollama den multimodalen Vision-Aufruf ablehnt
+    if used_vision {
+        let should_fallback = match &resp {
+            Err(_) => true,
+            Ok(r) => !r.status().is_success(),
+        };
+        if should_fallback {
+            used_vision = false;
+            let text_payload = build_chat_completions_payload(model_id, system_msg, &user_msg, None);
+            resp = client.post(&url).json(&text_payload).send().await;
+        }
+    }
+
+    let resp = resp.map_err(|e| format!("Lokaler KI-Aufruf fehlgeschlagen: {}", e))?;
 
     if !resp.status().is_success() {
         let body = resp.text().await.unwrap_or_default();
@@ -919,17 +1189,20 @@ Benutzer-Anweisung: {}",
 
     if let Some(json_str) = extract_json_object_from_llm(content) {
         if let Ok(parsed) = serde_json::from_str::<LocalAiDirectives>(&json_str) {
-            return Ok(parsed);
+            return Ok((parsed, used_vision));
         }
     }
 
-    Ok(LocalAiDirectives {
-        rationale: Some(
-            "Standard-Baumkontur-Direktiven angewendet (lokales Modell lieferte Freitext statt JSON)."
-                .to_string(),
-        ),
-        ..Default::default()
-    })
+    Ok((
+        LocalAiDirectives {
+            rationale: Some(
+                "Standard-Baumkontur-Direktiven angewendet (lokales Modell lieferte Freitext statt JSON)."
+                    .to_string(),
+            ),
+            ..Default::default()
+        },
+        used_vision,
+    ))
 }
 
 fn make_tree_silhouette_norm(
@@ -1704,11 +1977,12 @@ pub async fn run_local_ai_layout_pass(
     req: &LocalAiLayoutRunRequest,
 ) -> Result<LocalAiLayoutRunResult, String> {
     let endpoint = validate_loopback_endpoint(&req.endpoint_url)?;
-    let directives = query_local_llm_for_directives(
+    let (directives, used_vision) = query_local_llm_for_directives(
         &endpoint,
         &req.model_id,
         &envelope,
         &req.user_prompt,
+        req.wireframe_png_data_url.as_deref(),
     )
     .await?;
 
@@ -1767,6 +2041,7 @@ pub async fn run_local_ai_layout_pass(
         optimizer_engine: "native_rust".to_string(),
         iterations,
         model_used: req.model_id.clone(),
+        used_vision,
     })
 }
 
@@ -1856,9 +2131,16 @@ mod tests {
                 spec.id,
                 spec.region
             );
+            assert!(
+                spec.origin_code == "EU" || spec.origin_code == "US",
+                "Modell '{}' hat unerwarteten origin_code '{}'",
+                spec.id,
+                spec.origin_code
+            );
+            assert!(!spec.family_id.is_empty() && !spec.variant_label.is_empty());
         }
 
-        // High VRAM (24 GB) -> Mistral Small 3.1 (24B, FR)
+        // High VRAM (24 GB) -> Mistral Small 3.1 (24B, EU)
         let high = recommend_models_for_hardware(
             "RTX 4090".into(),
             24.0,
@@ -1873,7 +2155,7 @@ mod tests {
         assert_eq!(high.recommended_model_id.as_deref(), Some("mistral-small3.1:24b"));
         assert!(high.disk_warning.is_none());
 
-        // Medium VRAM (12 GB) -> Gemma 3 (12B, US)
+        // Medium VRAM (12 GB) -> Gemma 4 (12B, US)
         let med = recommend_models_for_hardware(
             "RTX 4070".into(),
             12.0,
@@ -1885,9 +2167,9 @@ mod tests {
             "C:\\models".into(),
         );
         assert_eq!(med.hardware_tier, "medium");
-        assert_eq!(med.recommended_model_id.as_deref(), Some("gemma3:12b"));
+        assert_eq!(med.recommended_model_id.as_deref(), Some("gemma4:12b"));
 
-        // Compact VRAM (8 GB) -> Mistral 7B (FR)
+        // Compact VRAM (8 GB) -> Mistral 7B (EU)
         let compact = recommend_models_for_hardware(
             "RTX 4060".into(),
             8.0,
@@ -1901,7 +2183,7 @@ mod tests {
         assert_eq!(compact.hardware_tier, "compact");
         assert_eq!(compact.recommended_model_id.as_deref(), Some("mistral:7b"));
 
-        // Knapper Festplattenspeicher (6 GB frei bei 24 GB VRAM) -> Warnung & kleineres Fallback-Modell
+        // Knapper Festplattenspeicher (6 GB frei bei 24 GB VRAM) -> Warnung & kleineres Fallback-Modell (Gemma 4 E2B)
         let low_disk = recommend_models_for_hardware(
             "RTX 4090".into(),
             24.0,
@@ -1913,7 +2195,31 @@ mod tests {
             "C:\\models".into(),
         );
         assert!(low_disk.disk_warning.is_some());
-        assert_eq!(low_disk.recommended_model_id.as_deref(), Some("gemma3:4b"));
+        assert_eq!(low_disk.recommended_model_id.as_deref(), Some("gemma4:e2b"));
+    }
+
+    #[test]
+    fn test_validate_ollama_model_tag_and_origin_inference() {
+        assert_eq!(validate_ollama_model_tag("gemma4:12b").unwrap(), "gemma4:12b");
+        assert_eq!(validate_ollama_model_tag("  gemma4:e4b  ").unwrap(), "gemma4:e4b");
+        assert_eq!(
+            validate_ollama_model_tag("hf.co/user/model:Q4_K_M").unwrap(),
+            "hf.co/user/model:Q4_K_M"
+        );
+        for bad in ["", "   ", "gemma4 12b", "gemma4:", "-bad", "/abs", "a;rm -rf /"] {
+            assert!(
+                validate_ollama_model_tag(bad).is_err(),
+                "Ungültiges Modell-Tag '{}' hätte abgelehnt werden müssen!",
+                bad
+            );
+        }
+        assert_eq!(infer_model_origin_code("mistral-small3.1:24b").as_deref(), Some("EU"));
+        assert_eq!(infer_model_origin_code("mistral-nemo:12b").as_deref(), Some("EU"));
+        assert_eq!(infer_model_origin_code("gemma4:12b").as_deref(), Some("US"));
+        assert_eq!(infer_model_origin_code("llama3.3:70b").as_deref(), Some("US"));
+        assert_eq!(infer_model_origin_code("qwen2.5:14b").as_deref(), Some("CN"));
+        assert_eq!(infer_model_origin_code("deepseek-r1:8b").as_deref(), Some("CN"));
+        assert_eq!(infer_model_origin_code("custom-model:latest"), None);
     }
 
     #[test]
@@ -2353,5 +2659,80 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_wireframe_png_data_url_validation() {
+        // Minimal gültiges 1x1-PNG (Base64)
+        let valid_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        assert_eq!(validate_wireframe_png_data_url(valid_png).unwrap(), valid_png);
+
+        // SVG, JPEG, HTTP-URLs, defektes Base64 und falsche Magic-Bytes müssen abgewiesen werden
+        let invalid_cases = [
+            "",
+            "   ",
+            "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+            "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+            "http://127.0.0.1:11434/wireframe.png",
+            "data:image/png;base64,",
+            "data:image/png;base64,!!!not_base64!!!",
+            "data:image/png;base64,SGVsbG8gd29ybGQh", // gültiges Base64, aber kein PNG-Header
+        ];
+        for bad in invalid_cases {
+            assert!(
+                validate_wireframe_png_data_url(bad).is_err(),
+                "Ungültige Wireframe-URL '{}' hätte abgelehnt werden müssen!",
+                bad
+            );
+        }
+
+        // Übergröße (> 6 MB) muss abgewiesen werden
+        let oversized = format!(
+            "data:image/png;base64,{}",
+            "A".repeat(MAX_WIREFRAME_PNG_DATA_URL_BYTES + 16)
+        );
+        assert!(validate_wireframe_png_data_url(&oversized).is_err());
+    }
+
+    #[test]
+    fn test_chat_payload_vision_vs_text_only() {
+        let valid_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+        // Kuratierte Modelle melden korrekte Vision-Fähigkeit
+        assert_eq!(curated_model_vision_support("gemma4:12b"), Some(true));
+        assert_eq!(curated_model_vision_support("gemma4:e4b"), Some(true));
+        assert_eq!(curated_model_vision_support("gemma4:e2b"), Some(true));
+        assert_eq!(curated_model_vision_support("mistral-small3.1:24b"), Some(true));
+        assert_eq!(curated_model_vision_support("phi4:14b"), Some(false));
+        assert_eq!(curated_model_vision_support("devstral:24b"), Some(false));
+        assert_eq!(curated_model_vision_support("custom-vision:latest"), None);
+
+        // 1. Vision-Payload enthält multimodales Array mit Text + image_url sowie Vision-Systemhinweis
+        let vision_payload = build_chat_completions_payload(
+            "gemma4:12b",
+            "BASE_SYSTEM",
+            "USER_PROMPT",
+            Some(valid_png),
+        );
+        let sys_v = vision_payload["messages"][0]["content"].as_str().unwrap();
+        assert!(sys_v.contains("BASE_SYSTEM"));
+        assert!(sys_v.contains("Wireframe-PNG"));
+        let content_arr = vision_payload["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(content_arr.len(), 2);
+        assert_eq!(content_arr[0]["type"], "text");
+        assert_eq!(content_arr[0]["text"], "USER_PROMPT");
+        assert_eq!(content_arr[1]["type"], "image_url");
+        assert_eq!(content_arr[1]["image_url"]["url"], valid_png);
+
+        // 2. Text-Only-Payload nutzt reinen String-Content ohne image_url
+        let text_payload = build_chat_completions_payload(
+            "phi4:14b",
+            "BASE_SYSTEM",
+            "USER_PROMPT",
+            None,
+        );
+        assert_eq!(text_payload["messages"][0]["content"].as_str().unwrap(), "BASE_SYSTEM");
+        assert_eq!(text_payload["messages"][1]["content"].as_str().unwrap(), "USER_PROMPT");
+        assert!(text_payload["messages"][1]["content"].as_array().is_none());
     }
 }

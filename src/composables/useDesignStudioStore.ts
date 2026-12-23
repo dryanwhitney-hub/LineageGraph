@@ -28,10 +28,12 @@ import {
 import {
   generateAnonymizedWireframeSvg,
   generateCompanionAiPrompt,
+  renderAnonymizedWireframePng,
   type AiExportOptions,
   type AiImportValidationReport,
   type LgAiEnvelopeV1,
 } from '../domain/design/aiLayoutContract';
+import { extractPolygonFromPngFile } from '../domain/design/pngMaskToPolygon';
 import {
   createDefaultLayoutOverride,
   createDefaultPlacementSettings,
@@ -3783,6 +3785,56 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     return count;
   }
 
+  async function importZoneFromPngMaskFile(
+    file: File
+  ): Promise<{ zoneName: string; pointCount: number } | null> {
+    const doc = activeDocument.value;
+    if (!doc) return null;
+    try {
+      const { points } = await extractPolygonFromPngFile(file, 512, {
+        minCurvedPoints: 24,
+        maxPoints: 120,
+      });
+      const baseName = file.name.replace(/\.[^.]+$/, '').trim() || 'PNG-Konturmaske';
+      pushUndoSnapshot();
+      ensureVirtualZoneRefAnchored(doc);
+      const nextZone: DesignTargetZone = {
+        id: `zone_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name: baseName,
+        sortOrder: doc.targetZones.length,
+        shape: { kind: 'polygon', points },
+        guideAxis: null,
+        allowAutoRotation: false,
+        targetFillRatio: 0.65,
+      };
+      doc.targetZones.push(nextZone);
+      selectedZoneId.value = nextZone.id;
+      showTargetZones.value = true;
+      if (doc.id && !doc.id.startsWith('draft_')) {
+        try {
+          await withLocalDbWrite([doc.id], () =>
+            invoke('upsert_design_target_zone', {
+              documentId: doc.id,
+              zone: targetZoneToDto(nextZone),
+            })
+          );
+        } catch {}
+      }
+      isDirty.value = true;
+      layoutRevision.value++;
+      saveDraftToLocal();
+      showStatus(`PNG-Konturmaske „${baseName}“ als Vektor-Zielzone (${points.length} Punkte) importiert.`);
+      return { zoneName: baseName, pointCount: points.length };
+    } catch (err) {
+      showError(
+        `PNG-Konturmaske konnte nicht importiert werden: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      return null;
+    }
+  }
+
   interface PinnedItemEntry {
     kind: 'person' | 'group' | 'subtree' | 'edge';
     key: string;
@@ -4393,7 +4445,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
 
   async function exportAiLayoutFiles(
     options: AiExportOptions
-  ): Promise<{ jsonPath: string; svgPath?: string; promptPath?: string } | null> {
+  ): Promise<{ jsonPath: string; pngPath?: string; svgPath?: string; promptPath?: string } | null> {
     const envelope = await generateAiEnvelopePreview(options);
     if (!envelope) return null;
     const doc = activeDocument.value;
@@ -4417,9 +4469,17 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
 
       const stem = filePath.replace(/\.lgai\.json$/i, '').replace(/\.json$/i, '');
       const fileName = filePath.split(/[\\/]/).pop() || baseSuggestion;
-      const result: { jsonPath: string; svgPath?: string; promptPath?: string } = {
+      const result: { jsonPath: string; pngPath?: string; svgPath?: string; promptPath?: string } = {
         jsonPath: filePath,
       };
+
+      if (options.includeWireframePng) {
+        const pngPath = `${stem}.lgai.wireframe.png`;
+        const rendered = await renderAnonymizedWireframePng(envelope, 1400);
+        const bytes = Array.from(new Uint8Array(await rendered.blob.arrayBuffer()));
+        await invoke('save_binary_file', { filePath: pngPath, data: bytes });
+        result.pngPath = pngPath;
+      }
 
       if (options.includeWireframeSvg) {
         const svgPath = `${stem}.lgai.wireframe.svg`;
@@ -4430,7 +4490,10 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
 
       if (options.includeCompanionPrompt) {
         const promptPath = `${stem}.lgai.prompt.md`;
-        const promptContent = generateCompanionAiPrompt(envelope, fileName);
+        const promptContent = generateCompanionAiPrompt(envelope, fileName, {
+          wireframePngFileName: result.pngPath?.split(/[\\/]/).pop(),
+          wireframeSvgFileName: result.svgPath?.split(/[\\/]/).pop(),
+        });
         await invoke('save_design_file', { filePath: promptPath, content: promptContent });
         result.promptPath = promptPath;
       }
@@ -4564,6 +4627,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     aiRationale: string;
     optimizerEngine: string;
     iterations: number;
+    usedVision: boolean;
     report: AiImportValidationReport;
   } | null>(null);
 
@@ -4574,6 +4638,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     privacyMode: 'zero_pii' | 'local_full';
     forceGenerateTrees: boolean;
     treatSubtreesAsRigidBlocks?: boolean;
+    sendWireframePng?: boolean;
   }): Promise<AiImportValidationReport | null> {
     if (isRunningLocalAi.value) return null;
     const doc = await ensureActiveDocSavedForAi();
@@ -4583,6 +4648,51 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     localDbWriteInFlight++;
     try {
       const measured = collectMeasuredSceneGeometryForAi(doc, params.privacyMode === 'local_full');
+      const rulesPayload = params.treatSubtreesAsRigidBlocks
+        ? {
+            strictOuterShapeContainment: true,
+            uprightCardsOnly: true,
+            preventCardOverlaps: true,
+            minCardGapPx: 10,
+            minimizeEdgeBridges: true,
+            compactParentChildDistance: true,
+            respectPinnedElements: true,
+            allowedSubtreeScaleRange: [0.75, 1.15],
+            treatSubtreesAsRigidBlocks: true,
+          }
+        : null;
+
+      // Strikt PII-freies Wireframe-PNG (nur neutrale Pseudonym-Boxen, Kanten & Konturen)
+      let wireframePngDataUrl: string | null = null;
+      if (params.sendWireframePng !== false) {
+        try {
+          const anonMeasured =
+            params.privacyMode === 'zero_pii'
+              ? measured
+              : collectMeasuredSceneGeometryForAi(doc, false);
+          const previewEnvelope = await invoke<LgAiEnvelopeV1>('build_design_ai_envelope', {
+            request: {
+              document_id: doc.id,
+              privacy_mode: 'zero_pii',
+              dimension_rounding_px: 4,
+              canvas: anonMeasured.canvas,
+              rules: rulesPayload,
+              subtrees: anonMeasured.subtrees,
+              groups: anonMeasured.groups,
+              nodes: anonMeasured.nodes,
+              edges: anonMeasured.edges,
+            },
+          });
+          const renderedPng = await renderAnonymizedWireframePng(previewEnvelope, 1400);
+          if (renderedPng.dataUrl.startsWith('data:image/png;base64,')) {
+            wireframePngDataUrl = renderedPng.dataUrl;
+          }
+        } catch {
+          // Best-Effort: Bei Canvas-/Rasterfehler sauber im Text-Only-Modus fortfahren
+          wireframePngDataUrl = null;
+        }
+      }
+
       pushUndoSnapshot();
 
       const res = await invoke<{
@@ -4594,30 +4704,20 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         optimizerEngine: string;
         iterations: number;
         modelUsed: string;
+        usedVision?: boolean;
       }>('run_local_ai_layout_pass', {
         request: {
           endpoint_url: params.endpointUrl,
           model_id: params.modelId,
           user_prompt: params.userPrompt,
           force_generate_trees: params.forceGenerateTrees,
+          wireframe_png_data_url: wireframePngDataUrl,
           export_request: {
             document_id: doc.id,
             privacy_mode: params.privacyMode,
             dimension_rounding_px: 4,
             canvas: measured.canvas,
-            rules: params.treatSubtreesAsRigidBlocks
-              ? {
-                  strictOuterShapeContainment: true,
-                  uprightCardsOnly: true,
-                  preventCardOverlaps: true,
-                  minCardGapPx: 10,
-                  minimizeEdgeBridges: true,
-                  compactParentChildDistance: true,
-                  respectPinnedElements: true,
-                  allowedSubtreeScaleRange: [0.75, 1.15],
-                  treatSubtreesAsRigidBlocks: true,
-                }
-              : null,
+            rules: rulesPayload,
             subtrees: measured.subtrees,
             groups: measured.groups,
             nodes: measured.nodes,
@@ -4653,6 +4753,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
         aiRationale: res.aiRationale,
         optimizerEngine: res.optimizerEngine,
         iterations: res.iterations,
+        usedVision: Boolean(res.usedVision),
         report: res.applyResult.report,
       };
 
@@ -4843,6 +4944,7 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     exportZonesAsSvgDocument,
     saveZonesAsSvgFile,
     importZonesFromSvgInput,
+    importZoneFromPngMaskFile,
     // Zero-PII KI-Layout-Austausch (Stufe 1) & Lokale Direkt-KI (Stufe 2)
     generateAiEnvelopePreview,
     exportAiLayoutFiles,
