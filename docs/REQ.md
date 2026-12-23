@@ -585,3 +585,13 @@ graph TD
   4. `CloudSafe` profiles support `Tier 0–2` by default and `Tier 2b` (`HistoricallyPublic` only, no `NOTE`s, living relatives masked) via explicit opt-in. `Tier 3` and local media/scan tools (`media_list_local_assets`, `media_get_local_asset_base64`) are strictly reserved for `LocalOnlyOllama` + `Tier 3` + `allow_local_media` (always `403` for `CloudSafe`).
   5. `.lgproj` exports clear `design_ai_token_map`, `mcp_token_map`, `mcp_audit_log`, and `ai_staging_proposals`.
 - **Technical Specification:** See [SPEC-MCP-001 in SPEC.md](./SPEC.md#spec-mcp-001---req-mcp-001)
+
+#### REQ-MCP-002: Zero-PII Documentation, Use-Case Playbooks & Live Capabilities via MCP
+- **Title & Summary:** Read-only `Tier 0` (Zero-PII) MCP knowledge and context layer exposing the embedded multilingual User Guide (`de`, `en`), lean use-case routing playbooks, app-specific troubleshooting/boundaries, UI capability matrix, and live profile capabilities via 5 MCP tools and MCP Resources (`resources/list`, `resources/read`).
+- **Acceptance Criteria & Business Rules:**
+  1. All 5 tools (`app_get_capabilities`, `docs_get_toc`, `docs_search`, `docs_get_section`, `docs_get_guidance`) and MCP Resources operate strictly in `Tier 0` (`tier0_zero_pii`), are read-only, available to every active MCP profile (`CloudSafe` and `LocalOnlyOllama`), and logged in `mcp_audit_log`.
+  2. Use-case playbooks (`docs/ai-context/use_cases.json`) act as lean routing descriptors linking to verified `USER_GUIDE.{de,en}.md` slugs without duplicating manual prose.
+  3. General genealogical or legal knowledge (e.g., current PStG § 5 wording, general GEDCOM specification) is explicitly **not** embedded as static authoritative reference; the server exposes only LineageGraph's own implemented behavior/boundaries plus an `external_knowledge_policy` directing the AI to verify general legal/domain rules online.
+  4. Section reads enforce a 24 KiB cap (with `truncated` flag) and snippets remain compact to prevent context-window overload.
+  5. All docs and JSON artifacts are compiled into the Rust binary via `include_str!` with zero new dependencies.
+- **Technical Specification:** See [SPEC-MCP-002 in SPEC.md](./SPEC.md#spec-mcp-002---req-mcp-002)

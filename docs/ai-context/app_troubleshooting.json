@@ -1,0 +1,217 @@
+{
+  "schema_version": "1.0",
+  "external_knowledge_policy": {
+    "de": "LineageGraph liefert hier ausschließlich eigenes implementiertes Verhalten, technische Sperren und Diagnosehinweise. Allgemeines Fach- oder Rechtswissen (z. B. aktuelle Fassung von PStG § 5, DSGVO-Bewertung, allgemeiner GEDCOM-Standard) darf nicht als verbindlich aus App-Texten abgeleitet werden, sondern sollte aus aktuellen, zuverlässigen Online-Quellen geprüft werden.",
+    "en": "LineageGraph only provides its own implemented behavior, technical guards, and diagnostic hints here. General domain or legal knowledge (e.g., current PStG § 5 wording, GDPR assessments, general GEDCOM standards) must not be treated as authoritative from app texts and should be verified against current, reliable online sources."
+  },
+  "clusters": [
+    {
+      "id": "missing_or_masked_persons",
+      "title": {
+        "de": "Fehlende oder maskierte Personen",
+        "en": "Missing or masked persons"
+      },
+      "symptoms": {
+        "de": [
+          "Person erscheint als '[Geschützt: pXXXX]' oder fehlt in einer MCP-Antwort",
+          "Person taucht in der Baumansicht oder einem Zweig nicht auf"
+        ],
+        "en": [
+          "Person appears as '[Geschützt: pXXXX]' or is omitted from an MCP response",
+          "Person does not appear in the tree view or a branch"
+        ]
+      },
+      "app_behavior_and_checks": {
+        "de": [
+          "Aktiven Privacy-Tier des MCP-Profils via app_get_capabilities prüfen (Tier 0 = nur Layout-Tokens, Tier 1 = nur Aggregate, Tier 2 = pseudonymisiert ohne Klarnamen/Tagesdaten/NOTEs, Tier 2b = nur historisch öffentlich ohne NOTEs, Tier 3 = lokal voll nur für LocalOnlyOllama)",
+          "LineageGraph wendet intern konservative Frist- und RESN-Prüfungen (PRIVACY/CONFIDENTIAL) an; unscharf datierte oder lebende Personen werden in Cloud-Profilen zurückgehalten",
+          "In der UI prüfen, ob ein aktiver Tabellenfilter, ein gewählter Proband oder ein isolierter Zweig (Insel-Finder) die Person ausblendet"
+        ],
+        "en": [
+          "Check the active MCP profile tier via app_get_capabilities (Tier 0 = layout tokens only, Tier 1 = aggregates only, Tier 2 = pseudonymized without names/day dates/NOTEs, Tier 2b = historically public only without NOTEs, Tier 3 = local full for LocalOnlyOllama only)",
+          "LineageGraph internally enforces conservative retention and RESN checks (PRIVACY/CONFIDENTIAL); ambiguously dated or living persons are redacted for cloud profiles",
+          "In the UI, verify whether an active table filter, selected proband, or isolated branch (Island Finder) hides the person"
+        ]
+      },
+      "related_guide_sections": {
+        "de": ["294-datenschutz-stufen-tier-0-bis-tier-3", "275-erkennung-und-analyse-isolierter-zweige-insel-finder"],
+        "en": ["294-privacy-tiers-tier-0-to-tier-3", "275-detecting-and-analyzing-isolated-branches-island-finder"]
+      }
+    },
+    {
+      "id": "gedcom_import_and_merge",
+      "title": {
+        "de": "GEDCOM-Import & 3-Wege-Merge",
+        "en": "GEDCOM import & 3-way merge"
+      },
+      "symptoms": {
+        "de": [
+          "Änderung an einer Person wird beim Merge oder beim Übernehmen eines Vorschlags blockiert",
+          "Eltern-Kind-Zuordnung wird abgewiesen",
+          "Dubletten werden nicht automatisch zusammengeführt"
+        ],
+        "en": [
+          "Update to a person is blocked during merge or proposal acceptance",
+          "Parent-child link is rejected",
+          "Duplicates are not merged automatically"
+        ]
+      },
+      "app_behavior_and_checks": {
+        "de": [
+          "Schreibschutz RESN: LOCKED blockiert sowohl Merge-Überschreibungen als auch das Übernehmen aus dem KI-Vorschlagskorb bis zur bewussten Entsperrung",
+          "Zirkelbezugsschutz verhindert Schleifen im Eltern-Kind-Graphen",
+          "Heuristische Dubletten-Treffer landen zur menschlichen Entscheidung im Abgleich-Assistenten bzw. KI-Vorschlagskorb und werden nie still zusammengeführt",
+          "Vollimporte ersetzen den aktiven Baum atomar in einer SQLite-Transaktion; Merge-Vorgänge laufen ebenfalls transaktional"
+        ],
+        "en": [
+          "RESN: LOCKED blocks both merge overwrites and AI suggestion acceptance until explicitly unlocked",
+          "Cycle protection prevents loops in the parent-child graph",
+          "Heuristic duplicate matches are queued for human review in the reconciliation wizard or AI Suggestion Basket and are never silently merged",
+          "Full imports replace the active tree atomically in one SQLite transaction; merge operations are also transactional"
+        ]
+      },
+      "related_guide_sections": {
+        "de": ["251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen", "253-differentieller-3-wege-merge-mit-konfliktlösung", "32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist"],
+        "en": ["251-importing-gedcom-files-new-project-vs-replace", "253-differential-3-way-merge-with-conflict-resolution", "32-why-protection-against-kinship-loops-is-essential"]
+      }
+    },
+    {
+      "id": "design_studio_layout",
+      "title": {
+        "de": "Design Studio: Layout, Überlappungen & KI-Validierung",
+        "en": "Design Studio: layout, overlaps & AI validation"
+      },
+      "symptoms": {
+        "de": [
+          "design_preview_layout_solution oder design_apply_layout_solution meldet Validierungsfehler",
+          "Karten überlappen sich, ragen aus Zielzonen oder Zweige werden auseinandergerissen",
+          "Klarnamen fehlen im Design-Studio-Wireframe"
+        ],
+        "en": [
+          "design_preview_layout_solution or design_apply_layout_solution reports validation errors",
+          "Cards overlap, exceed target zones, or subtrees split apart",
+          "Real names are missing from the Design Studio wireframe"
+        ]
+      },
+      "app_behavior_and_checks": {
+        "de": [
+          "Design-Studio-MCP-Tools arbeiten strikt in Tier 0 (Zero-PII) mit anonymen IDs (n1..nN, g1..gN, st1..stN)",
+          "Regeln im Envelope (.lgai.json v1) prüfen: preventCardOverlaps, minCardGapPx, respectPinnedElements, strictOuterShapeContainment, uprightCardsOnly, treatSubtreesAsRigidBlocks",
+          "Immer zuerst design_preview_layout_solution (Dry-Run) ausführen; design_apply_layout_solution erfordert zusätzlich das Profil-Flag allow_design_write"
+        ],
+        "en": [
+          "Design Studio MCP tools operate strictly in Tier 0 (Zero-PII) using anonymous IDs (n1..nN, g1..gN, st1..stN)",
+          "Verify rules inside the envelope (.lgai.json v1): preventCardOverlaps, minCardGapPx, respectPinnedElements, strictOuterShapeContainment, uprightCardsOnly, treatSubtreesAsRigidBlocks",
+          "Always run design_preview_layout_solution (dry run) first; design_apply_layout_solution also requires the profile flag allow_design_write"
+        ]
+      },
+      "related_guide_sections": {
+        "de": ["246-hierarchische-stamm--und-zweig-layouts-zweig-designs", "247-zielzonen-auto-placement--prüfungen", "291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen"],
+        "en": ["246-hierarchical-master-and-subtree-layouts-branch-designs", "247-target-zones-auto-placement--reviews", "291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes"]
+      }
+    },
+    {
+      "id": "network_and_windows_locks",
+      "title": {
+        "de": "Netzlaufwerk & Windows-Dateisperren (SQLite/WAL)",
+        "en": "Network drives & Windows file locks (SQLite/WAL)"
+      },
+      "symptoms": {
+        "de": [
+          "Datenbankdatei lässt sich nicht löschen oder verschieben",
+          "Probleme bei parallelem Zugriff auf ein Netzlaufwerk"
+        ],
+        "en": [
+          "Database file cannot be deleted or moved",
+          "Conflicts during shared access on a network drive"
+        ]
+      },
+      "app_behavior_and_checks": {
+        "de": [
+          "LineageGraph nutzt SQLite mit WAL-Modus (.db, -wal, -shm) und führt beim Trennen/Löschen einen WAL-Checkpoint (TRUNCATE) aus",
+          "Nur die zweistufige Löschfunktion in LineageGraph verwenden, statt aktive Datenbankdateien im Explorer zu löschen",
+          "Gleichzeitigen Schreibzugriff von zwei Rechnern auf dieselbe .db-Datei vermeiden und Backups im getrennten Zustand anlegen"
+        ],
+        "en": [
+          "LineageGraph uses SQLite in WAL mode (.db, -wal, -shm) and performs a WAL checkpoint (TRUNCATE) before disconnect/delete",
+          "Always use LineageGraph's two-step deletion instead of deleting active database files in File Explorer",
+          "Avoid simultaneous writes from two computers to the same .db file and create backups cleanly"
+        ]
+      },
+      "related_guide_sections": {
+        "de": ["13-stammbäume-sicher-entfernen", "16-speicherort-netzlaufwerke-backups--datumsformat", "43-gemeinsame-forschung-im-netzwerk"],
+        "en": ["13-safely-deleting-family-trees", "16-storage-location-network-drives-backups--date-format", "43-collaborative-research-on-a-network"]
+      }
+    },
+    {
+      "id": "export_and_latex_chronicle",
+      "title": {
+        "de": "Export & LaTeX-Familienbuch",
+        "en": "Export & LaTeX family book"
+      },
+      "symptoms": {
+        "de": [
+          "Kapitel-Entwurf überschreibt bestehende .tex-Dateien nicht",
+          "Export-Auswahl enthält unerwartet viele oder wenige Personen"
+        ],
+        "en": [
+          "Chapter draft does not overwrite existing .tex files",
+          "Export contains unexpectedly many or few persons"
+        ]
+      },
+      "app_behavior_and_checks": {
+        "de": [
+          "chronicle_propose_chapter_draft legt Entwürfe ausschließlich als ai_draft im KI-Vorschlagskorb ab (LaTeX-Anker: % lg-anchor:) und berührt keine Dateien auf der Festplatte",
+          "Scoped-Export-Einstellungen im Export-Center prüfen (All, Descendants, Ancestors, SpecificList)"
+        ],
+        "en": [
+          "chronicle_propose_chapter_draft only queues drafts as ai_draft in the AI Suggestion Basket (LaTeX marker: % lg-anchor:) and never touches files on disk",
+          "Verify scoped export selection in the Export Center (All, Descendants, Ancestors, SpecificList)"
+        ]
+      },
+      "related_guide_sections": {
+        "de": ["261-gedcom-teilmengen-exportieren", "265-druckfertige-buchchroniken-mit-latex-erzeugen", "42-modularer-aufbau-eines-mehrbändigen-familienbuchs"],
+        "en": ["261-exporting-gedcom-subsets", "265-generating-print-ready-book-chronicles-with-latex", "42-modular-multi-volume-family-book"]
+      }
+    },
+    {
+      "id": "mcp_auth_and_staging",
+      "title": {
+        "de": "MCP-Verbindung, 401/403-Fehler & Vorschlagskorb",
+        "en": "MCP connection, 401/403 errors & suggestion basket"
+      },
+      "symptoms": {
+        "de": [
+          "HTTP 401 Unauthorized beim MCP-Aufruf",
+          "HTTP 403 Forbidden bei Host, Origin, Tier oder Schreib-Tools",
+          "MCP-Server ist nach Neustart nicht erreichbar"
+        ],
+        "en": [
+          "HTTP 401 Unauthorized on MCP request",
+          "HTTP 403 Forbidden on Host, Origin, tier, or write tools",
+          "MCP server is unreachable after app restart"
+        ]
+      },
+      "app_behavior_and_checks": {
+        "de": [
+          "Standardmäßig ist der MCP-Server ausgeschaltet (auto_start_on_launch = false) und bindet ausschließlich an 127.0.0.1",
+          "401: Fehlendes, inaktives oder rotiertes Bearer-Token (in Einstellungen -> MCP-Server prüfen oder rotieren)",
+          "403 (Host/Origin): Anfragen müssen Host 127.0.0.1:<port> oder localhost:<port> verwenden; fremde Browser-Origins werden blockiert",
+          "403 (Tier/Flag): Tool erfordert höheres Tier oder Profil-Flag (allow_design_write, allow_research_task_notes, allow_staging_proposals, allow_local_media). CloudSafe darf niemals Tier 3 oder media_*-Tools nutzen",
+          "Vorschläge im KI-Vorschlagskorb bleiben als ai_draft gepuffert, bis der Nutzer sie manuell übernimmt oder verwirft"
+        ],
+        "en": [
+          "The MCP server is off by default (auto_start_on_launch = false) and binds exclusively to 127.0.0.1",
+          "401: Missing, inactive, or rotated Bearer token (check or rotate in Settings -> MCP Server)",
+          "403 (Host/Origin): Requests must use Host 127.0.0.1:<port> or localhost:<port>; foreign browser origins are rejected",
+          "403 (Tier/Flag): Tool requires a higher tier or capability flag (allow_design_write, allow_research_task_notes, allow_staging_proposals, allow_local_media). CloudSafe is always blocked from Tier 3 and media_* tools",
+          "Items in the AI Suggestion Basket remain buffered as ai_draft until explicitly accepted or rejected by the user"
+        ]
+      },
+      "related_guide_sections": {
+        "de": ["293-mcp-server-client-profile--werkzeuge", "295-ki-vorschlagskorb-human-in-the-loop", "296-zugriffsprotokoll-audit-log--not-aus"],
+        "en": ["293-mcp-server-client-profiles--tools", "295-ai-suggestion-basket-human-in-the-loop", "296-access-log-audit-log--emergency-stop"]
+      }
+    }
+  ]
+}

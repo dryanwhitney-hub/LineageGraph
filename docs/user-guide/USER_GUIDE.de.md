@@ -1254,6 +1254,7 @@ Der **MCP-Server** ist eine optionale Schnittstelle, über die ein KI-Assistent 
 
 | Thema | Aufgabe | Wirkung auf Ihre Daten |
 | :--- | :--- | :--- |
+| Hilfe & Kontext | Handbuch (DE/EN), Use-Case-Leitfäden, Fehlerdiagnose, UI-Glossar und aktive Profil-Fähigkeiten abrufen (inkl. MCP Resources); allgemeines Fach-/Rechtswissen verweist auf aktuelle Online-Quellen | nur lesend (Tier 0, Zero-PII) |
 | Design Studio | Entwürfe auflisten, anonyme Layout-Rohdaten und ein anonymes Wireframe-Bild abrufen | nur lesend |
 | Design Studio | Ein Layout-Ergebnis zunächst prüfen („Trockenlauf“) und anschließend anwenden | Anwenden nur mit Fähigkeit **„Design-Layout schreiben“** |
 | Übersicht | Anonymisierte Kennzahlen zum Stammbaum | nur lesend |

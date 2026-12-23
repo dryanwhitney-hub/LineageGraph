@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.0",
+  "ui_areas": [
+    {
+      "id": "table_view",
+      "label": { "de": "Datentabelle", "en": "Data Table" },
+      "purpose": { "de": "Suchen, Filtern, Sortieren und tabellarischer Editier-Modus für Massenbearbeitung", "en": "Search, filter, sort, and table edit mode for bulk edits" },
+      "guide_section": { "de": "231-die-interaktive-datentabelle-nutzen", "en": "231-using-the-interactive-data-table" }
+    },
+    {
+      "id": "tree_canvas",
+      "label": { "de": "Stammbaum-Canvas", "en": "Tree Canvas" },
+      "purpose": { "de": "Interaktive Baumansicht mit Zoom/Pan, Pfadsuche und Schnellzugriff auf Details", "en": "Interactive tree view with zoom/pan, kinship path search, and quick details" },
+      "guide_section": { "de": "232-der-interaktive-stammbaum-canvas", "en": "232-the-interactive-family-tree-canvas" }
+    },
+    {
+      "id": "details_drawer",
+      "label": { "de": "Eintragsdetail-Panel (Inspektor)", "en": "Entry Details Drawer (Inspector)" },
+      "purpose": { "de": "Bearbeitung von Lebensdaten, Eltern, Ehen, Kindern, RESN-Markierungen und GEDCOM-7.0-Tabs", "en": "Edit vital dates, parents, marriages, children, RESN flags, and GEDCOM 7.0 tabs" },
+      "guide_section": { "de": "233-das-eintragsdetail-panel-inspektor", "en": "233-the-entry-details-panel-inspector" }
+    },
+    {
+      "id": "design_studio",
+      "label": { "de": "Design Studio", "en": "Design Studio" },
+      "purpose": { "de": "Hierarchische Master-/Zweig-Layouts, Zielzonen, Wappen, Pinning und .lgai.json-Austausch", "en": "Hierarchical master/subtree layouts, target zones, crests, pinning, and .lgai.json exchange" },
+      "guide_section": { "de": "24-stammbaum-design-studio", "en": "24-family-tree-design-studio" }
+    },
+    {
+      "id": "research_assistant",
+      "label": { "de": "Forschungsassistent", "en": "Research Assistant" },
+      "purpose": { "de": "Lücken-Finder, Archiv-Portal-Links, Insel-Finder und selektiver Personen-Merge", "en": "Gap finder, archive portal links, island finder, and selective person merge" },
+      "guide_section": { "de": "27-forschungsassistent--lücken-finder", "en": "27-research-assistant--gap-finder" }
+    },
+    {
+      "id": "statistics",
+      "label": { "de": "Statistik", "en": "Statistics" },
+      "purpose": { "de": "Genealogische Auswertungen und Diagramme", "en": "Genealogical analytics and charts" },
+      "guide_section": { "de": "28-statistik--genealogische-auswertungen", "en": "28-statistics--genealogical-analytics" }
+    },
+    {
+      "id": "export_center",
+      "label": { "de": "Export-Center", "en": "Export Center" },
+      "purpose": { "de": "Scoped GEDCOM/GEDZIP, CSV, HTML-Chronik, PNG/JPG/SVG-Poster und LaTeX-Familienbuch", "en": "Scoped GEDCOM/GEDZIP, CSV, HTML chronicle, PNG/JPG/SVG posters, and LaTeX family book" },
+      "guide_section": { "de": "26-export-center--chronik-erstellung", "en": "26-export-center--chronicle-publishing" }
+    },
+    {
+      "id": "mcp_settings",
+      "label": { "de": "Einstellungen → MCP-Server", "en": "Settings → MCP Server" },
+      "purpose": { "de": "Client-Profile, Tokens, Port/Autostart, Audit-Log und Not-Aus", "en": "Client profiles, tokens, port/auto-start, audit log, and Emergency Stop" },
+      "guide_section": { "de": "293-mcp-server-client-profile--werkzeuge", "en": "293-mcp-server-client-profiles--tools" }
+    },
+    {
+      "id": "ai_staging_modal",
+      "label": { "de": "KI-Vorschlagskorb (Human-in-the-Loop)", "en": "AI Suggestion Basket (Human-in-the-Loop)" },
+      "purpose": { "de": "Prüfen, Übernehmen, Verwerfen oder im Merge-Dialog öffnen von ai_draft-Vorschlägen", "en": "Inspect, accept, reject, or open in Merge Dialog for ai_draft proposals" },
+      "guide_section": { "de": "295-ki-vorschlagskorb-human-in-the-loop", "en": "295-ai-suggestion-basket-human-in-the-loop" }
+    }
+  ],
+  "ui_vs_mcp_matrix": [
+    {
+      "capability": "docs_and_guidance",
+      "mcp_direct": true,
+      "ui_required": false,
+      "min_tier": "tier0_zero_pii",
+      "flag": null,
+      "summary": {
+        "de": "User Guide, Use-Case-Playbooks, Troubleshooting und App-Capabilities abrufen",
+        "en": "Query User Guide, use-case playbooks, troubleshooting, and app capabilities"
+      }
+    },
+    {
+      "capability": "design_layout_read_and_preview",
+      "mcp_direct": true,
+      "ui_required": false,
+      "min_tier": "tier0_zero_pii",
+      "flag": null,
+      "summary": {
+        "de": "Design-Dokumente auflisten, Zero-PII-Envelope/Wireframe lesen, Layout-Lösungen im Trockenlauf prüfen",
+        "en": "List design documents, read Zero-PII envelope/wireframe, dry-run validate layout solutions"
+      }
+    },
+    {
+      "capability": "design_layout_apply",
+      "mcp_direct": true,
+      "ui_required": false,
+      "min_tier": "tier0_zero_pii",
+      "flag": "allow_design_write",
+      "summary": {
+        "de": "Validierte .lgai.json-Layout-Lösung in das aktive Design-Dokument übernehmen",
+        "en": "Apply validated .lgai.json layout solution to the active design document"
+      }
+    },
+    {
+      "capability": "analytics_gaps_islands_plausibility",
+      "mcp_direct": true,
+      "ui_required": false,
+      "min_tier": "tier1_anonymized / tier2_pseudonymized",
+      "flag": null,
+      "summary": {
+        "de": "Anonymisierte Übersicht (Tier 1), Lücken, Inseln, Plausibilität & Verwandtschaftspfad (Tier 2)",
+        "en": "Anonymized overview (Tier 1), gaps, islands, plausibility & kinship path (Tier 2)"
+      }
+    },
+    {
+      "capability": "research_hint_append",
+      "mcp_direct": true,
+      "ui_required": false,
+      "min_tier": "tier2_pseudonymized",
+      "flag": "allow_research_task_notes",
+      "summary": {
+        "de": "KI-Recherche-Hinweis an bestehende Forschungsaufgabe anhängen (ohne Überschreiben)",
+        "en": "Append AI research hint to an existing research task (non-destructive)"
+      }
+    },
+    {
+      "capability": "staging_proposals_submit",
+      "mcp_direct": true,
+      "ui_required": true,
+      "min_tier": "tier2_pseudonymized / tier2b_historical_public",
+      "flag": "allow_staging_proposals",
+      "summary": {
+        "de": "KI reicht Entwürfe (ai_draft) ein; Freigabe/Übernahme erfolgt zwingend manuell in der UI",
+        "en": "AI submits drafts (ai_draft); approval/acceptance always happens manually in the UI"
+      }
+    },
+    {
+      "capability": "chronicle_dossiers_and_duplicates",
+      "mcp_direct": true,
+      "ui_required": false,
+      "min_tier": "tier2b_historical_public",
+      "flag": null,
+      "summary": {
+        "de": "Zweig-Dossiers und Namensdubletten prüfen (Tier 2b: nur historisch öffentlich ohne NOTEs)",
+        "en": "Inspect branch dossiers and name duplicates (Tier 2b: historically public only without NOTEs)"
+      }
+    },
+    {
+      "capability": "local_media_assets",
+      "mcp_direct": true,
+      "ui_required": false,
+      "min_tier": "tier3_full_local",
+      "flag": "allow_local_media (LocalOnlyOllama only)",
+      "summary": {
+        "de": "Lokale Medien/Scans lesen (für CloudSafe dauerhaft 403 gesperrt)",
+        "en": "Read local media/scans (permanently 403 blocked for CloudSafe)"
+      }
+    },
+    {
+      "capability": "core_data_mutations_and_merges",
+      "mcp_direct": false,
+      "ui_required": true,
+      "min_tier": null,
+      "flag": null,
+      "summary": {
+        "de": "Personen/Familien anlegen/ändern, GEDCOM-Import, 3-Wege-Merge, Löschen und ai_draft-Freigabe",
+        "en": "Create/edit persons and families, GEDCOM import, 3-way merge, deletion, and ai_draft approval"
+      }
+    },
+    {
+      "capability": "file_exports_and_mcp_admin",
+      "mcp_direct": false,
+      "ui_required": true,
+      "min_tier": null,
+      "flag": null,
+      "summary": {
+        "de": "GEDCOM/CSV/HTML/Bild/LaTeX-Exporte, MCP-Profile/Tokens, Audit-Log-Verwaltung und Not-Aus",
+        "en": "GEDCOM/CSV/HTML/image/LaTeX exports, MCP profiles/tokens, audit log management, and Emergency Stop"
+      }
+    }
+  ],
+  "terms": [
+    {
+      "term": "Ankerperson / Proband",
+      "de": "Bezugsperson eines Stammbaums oder eines Zweigs (z. B. Wurzel eines Design-Studio-Substamms).",
+      "en": "Reference person of a tree or branch (e.g. root of a Design Studio subtree)."
+    },
+    {
+      "term": "RESN (Restriction)",
+      "de": "Schutzmarkierung an Datensätzen (PRIVACY, CONFIDENTIAL, LOCKED). In LineageGraph blockiert LOCKED u. a. Überschreibungen beim Merge und im KI-Vorschlagskorb.",
+      "en": "Restriction flag on records (PRIVACY, CONFIDENTIAL, LOCKED). In LineageGraph, LOCKED prevents overwrites during merge and AI suggestion acceptance."
+    },
+    {
+      "term": "ai_draft",
+      "de": "Kennzeichnung ungeprüfter KI-Vorschläge im KI-Vorschlagskorb. Kerndaten werden erst nach manueller Freigabe geändert.",
+      "en": "Marker for unreviewed AI proposals in the AI Suggestion Basket. Core data changes only after manual approval."
+    },
+    {
+      "term": "treatSubtreesAsRigidBlocks",
+      "de": "Design-Studio-Regel, die fertige Zweig-Designs im Master-Layout als starre Blöcke behandelt.",
+      "en": "Design Studio rule that treats finalized branch designs as rigid blocks inside the master layout."
+    },
+    {
+      "term": "% lg-anchor:",
+      "de": "Marker in LaTeX-Chroniken zur eindeutigen Zuordnung von Kapitel-Entwürfen, ohne bestehende .tex-Dateien zu überschreiben.",
+      "en": "Marker inside LaTeX chronicles to associate chapter drafts without overwriting existing .tex files."
+    }
+  ]
+}

@@ -1206,6 +1206,7 @@ The **MCP Server** is an optional interface letting an AI assistant (such as Cla
 
 | Domain | Task | Effect on your data |
 | :--- | :--- | :--- |
+| Help & Context | Query User Guide (DE/EN), use-case playbooks, app troubleshooting, UI glossary, and active profile capabilities (incl. MCP Resources); general domain/legal rules point to current online sources | read-only (Tier 0, Zero-PII) |
 | Design Studio | List designs, fetch anonymized layout envelope and wireframe image | read-only |
 | Design Studio | Validate a layout solution (dry run) and apply it | apply requires **Write design layout** |
 | Overview | Anonymized tree summary statistics | read-only |

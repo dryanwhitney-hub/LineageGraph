@@ -17,6 +17,7 @@ pub mod mcp_server;
 pub mod mcp_analytics;
 pub mod mcp_staging;
 pub mod mcp_chronicle;
+pub mod mcp_docs;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};

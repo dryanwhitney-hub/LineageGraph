@@ -1,0 +1,637 @@
+{
+  "schema_version": "1.0",
+  "hybrid_policy": {
+    "de": "Erkläre dem Nutzer zuerst die erforderlichen Schritte in der LineageGraph-UI klar und verständlich. Wenn MCP-Tools für Teilaufgaben anwendbar und im aktuellen Profil erlaubt sind (siehe app_get_capabilities), biete proaktiv nach kurzer Rückfrage an, diese direkt über MCP auszuführen.",
+    "en": "First explain the required steps in the LineageGraph UI clearly. When MCP tools can assist with subtasks and are permitted by the active profile (check app_get_capabilities), proactively offer to run them via MCP after user confirmation."
+  },
+  "external_knowledge_note": {
+    "de": "Allgemeines genealogisches oder rechtliches Fachwissen (z. B. aktuelle Fassung von PStG § 5, allgemeiner GEDCOM-Standard, historische Zählsysteme) stammt nicht statisch aus LineageGraph und sollte bei Bedarf anhand aktueller, zuverlässiger Online-Quellen geprüft werden.",
+    "en": "General genealogical or legal knowledge (e.g., current PStG § 5 wording, general GEDCOM specification, historical numbering standards) is not statically embedded in LineageGraph and should be verified against current, reliable online sources."
+  },
+  "use_cases": [
+    {
+      "id": "person_family_maintenance",
+      "category": "persons_and_branches",
+      "execution_mode": "ui_only",
+      "title": {
+        "de": "Personen, Eltern, Ehen und Kinder verwalten",
+        "en": "Manage persons, parents, marriages, and children"
+      },
+      "summary": {
+        "de": "Neue Personen mit automatischer ID erfassen, tabellarisch bearbeiten, Beziehungen pflegen und Schutzmarkierungen (RESN) setzen.",
+        "en": "Create persons with automatic IDs, bulk-edit in table mode, link relationships, and apply protection flags (RESN)."
+      },
+      "preconditions": {
+        "de": ["Aktiver Stammbaum ist geöffnet"],
+        "en": ["An active family tree is open"]
+      },
+      "mcp_tools_applicable": [],
+      "ui_only_steps": {
+        "de": [
+          "Person anlegen oder in der Datentabelle / im Inspektor öffnen",
+          "Editier-Modus für Massenbearbeitung oder Detail-Panel für Eltern, Ehen, Kinder und GEDCOM-7.0-Tabs nutzen",
+          "Änderungen speichern; Schutzmarkierungen (Privat/Vertraulich/Gesperrt) bei Bedarf im Inspektor setzen"
+        ],
+        "en": [
+          "Create a person or open them in the data table / inspector",
+          "Use table edit mode for bulk edits or the details drawer for parents, marriages, children, and GEDCOM 7.0 tabs",
+          "Save changes; apply restriction flags (Private/Confidential/Locked) in the inspector when needed"
+        ]
+      },
+      "user_guide_sections": {
+        "de": ["21-personen--und-familiendaten-verwalten", "32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist"],
+        "en": ["21-managing-persons-and-family-data", "32-why-protection-against-kinship-loops-is-essential"]
+      },
+      "pitfalls": {
+        "de": [
+          "Verwandtschaftsschleifen (z. B. Person als eigener Vorfahre) werden von LineageGraph automatisch blockiert",
+          "Direkte Schreibzugriffe auf Kerndaten sind über MCP grundsätzlich gesperrt"
+        ],
+        "en": [
+          "Kinship loops (e.g. a person as their own ancestor) are automatically blocked by LineageGraph",
+          "Direct writes to core tables are strictly blocked via MCP"
+        ]
+      }
+    },
+    {
+      "id": "branches_proband_henry_path",
+      "category": "persons_and_branches",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "Stammahnen, Zweige, Henry-Nummern & Verwandtschaftspfad",
+        "en": "Probands, branches, Henry numbering & kinship paths"
+      },
+      "summary": {
+        "de": "Stammahnen (Probanden) und zentrale Stämme/Substämme organisieren, Henry-Nummern berechnen und den kürzesten Verwandtschaftspfad ermitteln.",
+        "en": "Organize probands and central branches/sub-branches, compute Henry numbers, and find the shortest kinship path."
+      },
+      "preconditions": {
+        "de": ["Aktiver Stammbaum mit verknüpften Familienbeziehungen"],
+        "en": ["Active family tree with linked family relationships"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "tree_get_anonymized_overview", "min_tier": "tier1_anonymized", "requires_flag": null },
+        { "tool": "graph_find_kinship_path", "min_tier": "tier2_pseudonymized", "requires_flag": null },
+        { "tool": "chronicle_list_branches", "min_tier": "tier2b_historical_public", "requires_flag": null }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Stammahnen (Probanden) und zentrale Zweige/Substämme in der UI anlegen oder zuordnen",
+          "Henry-Zählsystem-Ansicht und Pfadsuche in der Baum-/Analyse-Ansicht starten"
+        ],
+        "en": [
+          "Create or assign probands and central branches/sub-branches in the UI",
+          "Run Henry numbering and kinship path search in the tree/analysis views"
+        ]
+      },
+      "user_guide_sections": {
+        "de": ["22-genealogische-ordnungen--verwandtschaftsanalyse"],
+        "en": ["22-genealogical-numbering--kinship-analysis"]
+      },
+      "pitfalls": {
+        "de": [
+          "Stamm-/Zweig-Dossiers mit Klarnamen erfordern mindestens Tier 2b (historisch öffentlich, Opt-in bei Cloud-Profilen) bzw. Tier 3 (lokal)",
+          "Allgemeine Definitionen historischer Zählsysteme ggf. zusätzlich online abgleichen"
+        ],
+        "en": [
+          "Branch dossiers with real names require at least Tier 2b (historically public, opt-in for cloud profiles) or Tier 3 (local)",
+          "Verify general definitions of historical numbering systems online if needed"
+        ]
+      }
+    },
+    {
+      "id": "gedcom_import_and_cleanup",
+      "category": "gedcom_and_cleanup",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "GEDCOM-Import & anschließende Datenbereinigung",
+        "en": "GEDCOM import & post-import data cleanup"
+      },
+      "summary": {
+        "de": "GEDCOM-/GEDZIP-Dateien sicher als neues Projekt oder Ersatz importieren und anschließend Plausibilität, Lücken und Dubletten prüfen.",
+        "en": "Import GEDCOM/GEDZIP files safely as a new project or replacement and then audit plausibility, gaps, and duplicates."
+      },
+      "preconditions": {
+        "de": ["Gültige GEDCOM- (5.5–7.0.x) oder GEDZIP-Datei (.gdz)", "Vor dem Ersetzen bestehender Daten Backup anlegen"],
+        "en": ["Valid GEDCOM (5.5–7.0.x) or GEDZIP (.gdz) file", "Create a backup before replacing existing data"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "tree_get_anonymized_overview", "min_tier": "tier1_anonymized", "requires_flag": null },
+        { "tool": "quality_scan_plausibility", "min_tier": "tier2_pseudonymized", "requires_flag": null },
+        { "tool": "research_list_gaps", "min_tier": "tier2_pseudonymized", "requires_flag": null },
+        { "tool": "research_list_islands", "min_tier": "tier2_pseudonymized", "requires_flag": null },
+        { "tool": "staging_propose_anomaly_fix", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Import in der UI starten und bewusst 'Neues Projekt' vs. 'Ersetzen' wählen",
+          "Nach dem Import eventuelle Bereinigungsvorschläge im KI-Vorschlagskorb prüfen und manuell übernehmen"
+        ],
+        "en": [
+          "Start the import in the UI and deliberately choose 'New project' vs. 'Replace'",
+          "After import, review any cleanup proposals in the AI Suggestion Basket and approve manually"
+        ]
+      },
+      "user_guide_sections": {
+        "de": ["251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen", "41-datenbereinigung-nach-einem-gedcom-import"],
+        "en": ["251-importing-gedcom-files-new-project-vs-replace", "41-data-cleanup-after-a-gedcom-import"]
+      },
+      "pitfalls": {
+        "de": [
+          "Vollimport in den aktiven Baum ersetzt alle bestehenden Datensätze atomar in einer Transaktion",
+          "Bei Detailfragen zu externen GEDCOM-7.0-Tags sollte die offizielle Spezifikation online geprüft werden"
+        ],
+        "en": [
+          "Full import into the active tree atomically replaces all existing records inside one transaction",
+          "For detailed questions about external GEDCOM 7.0 tags, check the official specification online"
+        ]
+      }
+    },
+    {
+      "id": "gedcom_3way_merge",
+      "category": "gedcom_and_cleanup",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "GEDCOM-Abgleich mit 3-Wege-Merge & Konfliktlösung",
+        "en": "GEDCOM reconciliation with 3-way merge & conflict resolution"
+      },
+      "summary": {
+        "de": "Externe GEDCOM-Änderungen über den Staging-/Abgleich-Assistenten vergleichen, Treffer prüfen und Konflikte selektiv zusammenführen.",
+        "en": "Compare external GEDCOM updates using the staging/reconciliation wizard, review matches, and resolve conflicts selectively."
+      },
+      "preconditions": {
+        "de": ["Aktiver Stammbaum geöffnet", "Zweite GEDCOM-Datei mit Ergänzungen/Änderungen vorhanden"],
+        "en": ["Active family tree is open", "Second GEDCOM file containing updates is available"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "quality_find_name_duplicates", "min_tier": "tier2b_historical_public", "requires_flag": null },
+        { "tool": "staging_propose_duplicate_pair", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Abgleich-Assistent in LineageGraph öffnen und externe GEDCOM-Datei laden",
+          "Heuristische Treffervorschläge prüfen und im 3-Wege-Merge Feld für Feld entscheiden",
+          "Zusammenführung atomar ausführen"
+        ],
+        "en": [
+          "Open the reconciliation wizard in LineageGraph and load the external GEDCOM file",
+          "Review heuristic matches and decide conflicts field by field in the 3-way merge view",
+          "Execute the merge atomically"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "252-der-intelligente-abgleich-assistent-staging--erkennung",
+          "253-differentieller-3-wege-merge-mit-konfliktlösung",
+          "33-der-sichere-umgang-mit-personenabgleichen-beim-merge"
+        ],
+        "en": [
+          "252-the-smart-reconciliation-wizard-staging--matching",
+          "253-differential-3-way-merge-with-conflict-resolution",
+          "33-safe-handling-of-person-matches-during-a-merge"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "Datensätze mit RESN: LOCKED werden beim Merge und beim Übernehmen von KI-Vorschlägen vor Überschreiben geschützt",
+          "Bei unsicheren Treffern niemals blind zusammenführen; erst Eltern/Kinder/Lebensdaten vergleichen"
+        ],
+        "en": [
+          "Records marked RESN: LOCKED are protected from overwriting during merge and AI proposal acceptance",
+          "Never merge uncertain matches blindly; verify parents, children, and dates first"
+        ]
+      }
+    },
+    {
+      "id": "design_studio_poster_workflow",
+      "category": "design_studio",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "Design Studio: vom Datenbestand zum Wandposter",
+        "en": "Design Studio: from dataset to wall poster"
+      },
+      "summary": {
+        "de": "Hierarchische Stammbaum-Layouts mit Kachelprofilen, Geschwistergruppen, Zielzonen, Wappen und Bildexport (PNG/JPG/SVG) erstellen.",
+        "en": "Build hierarchical chart layouts with card profiles, sibling groups, target zones, crests, and image exports (PNG/JPG/SVG)."
+      },
+      "preconditions": {
+        "de": ["Aktiver Stammbaum geöffnet", "Optional gewünschte Zielform (z. B. Wandposter-Format) bekannt"],
+        "en": ["Active family tree is open", "Optional target poster shape/format defined"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "design_list_documents", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "design_get_wireframe_svg", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "design_preview_layout_solution", "min_tier": "tier0_zero_pii", "requires_flag": null }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Design Studio öffnen, Kachel-/Zeilenprofil, Wappen/Hintergrund und Zielzonen konfigurieren",
+          "Wegpunkte/Ebenen/Pinning feinsteuern und Design-Zustand speichern",
+          "Export als PNG, JPG oder SVG im Export-Center ausführen"
+        ],
+        "en": [
+          "Open Design Studio and configure card/row profiles, crests/backgrounds, and target zones",
+          "Fine-tune waypoints, levels, and pinning, then save the design state",
+          "Export as PNG, JPG, or SVG in the Export Center"
+        ]
+      },
+      "user_guide_sections": {
+        "de": ["24-stammbaum-design-studio", "264-stammbaum-bilder-exportieren-png--jpg--svg", "44-vom-datenbestand-zum-wandposter"],
+        "en": ["24-family-tree-design-studio", "264-exporting-family-tree-images-png--jpg--svg", "44-from-dataset-to-wall-poster"]
+      },
+      "pitfalls": {
+        "de": [
+          "Master- und Subtree-Dokumente trennen: zuerst Zweig-Designs sauber abschließen, dann im Master als starre Blöcke platzieren",
+          "Auf Pinning achten, damit manuell fixierte Knoten beim Auto-Layout nicht verschoben werden"
+        ],
+        "en": [
+          "Separate master and subtree documents: finalize branch designs first, then place them as rigid blocks in the master layout",
+          "Watch pinned elements so manual positions are preserved during auto-layout"
+        ]
+      }
+    },
+    {
+      "id": "design_studio_ai_layout_zero_pii",
+      "category": "design_studio",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "KI-gestütztes Layout großer Stammbäume (Zero-PII)",
+        "en": "AI-assisted layout for large family trees (Zero-PII)"
+      },
+      "summary": {
+        "de": "Anonyme Layout-Envelopes (.lgai.json v1) und Wireframe-SVGs per MCP abrufen, Layout-Lösungen im Trockenlauf prüfen und kontrolliert anwenden.",
+        "en": "Fetch anonymized layout envelopes (.lgai.json v1) and wireframe SVGs via MCP, dry-run validate solutions, and apply them safely."
+      },
+      "preconditions": {
+        "de": ["Mindestens ein Design-Studio-Dokument existiert", "Für das Anwenden: MCP-Profil-Flag allow_design_write aktiv"],
+        "en": ["At least one Design Studio document exists", "To apply changes: MCP profile flag allow_design_write enabled"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "design_list_documents", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "design_get_layout_envelope", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "design_get_wireframe_svg", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "design_preview_layout_solution", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "design_apply_layout_solution", "min_tier": "tier0_zero_pii", "requires_flag": "allow_design_write" }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Im Design Studio prüfen, ob das Ergebnis visuell passt (Kantenbrücken, Lesbarkeit, Zielzonen)",
+          "Alternativ den manuellen .lgai.json-Austausch-Dialog nutzen"
+        ],
+        "en": [
+          "Visually verify the resulting layout in Design Studio (line bridges, readability, target zones)",
+          "Alternatively use the manual .lgai.json exchange modal"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "246-hierarchische-stamm--und-zweig-layouts-zweig-designs",
+          "247-zielzonen-auto-placement--prüfungen",
+          "291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen",
+          "45-ki-gestütztes-layout-großer-stammbäume-zero-pii"
+        ],
+        "en": [
+          "246-hierarchical-master-and-subtree-layouts-branch-designs",
+          "247-target-zones-auto-placement--reviews",
+          "291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes",
+          "45-ai-assisted-layout-for-large-trees-zero-pii"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "Tier-0-Design-Dokumente nutzen anonyme Tokens (n1..nN) ohne 1:1-Mapping auf Klarnamen",
+          "Vor design_apply_layout_solution immer design_preview_layout_solution (Dry-Run) ausführen",
+          "Regeln wie minCardGapPx, uprightCardsOnly und treatSubtreesAsRigidBlocks strikt einhalten"
+        ],
+        "en": [
+          "Tier 0 design documents use anonymous tokens (n1..nN) without exposing real names",
+          "Always run design_preview_layout_solution (dry run) before design_apply_layout_solution",
+          "Strictly respect minCardGapPx, uprightCardsOnly, and treatSubtreesAsRigidBlocks"
+        ]
+      }
+    },
+    {
+      "id": "research_gaps_and_islands",
+      "category": "research_and_quality",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "Lücken-Finder, Forschungsassistent & Inselsuche",
+        "en": "Gap finder, research assistant & island finder"
+      },
+      "summary": {
+        "de": "Fehlende Geburts-/Sterbe-/Elterndaten sowie isolierte Zweige erkennen, Recherche-Aufgaben priorisieren und Hinweise anhängen.",
+        "en": "Identify missing birth/death/parent records and isolated branches, prioritize research tasks, and append research hints."
+      },
+      "preconditions": {
+        "de": ["Aktiver Stammbaum geöffnet", "Für das Anhängen von Hinweisen: allow_research_task_notes aktiv"],
+        "en": ["Active family tree is open", "To append hints: allow_research_task_notes enabled"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "research_list_gaps", "min_tier": "tier2_pseudonymized", "requires_flag": null },
+        { "tool": "research_list_islands", "min_tier": "tier2_pseudonymized", "requires_flag": null },
+        { "tool": "research_add_task_advice", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_research_task_notes" }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Im Forschungsassistenten Schwellenwerte und Online-Archiv-Portale anpassen",
+          "Isolierte Zweige im Insel-Finder bewerten (offen/separat/ignoriert) und ggf. Verknüpfungen anlegen",
+          "KI-Recherche-Hinweise im personenzentrierten Dossier prüfen"
+        ],
+        "en": [
+          "Configure thresholds and online archive portals in the Research Assistant",
+          "Review isolated branches in the Island Finder (open/separate/ignored) and create links if confirmed",
+          "Review AI research hints inside the person-centered dossier"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "27-forschungsassistent--lücken-finder",
+          "275-erkennung-und-analyse-isolierter-zweige-insel-finder"
+        ],
+        "en": [
+          "27-research-assistant--gap-finder",
+          "275-detecting-and-analyzing-isolated-branches-island-finder"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "research_add_task_advice ergänzt ausschließlich bestehende Forschungsaufgaben mit KI-Markierung und überschreibt keine vorhandenen Notizen"
+        ],
+        "en": [
+          "research_add_task_advice only appends to existing research tasks with an AI marker and never overwrites existing notes"
+        ]
+      }
+    },
+    {
+      "id": "duplicate_detection_and_review",
+      "category": "research_and_quality",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "Dubletten erkennen & selektiv zusammenführen",
+        "en": "Detect duplicates & merge selectively"
+      },
+      "summary": {
+        "de": "Wahrscheinliche Namensdubletten finden, als Vorschlag im KI-Vorschlagskorb vormerken und in der Merge-Maske der UI sicher zusammenführen.",
+        "en": "Find probable name duplicates, queue candidates in the AI Suggestion Basket, and merge them safely via the UI merge dialog."
+      },
+      "preconditions": {
+        "de": ["Aktiver Stammbaum geöffnet", "Für Klarnamen-Dublettenscan: Tier 2b oder Tier 3"],
+        "en": ["Active family tree is open", "For clear-name duplicate scan: Tier 2b or Tier 3"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "quality_find_name_duplicates", "min_tier": "tier2b_historical_public", "requires_flag": null },
+        { "tool": "staging_propose_duplicate_pair", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Dubletten-Kandidat im KI-Vorschlagskorb öffnen ('Im Merge-Dialog öffnen')",
+          "Oder direkt über Forschungsassistent -> Datenbankbereinigung & selektiver Personen-Merge arbeiten"
+        ],
+        "en": [
+          "Open the duplicate candidate in the AI Suggestion Basket ('Open in Merge Dialog')",
+          "Or run directly from Research Assistant -> Database cleanup & selective person merge"
+        ]
+      },
+      "user_guide_sections": {
+        "de": ["276-datenbankbereinigung--selektiver-personen-merge", "295-ki-vorschlagskorb-human-in-the-loop"],
+        "en": ["276-database-cleanup--selective-person-merge", "295-ai-suggestion-basket-human-in-the-loop"]
+      },
+      "pitfalls": {
+        "de": [
+          "In Tier 2b werden ausschließlich historisch öffentliche Personen ohne RESN auf Namensdubletten geprüft",
+          "Das finale Zusammenführen ist bewusst UI-exklusiv"
+        ],
+        "en": [
+          "In Tier 2b, only historically public records without RESN are scanned for name duplicates",
+          "The final merge step is intentionally UI-only"
+        ]
+      }
+    },
+    {
+      "id": "export_gedcom_csv_html",
+      "category": "export_and_chronicle",
+      "execution_mode": "ui_only",
+      "title": {
+        "de": "GEDCOM-Teilmengen, CSV & interaktive HTML-Chronik exportieren",
+        "en": "Export GEDCOM subsets, CSV & interactive HTML chronicle"
+      },
+      "summary": {
+        "de": "Gefilterte Exporte für Austausch, Tabellenkalkulation oder Browser-Chronik im Export-Center erzeugen.",
+        "en": "Generate scoped exports for interchange, spreadsheets, or browser-based chronicles in the Export Center."
+      },
+      "preconditions": {
+        "de": ["Aktiver Stammbaum geöffnet", "Gewünschter Exportumfang (Alle, Nachkommen, Vorfahren oder Auswahl) festgelegt"],
+        "en": ["Active family tree is open", "Target export scope (All, Descendants, Ancestors, or specific list) selected"]
+      },
+      "mcp_tools_applicable": [],
+      "ui_only_steps": {
+        "de": [
+          "Export-Center öffnen und Zielformat (GEDCOM 7.0/.gdz, CSV mit BOM/Trennzeichen oder HTML-Chronik) wählen",
+          "Umfang (Scoped-Export) und Speicherort festlegen und Export ausführen"
+        ],
+        "en": [
+          "Open the Export Center and choose format (GEDCOM 7.0/.gdz, CSV with BOM/delimiter, or HTML chronicle)",
+          "Select the export scope and output path, then run the export"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "261-gedcom-teilmengen-exportieren",
+          "262-tabellen-export-als-csv-für-excel",
+          "263-interaktive-html-chronik-für-den-webbrowser"
+        ],
+        "en": [
+          "261-exporting-gedcom-subsets",
+          "262-exporting-tables-as-csv-for-excel",
+          "263-interactive-html-chronicle-for-web-browsers"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "Vor der Weitergabe von Exporten an Dritte Datenschutzanforderungen beachten (aktuelle Rechtslage ggf. online prüfen)",
+          "Dateiexporte werden aus Sicherheitsgründen nur über die UI ausgeführt"
+        ],
+        "en": [
+          "Verify privacy/legal requirements before sharing exports with third parties (check current legal guidance online)",
+          "File exports are intentionally restricted to the UI for safety"
+        ]
+      }
+    },
+    {
+      "id": "latex_family_book_chronicle",
+      "category": "export_and_chronicle",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "Mehrbändiges LaTeX-Familienbuch & Kapitel-Entwürfe",
+        "en": "Multi-volume LaTeX family book & chapter drafts"
+      },
+      "summary": {
+        "de": "Stamm-Dossiers auslesen, KI-Kapitelentwürfe (Markdown oder LaTeX mit % lg-anchor:) in den Vorschlagskorb einreichen und druckfertige Bücher im Export-Center bauen.",
+        "en": "Fetch branch dossiers, queue AI chapter drafts (Markdown or LaTeX with % lg-anchor:) in the suggestion basket, and build print-ready books in the Export Center."
+      },
+      "preconditions": {
+        "de": [
+          "Konfigurierte Stämme/Zweige im Stammbaum",
+          "Für Dossiers/Entwürfe: Tier 2b oder Tier 3 und (für Entwürfe) allow_staging_proposals"
+        ],
+        "en": [
+          "Configured branches in the tree",
+          "For dossiers/drafts: Tier 2b or Tier 3 and (for drafts) allow_staging_proposals"
+        ]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "chronicle_list_branches", "min_tier": "tier2b_historical_public", "requires_flag": null },
+        { "tool": "chronicle_get_branch_dossier", "min_tier": "tier2b_historical_public", "requires_flag": null },
+        { "tool": "chronicle_propose_chapter_draft", "min_tier": "tier2b_historical_public", "requires_flag": "allow_staging_proposals" }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Kapitel-Entwurf im KI-Vorschlagskorb prüfen und in die Kapitel-Einleitung übernehmen",
+          "Im Export-Center die LaTeX-Buchchronik (2+1 Struktur) generieren und lokal mit LaTeX setzen"
+        ],
+        "en": [
+          "Review the chapter draft in the AI Suggestion Basket and integrate it into the chapter introduction",
+          "Generate the LaTeX book chronicle (2+1 structure) in the Export Center and typeset locally"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "265-druckfertige-buchchroniken-mit-latex-erzeugen",
+          "42-modularer-aufbau-eines-mehrbändigen-familienbuchs"
+        ],
+        "en": [
+          "265-generating-print-ready-book-chronicles-with-latex",
+          "42-modular-multi-volume-family-book"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "chronicle_propose_chapter_draft überschreibt niemals bestehende .tex-Dateien",
+          "In Tier 2b fehlen NOTEs und lebende Angehörige werden maskiert"
+        ],
+        "en": [
+          "chronicle_propose_chapter_draft never overwrites existing .tex files",
+          "In Tier 2b, NOTEs are omitted and living relatives are masked"
+        ]
+      }
+    },
+    {
+      "id": "workspace_network_backups",
+      "category": "workspace_and_ops",
+      "execution_mode": "ui_only",
+      "title": {
+        "de": "Speicherort, Netzlaufwerke, Backups & sicheres Löschen",
+        "en": "Storage location, network drives, backups & safe deletion"
+      },
+      "summary": {
+        "de": "Isolierte SQLite-Datenbanken verwalten, sicher auf Netzlaufwerken zusammenarbeiten, Backups erstellen und Stammbäume zweistufig löschen.",
+        "en": "Manage isolated SQLite databases, collaborate safely on network drives, create backups, and delete trees via two-step confirmation."
+      },
+      "preconditions": {
+        "de": ["Schreibzugriff auf lokalen Datenordner bzw. konfiguriertes Netzlaufwerk"],
+        "en": ["Write access to the local data folder or configured network share"]
+      },
+      "mcp_tools_applicable": [],
+      "ui_only_steps": {
+        "de": [
+          "Speicherort und Datumsformat in den Einstellungen prüfen oder ändern",
+          "Beim Wechsel/Löschen auf saubere Freigabe der Datenbankdateien (.db, -wal, -shm) achten",
+          "Für gemeinsame Forschung die Netzwerk-Hinweise in Kapitel 4.3 befolgen"
+        ],
+        "en": [
+          "Check or change the storage directory and date format in Settings",
+          "Ensure clean database file release (.db, -wal, -shm) when switching or deleting trees",
+          "Follow the network collaboration guidance in Section 4.3"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "13-stammbäume-sicher-entfernen",
+          "16-speicherort-netzlaufwerke-backups--datumsformat",
+          "31-das-zweistufige-sicherheitskonzept-gegen-datenverlust",
+          "43-gemeinsame-forschung-im-netzwerk"
+        ],
+        "en": [
+          "13-safely-deleting-family-trees",
+          "16-storage-location-network-drives-backups--date-format",
+          "31-the-two-step-safeguard-against-data-loss",
+          "43-collaborative-research-on-a-network"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "Niemals eine aktive SQLite-Datei gleichzeitig von zwei Rechnern schreibend bearbeiten; auf Peer-Sync-Hinweise achten",
+          "Client-Profile und MCP-Tokens liegen bewusst in mcp_config.json außerhalb von <tree>.db"
+        ],
+        "en": [
+          "Never write to the same SQLite database simultaneously from two machines; follow peer-sync guidance",
+          "MCP client profiles and tokens are intentionally stored in mcp_config.json outside <tree>.db"
+        ]
+      }
+    },
+    {
+      "id": "mcp_staging_review_workflow",
+      "category": "ai_and_mcp",
+      "execution_mode": "hybrid",
+      "title": {
+        "de": "MCP-Server einrichten, Vorschlagskorb prüfen & Audit-Log nutzen",
+        "en": "Configure MCP server, review suggestion basket & audit log"
+      },
+      "summary": {
+        "de": "Client-Profile mit passendem Privacy-Tier anlegen, KI-Entwürfe (ai_draft) im Vorschlagskorb freigeben/verwerfen und Zugriffe überwachen.",
+        "en": "Create client profiles with appropriate privacy tiers, accept/reject AI drafts (ai_draft) in the suggestion basket, and audit accesses."
+      },
+      "preconditions": {
+        "de": ["Mindestens ein aktives Client-Profil angelegt"],
+        "en": ["At least one active client profile created"]
+      },
+      "mcp_tools_applicable": [
+        { "tool": "app_get_capabilities", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "staging_list_proposals", "min_tier": "tier0_zero_pii", "requires_flag": null },
+        { "tool": "staging_propose_extracted_records", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" },
+        { "tool": "staging_propose_anomaly_fix", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" },
+        { "tool": "staging_propose_duplicate_pair", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+      ],
+      "ui_only_steps": {
+        "de": [
+          "Einstellungen -> MCP-Server öffnen, Profil anlegen, Einmal-Token sichern und Server manuell starten",
+          "Offene Entwürfe über das Header-Badge 'KI-Vorschlagskorb (n)' einzeln prüfen und übernehmen/verwerfen",
+          "Bei Bedarf 'MCP stoppen (Not-Aus)' betätigen und Audit-Log exportieren oder leeren"
+        ],
+        "en": [
+          "Open Settings -> MCP Server, create a profile, copy the one-time token, and start the server manually",
+          "Review open drafts via the header badge 'AI Suggestion Basket (n)' and accept or reject each item",
+          "Use 'Stop MCP (Emergency Stop)' when needed and export or clear the audit log"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "29-ki-anbindung-ki-layout-mcp-server-vorschlagskorb--lokale-ki",
+          "293-mcp-server-client-profile--werkzeuge",
+          "294-datenschutz-stufen-tier-0-bis-tier-3",
+          "295-ki-vorschlagskorb-human-in-the-loop",
+          "296-zugriffsprotokoll-audit-log--not-aus",
+          "46-ki-assistenz-über-den-mcp-server-mit-vorschlagskorb"
+        ],
+        "en": [
+          "29-ai-integration-ai-layout-mcp-server-suggestion-basket--local-ai",
+          "293-mcp-server-client-profiles--tools",
+          "294-privacy-tiers-tier-0-to-tier-3",
+          "295-ai-suggestion-basket-human-in-the-loop",
+          "296-access-log-audit-log--emergency-stop",
+          "46-ai-assistance-via-mcp-server-and-suggestion-basket"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "CloudSafe-Profile erlauben niemals Tier 3 oder lokale Medien-Tools (immer 403 Forbidden)",
+          "Das Einmal-Token wird nur bei Erstellung/Rotation angezeigt und liegt als SHA-256-Hash in mcp_config.json"
+        ],
+        "en": [
+          "CloudSafe profiles never allow Tier 3 or local media tools (always 403 Forbidden)",
+          "The one-time token is shown only once on creation/rotation and stored as a SHA-256 hash in mcp_config.json"
+        ]
+      }
+    }
+  ]
+}

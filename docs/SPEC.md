@@ -494,3 +494,13 @@ This document translates the functional requirements specified in [REQ.md](./REQ
   - *Staging (`ai_draft`, requires `allow_staging_proposals`):* `staging_propose_extracted_records`, `staging_propose_anomaly_fix`, `staging_propose_duplicate_pair`, `staging_list_proposals`
   - *Tier 2b/3 (UC-4/UC-3):* `chronicle_list_branches`, `chronicle_get_branch_dossier`, `chronicle_propose_chapter_draft`, `quality_find_name_duplicates`
   - *Tier 3 strictly (`LocalOnlyOllama` + `allow_local_media`):* `media_list_local_assets`, `media_get_local_asset_base64`
+
+#### SPEC-MCP-002 -> REQ-MCP-002
+- **Functional Requirement:** Zero-PII Documentation, Use-Case Playbooks & Live Capabilities via MCP ([REQ-MCP-002](./REQ.md#req-mcp-002-zero-pii-documentation-use-case-playbooks--live-capabilities-via-mcp))
+- **Architectural Layer & Component Mapping:**
+  - Rust Backend: [`src-tauri/src/mcp_docs.rs`](../src-tauri/src/mcp_docs.rs) (`include_str!` embedding, `OnceLock` lazy index, `github_slug` parity with `scripts/vite-plugin-user-guide.ts`, weighted snippet search, 24 KiB capped section reader, guidance & resource provider), [`src-tauri/src/mcp_server.rs`](../src-tauri/src/mcp_server.rs) (`initialize` advertising `resources`, `resources/list`, `resources/read`, and 5 `Tier 0` tool handlers with `audit_log_safe`), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs) (`pub mod mcp_docs;`).
+  - Embedded Knowledge Package: [`docs/ai-context/use_cases.json`](../docs/ai-context/use_cases.json) (12 lean routing playbooks across 6 domains), [`docs/ai-context/app_troubleshooting.json`](../docs/ai-context/app_troubleshooting.json) (6 app-specific diagnostic clusters + `external_knowledge_policy`), [`docs/ai-context/ui_glossary.json`](../docs/ai-context/ui_glossary.json) (UI map, UI-vs-MCP capability matrix, core app terms).
+- **MCP Tool & Resource Surface (Tier 0, Zero-PII, Read-Only):**
+  - *Tools (5 new, 26 total):* `app_get_capabilities`, `docs_get_toc`, `docs_search`, `docs_get_section`, `docs_get_guidance`.
+  - *Resources:* `lineagegraph://docs/user-guide/de`, `lineagegraph://docs/user-guide/en`, `lineagegraph://docs/use-cases`, `lineagegraph://docs/troubleshooting`, `lineagegraph://docs/ui-glossary`.
+- **Slug & Context Guarantees:** `github_slug` preserves Unicode letters (including `äöüß`), spaces→`-`, duplicate suffixes (`-1`, `-2`), strips HTML tags and static TOC blocks, and resolves `<a id="glossar-...">` anchors. Unit tests assert that every `user_guide_sections` / `related_guide_sections` / `guide_section` reference exists in both `USER_GUIDE.de.md` and `USER_GUIDE.en.md`.

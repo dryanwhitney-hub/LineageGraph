@@ -32,6 +32,7 @@ use crate::design_ai_bridge::{
 use crate::design_repo::{self, DesignTreeBundleDto, TargetZoneShapeDto};
 use crate::mcp_analytics;
 use crate::mcp_chronicle;
+use crate::mcp_docs;
 use crate::mcp_config::{self, McpClientProfilePublicDto, McpConfigFile, McpProfileKind};
 use crate::mcp_data_layer::{self, McpAccessTier, NewMcpAuditEntry};
 use crate::mcp_staging;
@@ -523,7 +524,8 @@ async fn handle_mcp_post(
             let result = json!({
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {
-                    "tools": {}
+                    "tools": {},
+                    "resources": {}
                 },
                 "serverInfo": {
                     "name": "LineageGraph",
@@ -554,6 +556,82 @@ async fn handle_mcp_post(
             let tool_name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             handle_tool_call(&state, &profile, id, tool_name, args)
+        }
+        "resources/list" => {
+            let resources = mcp_docs::list_resources();
+            let count = resources.as_array().map(|a| a.len()).unwrap_or(0);
+            audit_log_safe(
+                &state,
+                &NewMcpAuditEntry {
+                    client_profile_id: &profile.id,
+                    client_profile_name: &profile.name,
+                    tool_name: "resources/list",
+                    tier_used: McpAccessTier::Tier0ZeroPii,
+                    records_returned: count,
+                    redacted_living_count: 0,
+                    redacted_resn_count: 0,
+                    status: "ok",
+                    detail: None,
+                },
+            );
+            (
+                StatusCode::OK,
+                Json(json!({ "jsonrpc": "2.0", "id": id, "result": { "resources": resources } })),
+            )
+                .into_response()
+        }
+        "resources/read" => {
+            let uri = params.get("uri").and_then(|u| u.as_str()).unwrap_or("");
+            match mcp_docs::read_resource(uri) {
+                Ok((mime, text)) => {
+                    audit_log_safe(
+                        &state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name: "resources/read",
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: 1,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "ok",
+                            detail: Some(uri),
+                        },
+                    );
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "contents": [{
+                                    "uri": uri,
+                                    "mimeType": mime,
+                                    "text": text
+                                }]
+                            }
+                        })),
+                    )
+                        .into_response()
+                }
+                Err(err) => {
+                    audit_log_safe(
+                        &state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name: "resources/read",
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: 0,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "validation_error",
+                            detail: Some(&err),
+                        },
+                    );
+                    json_rpc_error(StatusCode::BAD_REQUEST, id, -32602, &err)
+                }
+            }
         }
         other => json_rpc_error(
             StatusCode::NOT_FOUND,
@@ -828,6 +906,74 @@ fn list_stage2_tools() -> Value {
                     "asset_id": { "type": "string" }
                 },
                 "required": ["asset_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "app_get_capabilities",
+            "description": "Returns LineageGraph version, MCP protocol version, active client profile permissions/flags, available doc languages, UI-vs-MCP capability matrix, external knowledge policy, and Zero-PII workspace status (Tier 0).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "lang": { "type": "string", "enum": ["de", "en"], "default": "de" }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "docs_get_toc",
+            "description": "Returns the hierarchical Table of Contents of the embedded LineageGraph User Guide with exact section_id slugs (Tier 0, Zero-PII).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "lang": { "type": "string", "enum": ["de", "en"], "default": "de" },
+                    "max_depth": { "type": "integer", "minimum": 1, "maximum": 3, "default": 3 },
+                    "chapter_filter": { "type": "string", "description": "Optional substring filter on chapter, title, or section_id." }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "docs_search",
+            "description": "Weighted search across the LineageGraph User Guide and optionally use-case routing playbooks, returning compact snippets and section_id slugs (Tier 0, Zero-PII).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Search query (German or English)." },
+                    "lang": { "type": "string", "enum": ["de", "en"], "default": "de" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 15, "default": 5 },
+                    "include_playbooks": { "type": "boolean", "default": true }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "docs_get_section",
+            "description": "Returns the Markdown content of a specific User Guide section (or glossary anchor) up to 24 KiB, with breadcrumbs and child section IDs (Tier 0, Zero-PII).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "section_id": { "type": "string", "description": "Exact section_id slug or glossary anchor from docs_get_toc / docs_search." },
+                    "lang": { "type": "string", "enum": ["de", "en"], "default": "de" },
+                    "include_children": { "type": "boolean", "default": false }
+                },
+                "required": ["section_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "docs_get_guidance",
+            "description": "Returns structured LineageGraph guidance: lean use-case routing playbooks, app-specific troubleshooting/boundaries, or UI map/capability matrix/glossary (Tier 0, Zero-PII).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "topic": { "type": "string", "enum": ["use_cases", "troubleshooting", "ui_glossary"] },
+                    "id": { "type": "string", "description": "Optional specific playbook, cluster, or UI area ID." },
+                    "query": { "type": "string", "description": "Optional filter query." },
+                    "lang": { "type": "string", "enum": ["de", "en"], "default": "de" }
+                },
+                "required": ["topic"],
                 "additionalProperties": false
             }
         }
@@ -2268,6 +2414,225 @@ fn handle_tool_call(
                 Err(err) => json_rpc_error(StatusCode::BAD_REQUEST, id, -32602, &err),
             }
         }
+        "app_get_capabilities" => {
+            let lang = mcp_docs::normalize_lang(args.get("lang").and_then(|v| v.as_str()));
+            let (tree_loaded, branch_count, design_doc_count) = match state.db.lock() {
+                Ok(conn) => {
+                    let ind_count: i64 = conn
+                        .query_row("SELECT COUNT(*) FROM individuals", [], |r| r.get(0))
+                        .unwrap_or(0);
+                    let branches: i64 = conn
+                        .query_row("SELECT COUNT(*) FROM lineage_branches", [], |r| r.get(0))
+                        .unwrap_or(0);
+                    let docs: i64 = conn
+                        .query_row("SELECT COUNT(*) FROM design_documents", [], |r| r.get(0))
+                        .unwrap_or(0);
+                    (ind_count > 0, branches.max(0) as usize, docs.max(0) as usize)
+                }
+                Err(_) => (false, 0, 0),
+            };
+            let payload = json!({
+                "tier": McpAccessTier::Tier0ZeroPii.as_str(),
+                "app_name": "LineageGraph",
+                "app_version": env!("CARGO_PKG_VERSION"),
+                "mcp_protocol_version": MCP_PROTOCOL_VERSION,
+                "active_profile": {
+                    "name": profile.name,
+                    "profile_kind": profile.profile_kind,
+                    "max_tier": profile.max_tier.as_str(),
+                    "allow_design_write": profile.allow_design_write,
+                    "allow_research_task_notes": profile.allow_research_task_notes,
+                    "allow_staging_proposals": profile.allow_staging_proposals,
+                    "allow_local_media": profile.allow_local_media
+                },
+                "docs_languages": mcp_docs::available_languages(),
+                "workspace_status_zero_pii": {
+                    "tree_loaded": tree_loaded,
+                    "branch_count": branch_count,
+                    "design_document_count": design_doc_count
+                },
+                "external_knowledge_policy": mcp_docs::external_knowledge_policy(lang),
+                "ui_vs_mcp_matrix": mcp_docs::ui_vs_mcp_matrix()
+            });
+            audit_log_safe(
+                state,
+                &NewMcpAuditEntry {
+                    client_profile_id: &profile.id,
+                    client_profile_name: &profile.name,
+                    tool_name,
+                    tier_used: McpAccessTier::Tier0ZeroPii,
+                    records_returned: 1,
+                    redacted_living_count: 0,
+                    redacted_resn_count: 0,
+                    status: "ok",
+                    detail: None,
+                },
+            );
+            tool_ok(id, payload)
+        }
+        "docs_get_toc" => {
+            let lang = args.get("lang").and_then(|v| v.as_str());
+            let max_depth = args
+                .get("max_depth")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(3)
+                .clamp(1, 3) as u8;
+            let chapter_filter = args.get("chapter_filter").and_then(|v| v.as_str());
+            let payload = mcp_docs::get_toc(lang, max_depth, chapter_filter);
+            let count = payload.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+            audit_log_safe(
+                state,
+                &NewMcpAuditEntry {
+                    client_profile_id: &profile.id,
+                    client_profile_name: &profile.name,
+                    tool_name,
+                    tier_used: McpAccessTier::Tier0ZeroPii,
+                    records_returned: count,
+                    redacted_living_count: 0,
+                    redacted_resn_count: 0,
+                    status: "ok",
+                    detail: chapter_filter,
+                },
+            );
+            tool_ok(id, payload)
+        }
+        "docs_search" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
+            let lang = args.get("lang").and_then(|v| v.as_str());
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(5)
+                .clamp(1, 15) as usize;
+            let include_playbooks = args
+                .get("include_playbooks")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            match mcp_docs::search_guide(query, lang, limit, include_playbooks) {
+                Ok(payload) => {
+                    let count = payload.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+                    audit_log_safe(
+                        state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name,
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: count,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "ok",
+                            detail: Some(query),
+                        },
+                    );
+                    tool_ok(id, payload)
+                }
+                Err(err) => {
+                    audit_log_safe(
+                        state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name,
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: 0,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "validation_error",
+                            detail: Some(&err),
+                        },
+                    );
+                    json_rpc_error(StatusCode::BAD_REQUEST, id, -32602, &err)
+                }
+            }
+        }
+        "docs_get_section" => {
+            let section_id = args.get("section_id").and_then(|v| v.as_str()).unwrap_or("");
+            let lang = args.get("lang").and_then(|v| v.as_str());
+            let include_children = args
+                .get("include_children")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            match mcp_docs::get_section(section_id, lang, include_children) {
+                Ok(payload) => {
+                    audit_log_safe(
+                        state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name,
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: 1,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "ok",
+                            detail: Some(section_id),
+                        },
+                    );
+                    tool_ok(id, payload)
+                }
+                Err(err) => {
+                    audit_log_safe(
+                        state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name,
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: 0,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "validation_error",
+                            detail: Some(&err),
+                        },
+                    );
+                    json_rpc_error(StatusCode::BAD_REQUEST, id, -32602, &err)
+                }
+            }
+        }
+        "docs_get_guidance" => {
+            let topic = args.get("topic").and_then(|v| v.as_str()).unwrap_or("");
+            let target_id = args.get("id").and_then(|v| v.as_str());
+            let query = args.get("query").and_then(|v| v.as_str());
+            let lang = args.get("lang").and_then(|v| v.as_str());
+            match mcp_docs::get_guidance(topic, target_id, query, lang) {
+                Ok(payload) => {
+                    let count = payload.get("count").and_then(|c| c.as_u64()).unwrap_or(1) as usize;
+                    audit_log_safe(
+                        state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name,
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: count,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "ok",
+                            detail: Some(topic),
+                        },
+                    );
+                    tool_ok(id, payload)
+                }
+                Err(err) => {
+                    audit_log_safe(
+                        state,
+                        &NewMcpAuditEntry {
+                            client_profile_id: &profile.id,
+                            client_profile_name: &profile.name,
+                            tool_name,
+                            tier_used: McpAccessTier::Tier0ZeroPii,
+                            records_returned: 0,
+                            redacted_living_count: 0,
+                            redacted_resn_count: 0,
+                            status: "validation_error",
+                            detail: Some(&err),
+                        },
+                    );
+                    json_rpc_error(StatusCode::BAD_REQUEST, id, -32602, &err)
+                }
+            }
+        }
         other => {
             let msg = format!("Unbekanntes oder in dieser Stufe nicht freigegebenes Tool '{}'.", other);
             audit_log_safe(
@@ -3284,6 +3649,165 @@ mod tests {
         );
         assert_eq!(code, 200);
         assert!(media_body.contains("iVBORw=="));
+
+        let _ = rt.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_docs_capabilities_and_resources_tier0() {
+        let db = seed_design_db();
+        let dir = std::env::temp_dir().join(format!("lg_mcp_srv_docs_{}", uuid::Uuid::new_v4().simple()));
+        let mut cfg = McpConfigFile::default();
+        cfg.port = pick_free_port();
+
+        let cloud_t0 = create_profile(
+            &mut cfg,
+            CreateMcpProfileInput {
+                name: "CloudTier0Docs".to_string(),
+                profile_kind: McpProfileKind::CloudSafe,
+                max_tier: McpAccessTier::Tier0ZeroPii,
+                allow_design_write: false,
+                allow_research_task_notes: false,
+                allow_staging_proposals: false,
+                allow_local_media: false,
+            },
+        )
+        .unwrap();
+
+        let mut rt = McpServerRuntime::new(cfg);
+        let status = rt.start(Arc::clone(&db), dir.clone(), None).unwrap();
+        let port = status.bound_port.unwrap();
+        let host = format!("127.0.0.1:{}", port);
+        let auth = format!("Bearer {}", cloud_t0.plaintext_token);
+
+        // 1. initialize advertises tools + resources
+        let (code, init_body) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(init_body.contains("\"resources\""));
+
+        // 2. tools/list contains all 5 new Tier-0 tools
+        let (code, list_body) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
+        );
+        assert_eq!(code, 200);
+        for t in [
+            "app_get_capabilities",
+            "docs_get_toc",
+            "docs_search",
+            "docs_get_section",
+            "docs_get_guidance",
+        ] {
+            assert!(list_body.contains(t), "Missing tool in tools/list: {}", t);
+        }
+
+        // 3. app_get_capabilities (Zero-PII)
+        let (code, cap_body) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"app_get_capabilities","arguments":{"lang":"de"}}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(cap_body.contains("tier0_zero_pii"));
+        assert!(cap_body.contains("ui_vs_mcp_matrix"));
+        assert!(!cap_body.contains("SecretNameAlpha"));
+
+        // 4. docs_get_toc, docs_search, docs_get_section, docs_get_guidance
+        let (code, toc_body) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"docs_get_toc","arguments":{"lang":"de","max_depth":2}}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(toc_body.contains("29-ki-anbindung"));
+
+        let (code, search_body) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"docs_search","arguments":{"query":"3-Wege-Merge","lang":"de","limit":5}}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(search_body.contains("gedcom_3way_merge"));
+
+        let (code, sec_body) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"docs_get_section","arguments":{"section_id":"293-mcp-server-client-profile--werkzeuge","lang":"de"}}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(sec_body.contains("MCP-Server"));
+
+        let (code, guid_body) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"docs_get_guidance","arguments":{"topic":"troubleshooting","query":"403","lang":"de"}}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(guid_body.contains("mcp_auth_and_staging"));
+
+        // 5. resources/list & resources/read
+        let (code, res_list) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":8,"method":"resources/list","params":{}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(res_list.contains("lineagegraph://docs/user-guide/de"));
+
+        let (code, res_read) = send_raw_http(
+            port,
+            "POST",
+            &host,
+            None,
+            Some(&auth),
+            r#"{"jsonrpc":"2.0","id":9,"method":"resources/read","params":{"uri":"lineagegraph://docs/use-cases"}}"#,
+        );
+        assert_eq!(code, 200);
+        assert!(res_read.contains("gedcom_3way_merge"));
+
+        // Audit-Log hat Tier-0-Einträge protokolliert
+        let logged_tools: Vec<String> = {
+            let conn = db.lock().unwrap();
+            mcp_data_layer::list_mcp_audit_entries(&conn, None)
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.tier_used == "tier0_zero_pii" && e.status == "ok")
+                .map(|e| e.tool_name)
+                .collect()
+        };
+        assert!(logged_tools.contains(&"app_get_capabilities".to_string()));
+        assert!(logged_tools.contains(&"docs_search".to_string()));
+        assert!(logged_tools.contains(&"resources/read".to_string()));
 
         let _ = rt.stop();
         let _ = std::fs::remove_dir_all(&dir);

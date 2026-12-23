@@ -732,6 +732,16 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 - **Expected Result:**
   * All 16 Rust MCP unit and HTTP security tests pass; no core mutation occurs without explicit human approval and Emergency Stop closes the port immediately while disabling auto-start.
 
+#### TC-MCP-002: Zero-PII User Guide, Use-Case Playbooks, Troubleshooting & MCP Resources
+- **Traceability:** [REQ-MCP-002](./REQ.md#req-mcp-002-zero-pii-documentation-use-case-playbooks--live-capabilities-via-mcp) -> [SPEC-MCP-002](./SPEC.md#spec-mcp-002---req-mcp-002)
+- **Test Type:** Unit & HTTP Integration Tests (Rust `mcp_docs`, `mcp_server`)
+- **Objective:** Verify `github_slug` parity with the in-app User Guide, integrity of all referenced slugs across `docs/ai-context/*.json` and `USER_GUIDE.{de,en}.md`, search ranking, 24 KiB section capping, `app_get_capabilities` Zero-PII behavior, `Tier 0` access for `CloudSafe` profiles, MCP Resources (`resources/list`, `resources/read`), and `mcp_audit_log` recording.
+- **Automated Test References:**
+  * `mcp_docs`: `test_github_slug_parity_and_duplicates`, `test_all_ai_context_json_parse_and_guide_slugs_exist`, `test_search_ranking_and_section_fetch`, `test_guidance_and_resources`
+  * `mcp_server`: `test_docs_capabilities_and_resources_tier0`
+- **Expected Result:**
+  * All `mcp_docs` and `mcp_server` tests pass; every JSON playbook/troubleshooting/UI slug resolves cleanly in both `de` and `en`, and all new tools/resources are logged as `tier0_zero_pii`.
+
 ---
 
 ## Part 3: End-to-End Traceability Matrix (Requirement -> Specification -> Test)
@@ -784,3 +794,4 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **RES** | [REQ-RES-004](./REQ.md#req-res-004-configurable-research-portals--person-centered-research-dossier) | [SPEC-RES-004](./SPEC.md#spec-res-004---req-res-004) | **TC-RES-004** | Component & Composable Test (Vue/TS) | 100% |
 | **RES** | [REQ-RES-005](./REQ.md#req-res-005-isolated-branch-detection--analysis-island-finder) | [SPEC-RES-005](./SPEC.md#spec-res-005---req-res-005) | **TC-RES-005** | Unit Test (Rust Graph CC/BFS) & Vue 3 | 100% |
 | **MCP** | [REQ-MCP-001](./REQ.md#req-mcp-001-privacy-by-design-scoped-data-facade-pstg--5--resn-gatekeeper--audit-log) | [SPEC-MCP-001](./SPEC.md#spec-mcp-001---req-mcp-001) | **TC-MCP-001** | Unit, Canary, PStG, HTTP Security & `.lgproj` Export Tests (`mcp_*`) | 100% |
+| **MCP** | [REQ-MCP-002](./REQ.md#req-mcp-002-zero-pii-documentation-use-case-playbooks--live-capabilities-via-mcp) | [SPEC-MCP-002](./SPEC.md#spec-mcp-002---req-mcp-002) | **TC-MCP-002** | Unit & HTTP Integration Tests (`mcp_docs`, `mcp_server`) | 100% |
