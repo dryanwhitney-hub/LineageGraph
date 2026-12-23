@@ -168,8 +168,9 @@ function compileUserGuide(
     renderer: {
       heading({ tokens, depth }: Tokens.Heading): string {
         const renderedInline = this.parser.parseInline(tokens);
-        const cleanText = stripHtmlTags(renderedInline).trim();
-        const id = githubSlug(cleanText, seenSlugs);
+        const strippedText = stripHtmlTags(renderedInline).trim();
+        const cleanText = unescapeHtmlEntities(strippedText);
+        const id = githubSlug(strippedText, seenSlugs);
 
         // Das allererste H1 ist der Dokument-Haupttitel und wird in der Toolbar angezeigt,
         // nicht in der Navigations-Sidebar.

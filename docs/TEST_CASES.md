@@ -710,6 +710,30 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 
 ---
 
+### 2.9 Domain: Embedded MCP Server (MCP)
+
+#### TC-MCP-001: Privacy-by-Design Scoped Data Facade, Security Guards, Staging Queue & Emergency Stop
+- **Traceability:** [REQ-MCP-001](./REQ.md#req-mcp-001-privacy-by-design-scoped-data-facade-pstg--5--resn-gatekeeper--audit-log) -> [SPEC-MCP-001](./SPEC.md#spec-mcp-001---req-mcp-001)
+- **Test Type:** Unit & HTTP Security Integration Tests (Rust `mcp_config`, `mcp_data_layer`, `mcp_server`, `mcp_analytics`, `mcp_staging`, `mcp_chronicle`)
+- **Objective:** Verify default-off loopback-only binding (`127.0.0.1`), constant-time SHA-256 Bearer auth, `Host`/`Origin` CSRF/DNS-rebinding guards, 5-tier allowlist enforcement (`Tier 0`–`Tier 3`), PStG § 5 / `RESN` redaction, Zero-PII canary isolation, `ai_draft` staging queue with `RESN: LOCKED` protection, Tier 3 media hard block for `CloudSafe` profiles, audit logging, `.lgproj` sanitization, and Emergency Stop (*Not-Aus*).
+- **Automated Test References:**
+  * `mcp_config`: `test_default_config_is_disabled_and_loopback_port`, `test_profile_policy_and_token_auth`, `test_constant_time_eq_and_config_roundtrip`
+  * `mcp_data_layer`: `test_zero_pii_and_tier_canary_assertions`, `test_pstg_boundary_and_date_expression_edge_cases`, `test_mcp_token_vault_stability_and_resolution`, `test_audit_log_roundtrip_and_exports`
+  * `mcp_server`: `test_default_inactive_no_open_port_and_requires_active_profile`, `test_http_security_guards_auth_origin_tier_and_stop`, `test_stage3_tools_tier_enforcement_and_zero_pii`, `test_stage4_staging_capability_and_ai_draft_queueing`, `test_stage5_tier2b_vs_tier3_media_hard_block`
+  * `mcp_analytics`: `test_stage3_zero_pii_canaries_across_all_tools`, `test_research_add_task_advice_appends_with_marker_and_preserves_existing`
+  * `mcp_staging`: `test_staging_proposals_never_touch_core_and_enforce_resn_locked`
+  * `mcp_chronicle`: `test_chronicle_dossier_tier2b_vs_tier3_and_duplicates`
+- **Test Steps:**
+  1. Verify default configuration disables the server (`auto_start_on_launch: false`), binds no TCP port, and refuses to start without an active profile.
+  2. Test invalid/inactive Bearer tokens (`401 Unauthorized`), foreign `Host`/`Origin` headers (`403 Forbidden`), and constant-time hash comparisons.
+  3. Run Zero-PII canary assertions across all Tier 0–2 tools and verify PStG § 5 / `RESN` redaction boundaries (`PRIVACY` / `CONFIDENTIAL` hidden; `Tier 2b` requires explicit opt-in; `media_*` hard-blocked with `403` for `CloudSafe`).
+  4. Submit staging proposals (`ai_draft`) and confirm core tables (`individuals`, `families`, `events`, `parent_child`) are untouched until human acceptance; verify `RESN: LOCKED` blocks acceptance and normal acceptance updates `CHAN`.
+  5. Verify `mcp_audit_log` roundtrip and JSON/CSV export, `.lgproj` table cleanup (`mcp_token_map`, `mcp_audit_log`, `ai_staging_proposals`), and **Emergency Stop (Not-Aus)** stopping the server and disabling `auto_start_on_launch`.
+- **Expected Result:**
+  * All 16 Rust MCP unit and HTTP security tests pass; no core mutation occurs without explicit human approval and Emergency Stop closes the port immediately while disabling auto-start.
+
+---
+
 ## Part 3: End-to-End Traceability Matrix (Requirement -> Specification -> Test)
 
 | Domain | REQ-ID | SPEC-ID | TC-ID | Test Type | Coverage |

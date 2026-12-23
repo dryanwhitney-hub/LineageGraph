@@ -4,7 +4,8 @@
 
 - **Frontend:** Vue 3 (Composition API) + TypeScript built with Vite and packaged as a Tauri v2 desktop application.
   - Entry point: `src/main.ts`. Primary shell: `src/App.vue`.
-  - Views & Inspectors: Table view (`src/components/table/PersonTableView.vue`), Canvas tree (`src/components/tree/TreeCanvasView.vue`), 3-tab Details drawer (`src/components/details/PersonDetailsDrawer.vue` + `src/components/details/PersonGedcom7Tabs.vue` + `src/utils/sanitizeGedcomHtml.ts`), Design studio (`src/components/DesignTree.vue`), Statistics (`src/components/stats/StatisticsView.vue`), Research assistant (`src/components/research/ResearchAssistantView.vue`), Export hub (`src/components/ExportView.vue`), Global viewport-aware tooltip (`src/components/common/GlobalTooltip.vue`).
+  - Views & Inspectors: Table view (`src/components/table/PersonTableView.vue`), Canvas tree (`src/components/tree/TreeCanvasView.vue`), 3-tab Details drawer (`src/components/details/PersonDetailsDrawer.vue` + `src/components/details/PersonGedcom7Tabs.vue` + `src/utils/sanitizeGedcomHtml.ts`), Design studio (`src/components/DesignTree.vue`), Statistics (`src/components/stats/StatisticsView.vue`), Research assistant (`src/components/research/ResearchAssistantView.vue`), Export hub (`src/components/ExportView.vue`), User Guide window (`src/components/UserGuideWindow.vue` + `scripts/vite-plugin-user-guide.ts`), Global viewport-aware tooltip (`src/components/common/GlobalTooltip.vue`).
+  - AI & MCP UI: AI Layout Exchange modal (`src/components/modals/AiLayoutExchangeModal.vue`), AI Suggestion Basket / Staging review modal (`src/components/modals/AiStagingReviewModal.vue`), Local AI / Ollama settings pane (`src/components/modals/LocalAiSettingsPane.vue`), MCP server settings pane (`src/components/modals/McpSettingsPane.vue`).
   - Core composables & domain: `src/composables/usePersons.ts` (Entity state & mutations), `src/composables/useLineageBranches.ts` + `src/domain/lineage/branchHierarchy.ts` (Central branches & sub-branches), `src/domain/lineage/nameNormalization.ts` (Genealogical name normalization), `src/composables/useShortestPath.ts` (BFS/A* pathfinding), `src/composables/useStatistics.ts` (D3 statistics), `src/composables/useDateFormat.ts` (Date formatting & GEDCOM normalization), `src/composables/useDesignStudioStore.ts` + `src/domain/design/*` (Design Studio layout, edge routing & scene graph), `src/utils/latexAst.ts` + `src/utils/latexExport.ts` (AST-based 2+1 LaTeX book generation).
   - Localization: `src/locales/de.json`, `en.json`, `fr.json`, and `pt.json`, registered in `src/locales/registry.ts` and configured in `src/i18n.ts` (verified via `npm run check:locales`).
 - **Backend:** Rust 2024 / Tauri v2 application located in `src-tauri/`.
@@ -17,6 +18,8 @@
     - `src-tauri/src/gedcom_export.rs`: Scoped GEDCOM 7.0 & GEDZIP `.gdz` export (All, Descendants, Ancestors, SpecificList).
     - `src-tauri/src/csv_export.rs`: Scoped CSV export with UTF-8 BOM and delimiter selection.
     - `src-tauri/src/design_solver.rs` & `src-tauri/src/design_router.rs`: Backend contour placement solver and orthogonal A* connector router with line-bridge detection.
+    - `src-tauri/src/design_ai_bridge.rs` & `src-tauri/src/design_ai_local.rs`: Zero-PII `.lgai.json` layout exchange bridge, pseudonym token map, and loopback-only local AI (Ollama) integration.
+    - `src-tauri/src/mcp_config.rs`, `src-tauri/src/mcp_data_layer.rs`, `src-tauri/src/mcp_server.rs`, `src-tauri/src/mcp_staging.rs`, `src-tauri/src/mcp_analytics.rs`, `src-tauri/src/mcp_chronicle.rs`: Local loopback-only MCP server (`127.0.0.1`), client profiles & SHA-256 bearer tokens (stored in `mcp_config.json` outside `<tree>.db`), privacy-tier gatekeeper (`Tier 0`–`Tier 3`), audit log, human-in-the-loop staging basket (`ai_draft`), analytics, and chronicle dossier tools.
     - `src-tauri/src/research.rs`: Rule-based genealogical gap detection, archive link generator, priority scoring, and Island Finder.
 - **Data storage:** Isolated SQLite databases (`<tree_name>.db`, `-wal`, `-shm`) stored locally in the OS application data directory (`AppState.app_dir`).
 
@@ -58,10 +61,8 @@ Whenever code modifications introduce, change, or deprecate functional capabilit
 4. **`TEST_CASES.md` (Test & Quality):**
    - Add or adapt the test case (`TC-<DOMÄNE>-<NR>`).
    - Maintain the end-to-end matrix (`REQ-ID` -> `SPEC-ID` -> `TC-ID`) with test type and coverage level.
-5. **`docs/user-guide/USER_GUIDE.<locale>.md` (Multilingual User Manual, Entry: `USER_GUIDE.md`):**
+5. **`docs/user-guide/USER_GUIDE.<locale>.md` (Multilingual User Manual):**
    - Leading source is `docs/user-guide/USER_GUIDE.de.md`. If the change affects visible functionality or user workflows, document it in clear, non-technical language following the three-part structure: *What does it do?*, *How do I use it?*, and *What is the result?*, and update `docs/user-guide/USER_GUIDE.en.md` (and any additional guide translations) in sync. Verify with `npm run check:guide`.
-6. **`INDEX.md` (Navigation Hub):**
-   - Ensure all section links, counts, and domain references remain consistent.
 
 ### Software Bill of Materials (SBOM) Maintenance
 - The project maintains a CycloneDX 1.7 Software Bill of Materials in `docs/sbom-cyclonedx.json` (generated via Syft from `package-lock.json` and `src-tauri/Cargo.lock`).

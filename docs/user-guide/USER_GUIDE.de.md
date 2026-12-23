@@ -41,7 +41,8 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
     - [2.4.4 Hintergrundbilder & Familienwappen einbinden](#244-hintergrundbilder--familienwappen-einbinden)
     - [2.4.5 Design-Zustände anlegen, öffnen, speichern und teilen](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)
     - [2.4.6 Hierarchische Stamm- und Zweig-Layouts (Zweig-Designs)](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)
-    - [2.4.7 KI-Layout-Austausch (Zero-PII) für große Stammbäume & Außenformen](#247-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen)
+    - [2.4.7 Zielzonen, Auto-Placement & Prüfungen](#247-zielzonen-auto-placement--prüfungen)
+    - [2.4.8 Feinsteuerung: Wegpunkte, Ebenen, Andocken & Harmonisierung](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung)
   - [2.5 GEDCOM-Import & 3-Wege-Datenabgleich](#25-gedcom-import--3-wege-datenabgleich)
     - [2.5.1 GEDCOM-Dateien importieren: Neues Projekt vs. Ersetzen](#251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen)
     - [2.5.2 Der intelligente Abgleich-Assistent (Staging & Erkennung)](#252-der-intelligente-abgleich-assistent-staging--erkennung)
@@ -61,17 +62,29 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
     - [2.7.4 Schwellenwerte & Recherche-Portale konfigurieren (Einstellungen)](#274-schwellenwerte--recherche-portale-konfigurieren-einstellungen)
     - [2.7.5 Erkennung und Analyse isolierter Zweige (Insel-Finder)](#275-erkennung-und-analyse-isolierter-zweige-insel-finder)
     - [2.7.6 Datenbankbereinigung & Selektiver Personen-Merge](#276-datenbankbereinigung--selektiver-personen-merge)
+      - [1. Personen und Zweige sicher löschen](#1-personen-und-zweige-sicher-löschen)
+      - [2. Einträge selektiv zusammenführen (Merge-Maske)](#2-einträge-selektiv-zusammenführen-merge-maske)
   - [2.8 Statistik & Genealogische Auswertungen](#28-statistik--genealogische-auswertungen)
+  - [2.9 KI-Anbindung: KI-Layout, MCP-Server, Vorschlagskorb & Lokale KI](#29-ki-anbindung-ki-layout-mcp-server-vorschlagskorb--lokale-ki)
+    - [2.9.1 KI-Layout-Austausch (Zero-PII) für große Stammbäume & Außenformen](#291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen)
+    - [2.9.2 Lokale KI (Ollama) einrichten](#292-lokale-ki-ollama-einrichten)
+    - [2.9.3 MCP-Server, Client-Profile & Werkzeuge](#293-mcp-server-client-profile--werkzeuge)
+    - [2.9.4 Datenschutz-Stufen (Tier 0 bis Tier 3)](#294-datenschutz-stufen-tier-0-bis-tier-3)
+    - [2.9.5 KI-Vorschlagskorb (Human-in-the-Loop)](#295-ki-vorschlagskorb-human-in-the-loop)
+    - [2.9.6 Zugriffsprotokoll (Audit-Log) & Not-Aus](#296-zugriffsprotokoll-audit-log--not-aus)
 - [Kapitel 3: Praktische Tipps, Fehlersicherheiten & Best Practices](#kapitel-3-praktische-tipps-fehlersicherheiten--best-practices)
   - [3.1 Das zweistufige Sicherheitskonzept gegen Datenverlust](#31-das-zweistufige-sicherheitskonzept-gegen-datenverlust)
   - [3.2 Warum der Schutz vor Verwandtschaftsschleifen unverzichtbar ist](#32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist)
   - [3.3 Der sichere Umgang mit Personenabgleichen beim Merge](#33-der-sichere-umgang-mit-personenabgleichen-beim-merge)
   - [3.4 Empfohlene Arbeitsabläufe für die Familienforschung](#34-empfohlene-arbeitsabläufe-für-die-familienforschung)
+  - [3.5 Tastaturkürzel-Referenz](#35-tastaturkürzel-referenz)
 - [Kapitel 4: Praxis-Workflows (End-to-End-Arbeitsabläufe)](#kapitel-4-praxis-workflows-end-to-end-arbeitsabläufe)
   - [4.1 Datenbereinigung nach einem GEDCOM-Import](#41-datenbereinigung-nach-einem-gedcom-import)
   - [4.2 Modularer Aufbau eines mehrbändigen Familienbuchs](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs)
   - [4.3 Gemeinsame Forschung im Netzwerk](#43-gemeinsame-forschung-im-netzwerk)
   - [4.4 Vom Datenbestand zum Wandposter](#44-vom-datenbestand-zum-wandposter)
+  - [4.5 KI-gestütztes Layout großer Stammbäume (Zero-PII)](#45-ki-gestütztes-layout-großer-stammbäume-zero-pii)
+  - [4.6 KI-Assistenz über den MCP-Server mit Vorschlagskorb](#46-ki-assistenz-über-den-mcp-server-mit-vorschlagskorb)
 - [Anhang: Glossar genealogischer & technischer Fachbegriffe](#anhang-glossar-genealogischer--technischer-fachbegriffe)
   - [A.1 Genealogische Kernbegriffe](#a1-genealogische-kernbegriffe)
   - [A.2 Verwandtschaftsanalyse & Berechnungen](#a2-verwandtschaftsanalyse--berechnungen)
@@ -97,7 +110,9 @@ Nach dem Start von LineageGraph öffnet sich das Hauptfenster. Die Benutzeroberf
      * 🔍 **Forschung:** Genealogischer Lücken-Finder, Dossiers und Insel-Finder.
      * 📦 **Export:** Zentraler Hub zur Generierung von Büchern, Webseiten, Bildern und Tabellen.
    * **Probanden-Tabs:** Schnellauswahl der definierten Stammahnen zur sofortigen Neuberechnung und Anzeige der Henry-Nummerierung.
-   * **Aktionsschaltflächen:** Schneller Zugriff auf *„+ Person anlegen“*, *„GEDCOM importieren“* und die *„⚙️ Einstellungen“*.
+   * **Aktionsschaltflächen:** Schneller Zugriff auf *„+ Person anlegen“*, *„GEDCOM importieren“*, **„📖 Handbuch“** und die **„⚙️ Einstellungen“**.
+   * **Status-Badges (bei Bedarf):** Läuft der lokale MCP-Server, erscheint die grüne Pille **„MCP aktiv (:Port)“** mit direktem **„Stopp“** ([Abschnitt 2.9.3](#293-mcp-server-client-profile--werkzeuge)). Liegen ungeprüfte KI-Entwürfe vor, zeigt das Badge **„KI-Vorschlagskorb (n)“** den direkten Einstieg ([Abschnitt 2.9.5](#295-ki-vorschlagskorb-human-in-the-loop)).
+   * **Reiter der Einstellungen:** Die **„⚙️ Einstellungen“** gliedern sich in **Allgemein**, **Stammbäume** (inkl. *„Stammahnen & Stämme“*), **Speicherort & Daten**, **Tabellarische Ansicht**, **Stammbaum Ansicht**, **Forschungsassistent**, **Lokale KI**, **MCP-Server** und **Über LineageGraph**.
 
 2. **Der zentrale Arbeitsbereich:**
    * Zeigt je nach gewähltem Modus die Tabelle, den interaktiven Canvas-Baum, das Design Studio oder das Export-Center.
@@ -199,8 +214,13 @@ Ermöglicht es Ihnen, den Speicherordner Ihrer Stammbaum-Datenbanken (`.db`) fre
    * **Daten kopieren:** Kopiert alle Stammbäume in das neue Verzeichnis; die Originale bleiben am bisherigen Ort erhalten.
    * **Nur Verzeichnis wechseln:** Verschiebt keine Dateien, sondern öffnet direkt die im Zielordner vorhandenen Stammbäume.
    * Optional können Sie *„Bestehende gleichnamige Stammbäume im Zielverzeichnis überschreiben“* aktivieren.
-3. **Backups verwalten:** Im Reiter **„Stammbäume“** bzw. **„Speicherort & Daten“** können Sie jederzeit ein manuelles Backup des aktiven Stammbaums anlegen, frühere Sicherungen wiederherstellen, nicht mehr benötigte Snapshots löschen oder mit **„Alle Datenbanken sichern“** sämtliche Stammbäume gesammelt in einen Zielordner exportieren.
+3. **Backups verwalten:** Im Reiter **„Stammbäume“** bzw. **„Speicherort & Daten“** können Sie jederzeit ein manuelles Backup des aktiven Stammbaums anlegen, frühere Sicherungen wiederherstellen, nicht mehr benötigte Snapshots löschen oder mit **„Alle Datenbanken sichern“** sämtliche Stammbäume gesammelt in einen Zielordner exportieren. Vor jeder Wiederherstellung legt LineageGraph zusätzlich automatisch eine Sicherheitskopie des aktuellen Stands an (Bezeichnung **„Vor Restore“**), sodass auch eine versehentliche Wiederherstellung rückgängig gemacht werden kann.
 4. **Datumsformat einstellen:** Im Reiter **„Allgemein“** wählen Sie unter *„Datumsformat“* zwischen automatischer Anpassung an die Programmsprache oder festen Formaten (`TT.MM.JJJJ`, `JJJJ-MM-TT`, `TT/MM/JJJJ`, `MM/TT/JJJJ`, `TT MMM JJJJ`, `GEDCOM`).
+5. **Standard-Startansicht festlegen:** Im Reiter **„Allgemein“** bestimmen Sie im Bereich **„Standard-Startansicht“** über das Auswahlfeld **„Ansicht beim Start“**, welche Hauptansicht (**Tabelle**, **Stammbaum**, **Design Mode** oder **Forschung**) LineageGraph nach dem Programmstart automatisch öffnet. Mit **„Zuletzt verwendete Ansicht“** startet die Anwendung dort, wo Sie zuletzt gearbeitet haben.
+
+> [!WARNING] Wann legt LineageGraph automatisch eine Sicherung an – und wann nicht?
+> Automatische Sicherheitskopien entstehen nur vor dem **Löschen von Personen oder Zweigen**, vor dem **Zusammenführen einzelner Personen** ([Abschnitt 2.7.6](#276-datenbankbereinigung--selektiver-personen-merge)) und vor dem **Wiederherstellen** einer Sicherung. In der Backup-Liste sind sie mit **„Vor Löschung“**, **„Vor Merge“** bzw. **„Vor Restore“** gekennzeichnet; selbst angelegte Sicherungen tragen die Bezeichnung **„Manuell“**.
+> **Keine** automatische Sicherung erfolgt dagegen vor dem **GEDCOM-Import im Modus „Aktiven Stammbaum komplett ersetzen“** ([Abschnitt 2.5.1](#251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen)) und vor dem **3-Wege-Merge** ([Abschnitt 2.5.3](#253-differentieller-3-wege-merge-mit-konfliktlösung)). Legen Sie vor beiden Vorgängen zuerst mit **„Backup jetzt erstellen“** eine manuelle Sicherung an.
 
 ### Was ist das Ergebnis?
 Ihre Familiendaten liegen sicher am gewünschten Speicherort. Über **„Ordner öffnen“** gelangen Sie jederzeit direkt in das aktive Verzeichnis, und über **„Auf Standard (LocalAppData) zurücksetzen“** kehren Sie bei Bedarf wieder zur lokalen Standardspeicherung zurück.
@@ -225,6 +245,10 @@ Ermöglicht das Ablegen und gemeinsame Pflegen Ihrer Stammbäume auf einem NAS, 
 4. **Verhalten bei getrenntem Netzlaufwerk (Offline-Fallback):**
    * Ist das Netzlaufwerk beim Programmstart vorübergehend nicht erreichbar (z. B. unterwegs ohne VPN/Heimnetz), startet LineageGraph mit einer Warnmeldung sicher im lokalen Standardverzeichnis (`LocalAppData`).
    * Sobald die Netzwerkverbindung wiedersteht, können Sie in den Einstellungen über **„Erneut verbinden“** direkt wieder auf das Netzlaufwerk umschalten.
+5. **Schutzregeln bei gleichzeitigem Zugriff:**
+   * **Kein Löschen geöffneter Stammbäume:** Ein Stammbaum, der aktuell auf einem anderen Rechner geöffnet ist, lässt sich nicht entfernen; die Meldung nennt den betreffenden Rechner.
+   * **Kein Verschieben bei aktiven Fremdinstanzen:** Der Übertragungsmodus **„Daten verschieben“** wird abgelehnt, solange weitere Instanzen im bisherigen Ordner aktiv sind. Wählen Sie in diesem Fall **„Daten kopieren“** oder **„Nur Verzeichnis wechseln“**, oder schließen Sie die anderen Instanzen zuerst.
+   * **Inaktivitäts-Timeout:** Jede Instanz meldet sich regelmäßig am gemeinsamen Speicherort. Meldet sich ein Rechner länger als etwa 25 Sekunden nicht mehr (z. B. nach Programmende oder Verbindungsabbruch), erscheint er nicht mehr unter **„Parallel aktiv“** und blockiert die oben genannten Aktionen nicht mehr. Veraltete Statusmeldungen werden nach etwa 60 Sekunden automatisch bereinigt.
 
 #### Was ist das Ergebnis?
 LineageGraph erkennt Netzlaufwerke und UNC-Pfade automatisch (sichtbar am Hinweis *„Netzlaufwerk / UNC-Pfad“*) und schaltet die SQLite-Datenbank für den Netzwerkbetrieb automatisch auf das sichere **Rollback-Journal** um, um Dateibeschädigungen über SMB-Freigaben zu verhindern. Mehrere Personen können so transparent und sicher am gemeinsamen Familienarchiv arbeiten.
@@ -267,7 +291,11 @@ Ermöglicht das schnelle Ändern von Namen, Lebensdaten und Kennungen direkt in 
 1. Klicken Sie oberhalb der Tabelle auf **„Tabelle editieren“**. Die Zellen werden zu beschreibbaren Textfeldern.
 2. Klicken Sie in eine Zelle (z. B. Nachname oder Geburtsdatum) und tippen Sie den neuen Wert ein. Einträge mit aktivem **Schreibschutz (`RESN: LOCKED`)** sind gegen versehentliche Änderungen gesperrt und müssen bei Bedarf zuerst im Detail-Panel entsperrt werden.
 3. **Weitere Namen / Rufnamen direkt pflegen:** Über die Spalte *„Alt. Namen / Rufname“* können Sie per Klick ein kompaktes Popover öffnen, um Geburts-, Ehe-, Hof- oder Rufnamen direkt in der Tabelle zu ergänzen oder zu bearbeiten.
-4. **ID ändern:** Wenn Sie eine Kennung ändern, prüft das System in Echtzeit, ob das Format gültig ist und noch nicht anderweitig vergeben wurde. Bei Bestätigung werden alle Verknüpfungen der Person automatisch angepasst.
+4. **ID ändern:** Wenn Sie eine Kennung ändern, prüft das System in Echtzeit, ob das Format gültig ist und noch nicht anderweitig vergeben wurde. Bei Bestätigung werden alle Verknüpfungen der Person automatisch angepasst. Folgende Regeln gelten:
+   * Das Feld **ID** ist ein Pflichtfeld und darf nicht leer sein.
+   * Zulässig sind **1 bis 20 Zeichen** (Buchstaben, Ziffern, Unterstrich, Bindestrich, Punkt und Doppelpunkt), optional in `@…@` eingefasst. Eine Kennung darf nicht mit `#` beginnen. Ein Hinweis zeigt Ihnen live, ob das Format gültig ist.
+   * Eine bereits an eine andere Person vergebene Kennung wird abgelehnt; die Meldung nennt die betroffene Person.
+   * Vergeben Sie bei der Massenbearbeitung dieselbe Kennung mehrfach, weist Sie die Dublettenprüfung auf beide betroffenen Zeilen hin, und das Speichern ist erst nach der Korrektur möglich.
 5. Klicken Sie auf die grüne Schaltfläche **„Änderungen speichern“** (oder auf *„Bearbeiten abbrechen“*, um alle Modifikationen zu verwerfen).
 
 #### Was ist das Ergebnis?
@@ -307,7 +335,7 @@ Erfasst sowohl klassische **Ehen** (Hochzeitsdatum, Heiratsort, Trauungsart, Sch
    * **Ehe:** Erfassen Sie **Hochzeitsdatum**, **Heiratsort**, **Trauungsart** (z. B. Standesamtlich, Kirchlich), **Scheidungsdatum** sowie das Kontrollkästchen **„Geschieden“**.
    * **Nicht-eheliche Partnerschaft:** Erfassen Sie bei Bedarf den Status **„Getrennt“** sowie das **Trennungsdatum** (`getr.`).
    * *Hinweis beim Wechsel:* Beim Umstellen zwischen Ehe und nicht-ehelicher Partnerschaft werden jeweils unpassende Felder beim Speichern automatisch bereinigt; gemeinsame Kinder bleiben vollständig erhalten.
-4. **Neuen Partner verknüpfen:** Klicken Sie auf **„+ Partner verknüpfen“**, wählen Sie zwischen **Ehe** und **Nicht-ehelich**, suchen Sie die Person aus der Liste und bestätigen Sie.
+4. **Neuen Partner verknüpfen:** Klicken Sie auf **„+ Partner verknüpfen“**, wählen Sie zwischen **Ehe** und **Nicht-ehelich**, suchen Sie die Person aus der Liste und bestätigen Sie. *(Hinweis: Eine Person kann nicht mit sich selbst verknüpft werden; eine bereits bestehende Partnerschaft zwischen denselben Personen wird abgelehnt.)*
 5. Speichern Sie abschließend zentral über **„Alle Änderungen speichern“** im Fußbereich des Detail-Panels.
 
 #### Was ist das Ergebnis?
@@ -321,7 +349,7 @@ Die Partnerschaftsdaten werden konsistent in allen Ansichten und Exporten aktual
 Ermöglicht das direkte Hinzufügen weiterer Kinder zu einer bestehenden Ehe oder das vollständige Auflösen einer Partnerschaft, ohne die Personen selbst zu löschen.
 
 #### Wie bediene ich sie?
-1. **Kind zuordnen:** Klicken Sie im Detail-Panel der Familie auf **„+ Kind zuordnen“**, wählen Sie das Kind aus der Liste und bestätigen Sie.
+1. **Kind zuordnen:** Klicken Sie im Detail-Panel der Familie auf **„+ Kind zuordnen“**, wählen Sie das Kind aus der Liste und bestätigen Sie. *(Hinweis: Eine Person kann nicht ihr eigenes Kind sein; eine bereits vorhandene Zuordnung zu demselben Elternteil wird abgelehnt.)*
 2. **Kind-Zuordnung lösen:** Klicken Sie neben dem Kind auf **„Zuordnung aufheben“** und bestätigen Sie die Abfrage.
 3. **Eheverbindung lösen:** Klicken Sie neben der Familie auf **„Verbindung lösen“**.
 
@@ -364,6 +392,15 @@ Diese zentrale Stamm-Struktur steht anschließend automatisch und konsistent in 
 1. **Stammahn festlegen:** Öffnen Sie **„⚙️ Einstellungen“** → Reiter **„Stammahnen & Stämme“**, wählen Sie eine Person, vergeben Sie ein Startkürzel (z. B. `1`) sowie optional Name, Kürzel (z. B. `HF`) und Farbe für den Hauptstamm und klicken Sie auf **„Festlegen & Berechnen“**.
 2. **Stämme & Substämme definieren:** Legen Sie unterhalb eines gewählten Stammahns beliebig viele Nachkommen als eigene Stämme oder Substämme mit Name, Kürzel, Farbe und Notizen fest – entweder zentral in den **Einstellungen** (inkl. automatischer Erkennung von Hauptzweigen) oder direkt bei einer Person im rechten **Detail-Drawer**.
 3. **Ansicht umschalten:** In der oberen Menüleiste erscheinen Reiter für jeden definierten Stammahn sowie *„Alle Sichten“*.
+4. **Stammahn entfernen:** Entfernen Sie einen Stammahn in den **Einstellungen**, öffnet sich der Dialog **„Stammahn entfernen“**, sofern für ihn bereits Stämme definiert sind. Sie wählen zwischen:
+   * **„Nur Stammahn entfernen — Stämme als verwaist aufbewahren (empfohlen)“:** Die Stämme bleiben inaktiv erhalten, sodass Namen, Kürzel und Notizen nicht verloren gehen, falls Sie den Stammahn später erneut festlegen.
+   * **„Stammahn UND alle zugehörigen Stämme endgültig löschen“:** Entfernt die zentralen Stammdefinitionen sofort. Bereits von Hand geschriebene LaTeX-Einleitungen auf der Festplatte bleiben erhalten.
+   * Bestätigen Sie die Auswahl mit **„Entfernen bestätigen“**.
+5. **Verwaiste Stämme verwalten:** Aufbewahrte Stämme erscheinen in den **Einstellungen** im Bereich **„Inaktive / verwaiste Stämme“**. Über **„Reaktivieren“** nehmen Sie sie wieder in Betrieb, über **„Bereinigen“** entfernen Sie sie endgültig. Ein versehentlich entfernter Stamm lässt sich zunächst über **„Rückgängig“** wiederherstellen. Ist ein definierter Stamm-Anker unter seinem Stammahn nicht mehr als Nachkomme erreichbar (z. B. nach einer Korrektur der Eltern), weist ein Warnhinweis darauf hin.
+6. **Schnellanlage nach Generation:** Wählen Sie unter **„Schnellanlage nach Generation“** eine Generation aus, und legen Sie mit der Schaltfläche **„… anlegen“** alle infrage kommenden Nachkommen dieser Generation in einem Schritt als Stämme an. Anschließend verfeinern Sie Namen, Kürzel und Farben einzeln.
+7. **Regeln & Einschränkungen:**
+   * Ein Stammahn kann nicht zugleich der Anker seines eigenen Stamms sein; der Versuch wird abgelehnt. Der Hauptstamm trägt stattdessen den Namen, das Kürzel und die Farbe des Stammahns selbst.
+   * In der **Freien Ansicht** (ohne Stammahn) ist die Stammverwaltung **schreibgeschützt** und mit dem Hinweis *„Freie Ansicht (schreibgeschützt)“* gekennzeichnet. Wechseln Sie für Änderungen auf den Reiter des gewünschten Stammahns.
 
 #### Was ist das Ergebnis?
 Alle Nachkommen erhalten hierarchische Henry-Codes und erben automatisch die Zugehörigkeit zu ihrem jeweiligen Stamm (bzw. dem nächsttieferen Substamm). Änderungen an einem Stammnamen oder einer Farbe wirken sich sofort programmweit aus.
@@ -418,7 +455,10 @@ Bietet eine tabellarische Gesamtsicht aller Personen mit Sofortsuche, Mehrfachfi
 1. **Suchen, Schnellsuche & Spaltenfilter:** Nutzen Sie die globale Schnellsuche oder die Filterfelder in den Spaltenköpfen. Tippen Sie z. B. bei Nachname `"Schulte"` und bei Geburtsdatum `"18"` ein, um alle Schultes aus dem 19. Jahrhundert zu sehen. In der Spalte **„Generation“** steht ein **Multi-Select-Filter** zur Verfügung, über den Sie gezielt eine oder mehrere Generationen (inkl. Personenzahl je Generation) auswählen können.
 2. **Nach Stamm filtern:** Wenn ein Stammahn-Reiter aktiv ist und Stämme definiert sind, erscheint ein **Stamm-Filter** (inkl. Option **„inkl. Unterstämme“** sowie **„Nur Vorlauf (ohne Stamm)“**). Die einblendbare Spalte **„Stamm“** zeigt die zugeordnete Linie samt Farbpunkt und ist ebenfalls sortierbar.
 3. **Sortieren:** Klicken Sie auf einen Spaltenkopf, um die Liste aufsteigend oder absteigend zu sortieren.
-4. **Spalten anpassen & sortieren:** Sie können Spalten direkt in der Tabelle neu anordnen, indem Sie den jeweiligen **Spaltenkopf gedrückt halten und per Drag & Drop** an die gewünschte Position ziehen (ein kurzer Klick sortiert weiterhin die Zeilen). Alternativ öffnen Sie **„⚙️ Einstellungen“ → „Tabellarische Ansicht“**, um Spalten (z. B. Stamm, Alt. Namen / Rufname, Schutz (`RESN`), Ereignisse, Beruf, Religion oder Taufdaten) für Tabelle und Detail-Seitenleiste ein-/auszublenden und die Reihenfolge per **Drag & Drop** (über das Griff-Symbol links an der Zeile) oder über **▲ / ▼** anzupassen. Beide Wege bleiben automatisch synchron. Alle Symbole und gekürzten Einträge zeigen beim Überfahren mit der Maus automatisch positionierte Tooltips an.
+4. **Spalten anpassen & sortieren:** Sie können Spalten direkt in der Tabelle neu anordnen, indem Sie den jeweiligen **Spaltenkopf gedrückt halten und per Drag & Drop** an die gewünschte Position ziehen (ein kurzer Klick sortiert weiterhin die Zeilen). Alternativ öffnen Sie **„⚙️ Einstellungen“ → „Tabellarische Ansicht“**, um Spalten (z. B. Stamm, Alt. Namen / Rufname, Schutz (`RESN`), Ereignisse, Beruf, Religion oder Taufdaten) für Tabelle und Detail-Seitenleiste ein-/auszublenden und die Reihenfolge per **Drag & Drop** (über das Griff-Symbol links an der Zeile) oder über **▲ / ▼** anzupassen. Beide Wege bleiben automatisch synchron. In den **Einstellungen** stehen in der Feld-Matrix außerdem **„Alle“** und **„Keine“** bereit, um die Sichtbarkeit für Tabelle oder Detail-Panel auf einen Klick umzuschalten. Alle Symbole und gekürzten Einträge zeigen beim Überfahren mit der Maus automatisch positionierte Tooltips an.
+5. **Datumsfilter:** Über die Schaltfläche **„📅 Datumsfilter“** grenzen Sie die Liste zeitlich ein: **„Vor (Jahr/Datum)“**, **„Nach (Jahr/Datum)“** oder **„Zwischen: Von / Bis“**. Mit **„Filter löschen“** heben Sie den Datumsfilter wieder auf.
+6. **Filter zurücksetzen:** Sind Filter aktiv, erscheint die Schaltfläche **„✕ Filter zurücksetzen (Anzahl)“**, die alle Spalten- und Schnellfilter mit einem Klick entfernt.
+7. **Seitennavigation:** Bei großen Beständen blättern Sie mit den Schaltflächen **„Erste Seite“**, **„Vorherige Seite“**, **„Nächste Seite“** und **„Letzte Seite“** am unteren Tabellenrand durch die Trefferliste.
 
 #### Was ist das Ergebnis?
 Die Tabelle reagiert verzögerungsfrei auf Ihre Eingaben und filtert selbst Bestände mit zehntausenden Personen flüssig.
@@ -494,7 +534,7 @@ Schaltet die gesamte Programmoberfläche inklusive aller Fachbegriffe, Tooltips,
 Alle Texte und Datumsdarstellungen passen sich sofort ohne Neustart der Anwendung an. Bei der Eingabe von Daten werden auch lokalisierte Monatsnamen (z. B. *„14. März 1890“* oder *„ca. 1850“*) automatisch erkannt und intern standardkonform im GEDCOM-Format gespeichert.
 
 > [!NOTE] Mehrsprachiges Anwenderhandbuch
-> Beim Öffnen aus LineageGraph startet das Anwenderhandbuch automatisch in der eingestellten Programmsprache (mit Englisch als Fallback für Sprachen ohne eigene Handbuch-Übersetzung). In der Werkzeugleiste des Handbuch-Fensters steht zudem ein nicht-persistenter Sprachumschalter für die laufende Sitzung bereit.
+> Beim Öffnen aus LineageGraph startet das Anwenderhandbuch automatisch in der eingestellten Programmsprache (mit Englisch als Fallback für Sprachen ohne eigene Handbuch-Übersetzung). In der Werkzeugleiste des Handbuch-Fensters stehen ein nicht-persistenter Sprachumschalter für die laufende Sitzung, die Suche (`Strg + F`, nächste/vorherige Treffer mit `Enter` / `Umschalt + Enter`), das ein-/ausklappbare Inhaltsverzeichnis, Regler für die **Schriftgröße**, **„Nach oben“** sowie **„Drucken / PDF“** bereit.
 
 ---
 
@@ -522,8 +562,8 @@ Ein ästhetisches Diagramm mit sauber ausgerichteten Personenkarten und rechtwin
 Verbindet im Bottom-Up-Stammbaum (Stammahn unten, Nachkommen fächern sich nach oben auf) Elterneinträge mit ihren Kindern bzw. zusammenhängenden Gruppierungen von Kindern über rechtwinklige Linien. Ein intelligenter **Track-Assignment-Algorithmus** ordnet horizontale Verbindungssegmente so in Spuren (*Tracks*) unterhalb der Kinder an, dass Höhen wiederverwendet und Linienkreuzungen minimiert werden: Weiter nach außen greifende Verbindungen liegen näher am Elternknoten, engere Verbindungen direkt unter den Kindern. Bei **Implex-Fällen** (Ahnenschwund, wenn beide Elternteile im Stammbaum vorkommen) wird automatisch eine **patrilineare Darstellung** (Verbindung über den Vater) verfolgt. Verbleibende Kreuzungen erhalten automatische **Leitungsbrücken** (Bögen), sowohl im interaktiven Design Mode als auch unter *„Export" > „Design Mode Bild"*.
 
 #### Wie bediene ich sie?
-* **Spurabstand & Linienbrücken einstellen:** Öffnen Sie die Einstellungen (*Reiter „Design Mode"*) und passen Sie bei Bedarf den vertikalen Abstand paralleler Querlinien sowie den Bogenradius der Linienbrücken an.
-* **Gruppen anpassen:** Über Schaltflächen an den Karten können Sie Geschwistergruppen bei Bedarf auftrennen (*„✂️ Gruppe auflösen"*) oder als geschlossenen Block verschieben.
+* **Spurabstand & Linienbrücken einstellen:** Diese Optionen konfigurieren Sie nicht in den **Einstellungen**, sondern direkt im Design Studio: Öffnen Sie in der Werkzeugleiste den **Inspektor** (Schaltfläche **„🎯 Zonen“**), und passen Sie im Reiter **„Zonen“** den **„Abstand paralleler Linien“**, den **„Linien-Abstand zu Kacheln“** sowie den **„Brücken-Stil“** (**„Sprungbogen“** oder **„Unterbrechung (Gap)“**) an. Über die Schaltfläche **„⌒ Brücken“** in der Werkzeugleiste schalten Sie die Brücken insgesamt ein oder aus. Weitere Details finden Sie in [Abschnitt 2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung).
+* **Gruppen anpassen:** Über Schaltflächen an den Karten und das Werkzeug **„✂️ Trennen“** in der Werkzeugleiste können Sie Geschwistergruppen bei Bedarf auftrennen, einzelne Kacheln herauslösen oder Gruppen als geschlossenen Block verschieben ([Abschnitt 2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung)).
 
 #### Was ist das Ergebnis?
 Ein übersichtliches, kreuzungsminimiertes Schaubild im Design Mode und beim Bild-/SVG-Export ohne optisch verschmelzende Linien.
@@ -536,11 +576,11 @@ Ein übersichtliches, kreuzungsminimiertes Schaubild im Design Mode und beim Bil
 Sie bestimmen bis ins Detail, wie die einzelnen Personenkarten im Stammbaum aussehen: Schriftgrößen, Rahmenfarben für Geschlechter, Schatteneffekte und welche Datenzeilen gedruckt werden.
 
 #### Wie bediene ich sie?
-1. Klicken Sie in der oberen Werkzeugleiste des Design Studios auf **„⚙️ Kachel- & Layout-Optionen“** (oder öffnen Sie die Einstellungen im Reiter *„Design Mode“*).
+1. Öffnen Sie im Design Studio den **Inspektor** am Rand der Arbeitsfläche im Reiter **„Kacheln“**. Es gibt dafür bewusst keinen eigenen Einstellungsreiter: Alle Kachel- und Layoutoptionen werden direkt im Design Studio konfiguriert.
 2. **Inhalte wählen:** Bestimmen Sie für jede der 5 Datenzeilen die Anzeige (z. B. Henry-ID, Vorname, Geburts- und Sterbedaten, Heiratsdatum, Partnerangaben).
 3. **Formatierung:** Stellen Sie Zeilen nach Wunsch auf **Fett** oder *Kursiv*.
 4. **Jahreszahlen-Schalter:** Schalten Sie mit einem Klick zwischen vollen Datumsangaben (`* 12.05.1845`) und reinen Jahreszahlen (`* 1845`) um, um Platz zu sparen.
-5. **Linien & Brücken:** Wechseln Sie im Popover auf den Reiter *„📐 Linien & Brücken“*, um Spurabstände und Bogenradien anzupassen.
+5. **Linien & Brücken:** Wechseln Sie im Inspektor auf den Reiter **„Zonen“**, um Linienabstände und den Brücken-Stil anzupassen ([Abschnitt 2.4.2](#242-geschwistergruppen-track-routing-und-leitungsbrücken), [Abschnitt 2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung)).
 6. Alle Änderungen wirken sich als **Live-Vorschau** sofort auf Ihr echtes Schaubild im Hintergrund aus.
 
 #### Was ist das Ergebnis?
@@ -576,7 +616,10 @@ Sie können neue Design-Entwürfe für jeden beliebigen Stammahnen anlegen, best
 * **Rückgängig (Undo):** Drücken Sie `Strg + Z` (oder klicken Sie in der Werkzeugleiste auf **„↩️ Zurück“**), um eine versehentliche Verschiebung sofort rückgängig zu machen.
 * **Stand speichern:** Klicken Sie in der Werkzeugleiste auf **„💾 Speichern“**, vergeben Sie einen Namen (z. B. `Hauptstamm_Poster_A0`) und wählen Sie *„In Stammbaum speichern“*.
 * **Als Datei exportieren:** Über die Schaltfläche *„⬇️ Als Datei ablegen (.json)“* im Speichern-Dialog exportieren Sie das Layout als transportable JSON-Datei auf Ihre Festplatte.
-* **Verschlüsseltes Projekt-Paket (.lgproj):** Für die sichere Weitergabe kompletter Design-Projekte inklusive eingebetteter Zweig-Layouts und Hintergrundbilder/Wappen steht der passwortgeschützte Projekt-Export und -Import (`.lgproj` mit AES-256-GCM-Verschlüsselung) zur Verfügung.
+* **Verschlüsseltes Projekt-Paket (.lgproj):** Über die Schaltfläche für das verschlüsselte Projekt in der Werkzeugleiste (Tooltip: *„Vollständiges Projekt verschlüsselt teilen oder importieren“*) exportieren Sie ein passwortgeschütztes Paket (AES-256-GCM-Verschlüsselung, Schlüsselableitung aus Ihrem Passwort).
+  > [!WARNING] Datenschutzhinweis: Das Paket enthält den gesamten Stammbaum
+  > Ein `.lgproj`-Paket enthält **nicht nur das aktuelle Design**, sondern die **vollständige Stammbaum-Datenbank** des aktiven Stammbaums: alle Personen, Familien, Ereignisse, Notizen und Schutz-Markierungen (`RESN`) sowie alle gespeicherten Designs, Zweig-Layouts, Hintergrundbilder und Wappen. **MCP-Zugangsdaten (Client-Profile und Tokens) sowie die lokale Pseudonym-Zuordnung sind bewusst nicht enthalten.** Behandeln Sie die Datei wie Ihren gesamten Datenbestand, geben Sie sie nur an vertrauenswürdige Personen weiter, und übermitteln Sie das Passwort stets getrennt vom Paket. Ohne das Passwort lässt sich das Paket nicht öffnen. Soll lediglich ein Layout geteilt werden, nutzen Sie stattdessen **„⬇️ Als Datei ablegen (.json)“**.
+  > Beim **Import** wird das Paket nie in den aktiven Stammbaum eingemischt, sondern als **eigener, neuer Stammbaum** unter einem von Ihnen gewählten Namen angelegt. Ist der Name bereits vergeben, wird der Import abgelehnt; Ihre bestehenden Stammbäume bleiben unverändert. Die Zusammenführung mit vorhandenen Daten erfolgt anschließend über den Abgleich ([Abschnitt 2.5.2](#252-der-intelligente-abgleich-assistent-staging--erkennung)).
 * **Layout- & Stil-Optionen:** Im Design Studio lassen sich zudem Wuchsrichtung (*von unten nach oben* oder *von oben nach unten*), Abstammungspolicy (*patrilinear*, *matrilinear*, *ältester Zweig*), Linienführung (*orthogonal* oder *organisch geschwungen*) sowie vier kompakte Karten-Dichteprofile (*Detail*, *Standard*, *Kompakt (Jahre)*, *Schmal*) flexibel einstellen.
 
 #### Was ist das Ergebnis?
@@ -612,34 +655,66 @@ Dabei sorgt das System für eine vollautomatische, kollisionsfreie Einbettung:
 5. **Verbindung zu zentralen Stämmen (`🌿 Stämme`):**
    - Über den Bereich **„🌿 Definierte Stämme“** in der Seitenleiste lassen sich alle für den Stammahn definierten Stämme einzeln per 1-Klick oder gesammelt als Teilbäume auslagern; der definierte Stammname wird dabei automatisch für das Teilbaum-Dokument übernommen.
    - Umgekehrt können im Design Studio angelegte Teilbäume, deren Anker noch kein zentraler Stamm ist, mit einem Klick als zentraler Stamm gespeichert werden. Karten mit zentraler Stamm-Zuordnung können auf Wunsch einen farbigen Anker-Badge bzw. linken Akzentstreifen anzeigen.
+6. **Eingebettete Subbaum-Container steuern:** Ein eingehängter Zweig wird im Master als zusammenhängender **Subbaum-Container** behandelt.
+   - **Auswählen & Verschieben:** Ein Klick wählt den gesamten Container, Ziehen verschiebt ihn.
+   - **Transformations-Gizmo:** Mit der Schaltfläche am Container aktivieren Sie das Gizmo zum **Verschieben, Drehen und Skalieren**. Der **Ankerpunkt** markiert das Dreh- und Skalierungszentrum; über den **Skalierungsgriff** vergrößern oder verkleinern Sie den Container proportional. **„Transform zurücksetzen“** stellt die ursprüngliche Lage wieder her.
+   - **Fixieren:** Mit dem Pin-Symbol schützen Sie den Container vor automatischer Platzierung ([Abschnitt 2.4.7](#247-zielzonen-auto-placement--prüfungen)).
+   - **Kapsel-Darstellung:** Platzsparend klappen Sie einen Inline-Zweig zu einer **Verweis-Kapsel** zusammen und wechseln jederzeit zwischen der eingebetteten Darstellung und der Kapsel. Die Kapsel öffnet per Doppelklick das separate Studio des Zweigs.
+   - **Einzelkarten bearbeiten:** Mit `Alt` + Klick (oder Doppelklick) wählen Sie eine einzelne Karte innerhalb des Containers, mit `Alt` + Ziehen verschieben Sie sie einzeln. Über die Schaltfläche am Container kehren Sie zur Auswahl des gesamten Zweigs zurück.
+   - **Isoliertes Studio:** Ein **Doppelklick** auf den Container (oder **„Öffnen“**) öffnet den Zweig im eigenen Studio, um innere Verbindungen und Karten im Detail zu bearbeiten.
+   - **Aushängen:** Über die Funktion zum **Aushängen** am Anker lösen Sie den Zweig aus dem Master. Das Zweig-Dokument bleibt erhalten und kann jederzeit erneut eingehängt werden.
 
 #### Was ist das Ergebnis?
 Komplexe und weit verzweigte Stammbäume lassen sich übersichtlich in handhabbare Teilstämme zerlegen und unabhängig pflegen. Im Master-Stammbaum ist der Zweig optisch durch ein Zweig-Symbol (**🌿**) an der Personenkarte, ein Vorhängeschloss (**🔒**) an den Gruppen und eine dezente grüne Umrandung gekennzeichnet. Lokale Hintergrundbilder und Wappen des Teilstamms werden maßstabsgetreu und harmonisch an der Position des Zweigs eingeblendet.
 
-### 2.4.7 KI-Layout-Austausch (Zero-PII) für große Stammbäume & Außenformen
+---
+
+### 2.4.7 Zielzonen, Auto-Placement & Prüfungen
 
 #### Was macht die Funktion?
-Ermöglicht das automatisierte Platzieren großer Stammbäume (300–1.000+ Personen über mehrere Stämme) in vorgegebene oder KI-erzeugte Außenformen (z. B. eine oder mehrere unterschiedlich große Baumkronen) mithilfe externer oder lokaler KI-Werkzeuge – **ohne dass personenbezogene Daten LineageGraph verlassen**. Im Standardmodus (*Strict Zero-PII*) exportiert LineageGraph ausschließlich lokal gemessene Kachelgrößen, die Verwandtschaftstopologie, Außenkonturen und anonyme Pseudonym-Tokens (`n1`, `g1`, `st1`, `z1`, `e1`) als `.lgai.json` (optional ergänzt um ein anonymes Wireframe-PNG für Vision-Modelle, ein Wireframe-SVG und eine KI-Arbeitsanweisung). Nach der Optimierung importieren Sie das Ergebnis wieder nach LineageGraph, wo es automatisch geprüft und lokal mit allen echten Personendaten gefüllt wird.
-
-**Voraussetzungen je Einsatzart:**
-* **Online-Coding-Agent (nur `Strict Zero-PII`):** Account bei einem Coding-fähigen KI-Dienst (z. B. Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral oder Cursor); empfohlen wird zusätzlich **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) für große Bäume.
-* **100 % Lokale Offline-KI (direkt in LineageGraph):** Lokal installiertes **Ollama** (`http://127.0.0.1:11434`, Standardport frei lokal anpassbar) mit einem kuratierten europäischen/US-Modell (z. B. Mistral Small 3.1, Devstral, Gemma 4, Phi-4 oder Mistral 7B). Bei Vision-fähigen Modellen (z. B. Gemma 4, Mistral Small 3.1) überträgt LineageGraph optional ein strikt PII-freies Wireframe-PNG mit zur visuellen Beurteilung. Der entkoppelte `.lgai.json`-Datei-Workflow (Stufe 1) bleibt darüber hinaus unabhängig von Ollama mit jedem externen oder lokalen Tool nutzbar.
-* **KI-Hintergrundbilder & Konturmasken (optional):** Lokales **ComfyUI**, Bild-KIs oder Grafikprogramme (z. B. Inkscape) zur Nutzung der exportierten `.lgai.wireframe.png` / `.lgai.wireframe.svg`.
+Mit **Zielzonen** legen Sie fest, in welchen Bereichen der Arbeitsfläche bestimmte Zweige erscheinen sollen, z. B. innerhalb eines Wappenumrisses, eines Kreises oder eines Fächers. Das **Auto-Placement** ordnet die Kacheln anschließend automatisch kollisionsfrei in diesen Zonen an. Personen, die später hinzukommen, werden automatisch nachplatziert und zur Kontrolle in der Liste **„Prüfungen“** gesammelt. **Pins** schützen Kacheln, die Sie von Hand positioniert haben.
 
 #### Wie bediene ich sie?
-1. Öffnen Sie im Design Studio im rechten Inspektor den Reiter **✨ Layout & KI** und klicken Sie im Bereich **🤖 KI-Layout-Austausch (Zero-PII)** auf **📤 Rohpaket exportieren…**.
-2. Belassen Sie für externe/Online-KIs den Modus auf **Strict Zero-PII (Standard)** und wählen Sie bei Bedarf die Kachelmaß-Rundung (4 px empfohlen) sowie die Begleitdateien (`.lgai.wireframe.png`, `.lgai.wireframe.svg` und `.lgai.prompt.md`).
-3. Prüfen Sie den Export bei Bedarf direkt über **👁️ Live-Payload-Vorschau anzeigen** und das integrierte Selbstkontroll-Suchfeld (Suche nach einem echten Nachnamen liefert `0 Treffer`).
-4. Speichern Sie das Paket, lassen Sie das Layout extern oder lokal (z. B. mit einem Coding-Agenten oder `optimize_lgai.py`) optimieren – dieser Schritt lässt sich beliebig oft iterativ wiederholen.
-5. Klicken Sie anschließend auf **📥 KI-Layout importieren…**, wählen Sie die bearbeitete `.lgai.json` aus, prüfen Sie den angezeigten Prüfbericht (Überlappungen, Formtreue, Kreuzungen, geschützte Pins, optionales PNG-Hintergrundbild) und bestätigen Sie mit **✨ Layout übernehmen & mit Echtdaten füllen**.
-6. **PNG-Konturmasken als Vektor-Zielzone importieren:** Im Bereich *Erweitert: SVG- & PNG-Konturmasken* im Tab **✨ Layout & KI** können Sie über **🖼️ PNG-Konturmaske importieren** jede PNG-Silhouette (mit Transparenz oder klarem Hell-/Dunkel-Kontrast) rein lokal in eine skalierbare Vektor-Zielzone (Polygon) umwandeln.
+1. **Zielzonen anzeigen:** Öffnen Sie den **Inspektor** über **„🎯 Zonen“** in der Werkzeugleiste. Über **„Zielzonen anzeigen“** bzw. **„Zielzonen ausblenden“** (oder den Schalter **„👁️ Zonen“**) blenden Sie die Zonen auf der Arbeitsfläche ein oder aus.
+2. **Zone zeichnen:** Wählen Sie unter **„Zeichenwerkzeuge“** eine Form:
+   * **Polygon:** Setzen Sie Eckpunkte per Klick. Ein Klick auf den Startpunkt, ein Doppelklick oder die `Enter`-Taste (ab drei Punkten) schließt die Form.
+   * **Kreis:** Klicken Sie den Mittelpunkt an, und ziehen Sie den Radius auf.
+   * **Fächer:** Klicken Sie den Mittelpunkt an, und ziehen Sie Richtung und Radius für ein 90°-Kreissegment auf.
+   * Mit `Esc` oder **„Abbrechen“** verwerfen Sie die laufende Zeichnung, mit **„Fertigstellen“** schließen Sie sie ab.
+3. **Zone bearbeiten:** Klicken Sie die Zone in der Liste **„Definierte Zielzonen“** an, um Griffe auf der Arbeitsfläche anzuzeigen: Ziehen Sie Eckpunkte, Kantenmitten (fügt einen neuen Eckpunkt ein), Mittelpunkt, Radien oder Winkel. Vergeben Sie einen Namen, und stellen Sie den **„Zielfüllgrad“** ein, den angestrebten Flächenanteil der Zone beim Einpassen der Kacheln.
+4. **Priorität festlegen:** Mit **„Priorität erhöhen“** und **„Priorität senken“** ordnen Sie die Zonen; mit **„Zone löschen“** entfernen Sie eine Zone.
+5. **Zweige zuweisen:** Im Bereich **„Subbaum-Zuordnung“** weisen Sie jeden eingehängten Zweig fest einer Zone zu oder belassen ihn auf **„— Automatisch —“**.
+6. **Auto-Placement ausführen:** Im Bereich **„Constraint-Solver & Auto-Placement“** ordnet **„Auto-Placement in Zone lösen“** alle Kacheln aufrecht in verschachtelten Schalen innerhalb der Zielzonen an. **„Neu-Einträge nachplatzieren“** setzt nur neu hinzugekommene Personen kollisionsfrei in die Nähe ihrer Verwandten, ohne das übrige Layout zu verändern.
+7. **SVG-Masken importieren und exportieren:** Öffnen Sie den Bereich **„Erweitert: ComfyUI / SVG-Maske importieren & exportieren“**. Fügen Sie ein SVG-Snippet oder einen Pfad ein, und legen Sie mit **„SVG importieren“** neue Polygon-Zonen an. Mit **„SVG kopieren“** bzw. **„SVG speichern“** geben Sie alle Zonen als SVG-Maske aus.
+8. **Prüfungen abarbeiten:** Nachplatzierte Karten tragen ein Prüfsymbol. Im Reiter **„Prüfungen“** (Bereich **„Offene Prüfungen“**) zentrieren Sie jede Karte, bestätigen sie einzeln als geprüft (die Position bleibt erhalten) oder schließen alle Einträge mit **„Alle erledigt“** ab. In der Werkzeugleiste zeigt **„⚠️ … offen zur Prüfung“** die Anzahl; ein Klick darauf hebt nur diese Karten hervor und blendet die übrigen ab (**Filter**), die Schaltfläche daneben springt schrittweise zur nächsten ungeprüften Person. Über die Markierungsfunktion an einer Karte setzen Sie sie bewusst wieder auf offen.
+9. **Pins verwalten:** Kacheln, Subbaum-Container und Verbindungslinien können Sie mit dem Pin-Symbol fixieren. Der Bereich **„Fixierte Elemente (Pins)“** im Reiter **„Prüfungen“** listet alle Fixierungen: **„Entpinnen“** hebt eine einzelne auf, **„Alle entpinnen“** alle gleichzeitig. Die aktuelle Lage bleibt dabei erhalten.
 
 #### Was ist das Ergebnis?
-Alle Kacheln, Außenformen, Verbindungslinien-Waypoints und ggf. eingebettete PNG-Hintergrundbilder erscheinen sofort mit den echten Personendaten im Design Studio. Zuvor manuell gepinnte Elemente (`📌`) bleiben unverändert geschützt, ein automatischer Undo-Snapshot ermöglicht die sofortige Rücknahme per `Strg+Z`, und später neu ergänzte Nachkommen werden automatisch mit dem Live-Kanten-Router nachgeführt. Beim Teilen des gesamten Projekts als `.lgproj` erhält der Empfänger das fertige Design vollständig (ohne KI-Setup und ohne die lokale Pseudonym-Tabelle).
+Ihr Schaubild folgt den gewünschten Formen. Von Hand gesetzte (gepinnte) Elemente bleiben beim Auto-Placement unverändert, und neu ergänzte Personen werden nie unbemerkt platziert, sondern zur Kontrolle vorgemerkt.
 
-* **Direkte lokale KI-Steuerung über Ollama (127.0.0.1):** Über **Einstellungen → 🤖 Lokale KI** erkennt LineageGraph automatisch Ihre Grafikkarte (VRAM), RAM und freien Speicherplatz, zeigt kuratierte europäische & US-amerikanische Modellfamilien mit Herkunftsflagge (EU-Flagge für Mistral AI, US-Flagge für Google **Gemma 4** und Microsoft Phi-4) und direkter Varianten-Auswahl (`E2B`, `E4B`, `12B`, `26B`), listet alle lokal auf Ollama installierten Modelle dynamisch inkl. Vision-Status auf, erlaubt das Nachladen eigener Ollama-Tags sowie das sichere Entfernen mit Bestätigungsabfrage. Sobald Ollama auf `127.0.0.1` erreichbar ist (Standardport `11434`, lokal frei anpassbar), erscheint im Tab **✨ Layout & KI** zusätzlich die Box **🔒 Direkte lokale KI**, über die Sie Layout-Wünsche direkt als Textanweisung eingeben können – bei Vision-Modellen optional unterstützt durch das anonyme Wireframe-PNG (mit automatischem Text-Only-Fallback; ohne Python-Pflicht dank eingebautem nativem Rust-Optimierer). Externe Cloud-Adressen werden dabei technisch strikt blockiert.
-* **Modularer Baukasten-Workflow (Einzelstamm → Gesamtbaum):** Bei sehr großen Familien können Sie einzelne Stämme zuerst isoliert im Zweig-Modus per KI (Datei-Workflow oder lokale Direkt-KI) in ihre eigene Baum-Silhouette optimieren und anschließend im Master einbetten – gespeicherte Kanten-Waypoints werden im Master automatisch koordinatengenau mitgeführt. Aktivieren Sie beim anschließenden Master-Export bzw. in der lokalen Direkt-KI die Option **🧱 Eingebettete Teilbäume als feste Blöcke behandeln**, damit die KI Ihre einzeln optimierten Stämme innen unverändert lässt und im Gesamtstammbaum ausschließlich als ganze Blöcke anordnet und moderat skaliert.
-* **Verlustfreier Vektor-Druckexport bleibt erhalten:** Das Raster-PNG dient ausschließlich dem KI-/Vision-Austausch sowie optionalen Hintergrundbildern. Für den finalen **Großformatdruck (z. B. A0 / Poster)** exportiert LineageGraph im Grafikexport weiterhin **verlustfreie Vektor-SVGs** für sämtliche Kacheln, Schriften, Verbindungslinien, Pfeile, Linienbrücken und Zielkonturen.
+---
+
+### 2.4.8 Feinsteuerung: Wegpunkte, Ebenen, Andocken & Harmonisierung
+
+#### Was macht die Funktion?
+Für den letzten Schliff erlaubt das Design Studio Eingriffe in Verbindungslinien, Generationsebenen, Geschwistergruppen und die Kachelgröße. Alle Eingriffe lassen sich mit `Strg + Z` rückgängig machen und mit `Strg + Y` bzw. `Strg + Umschalt + Z` wiederholen ([Tastaturkürzel](#35-tastaturkürzel-referenz)).
+
+#### Wie bediene ich sie?
+1. **Verbindungslinien mit Wegpunkten formen:** Klicken Sie eine Verbindungslinie an; sie wird als **„Verbindungslinie“** mit dem Routing-Modus **„A*-Routing“** (global) oder **„Lokal“** angezeigt.
+   * **Wegpunkt setzen:** Klicken und ziehen Sie auf der Linie, um einen Knickpunkt einzufügen; ziehen Sie ihn, um ihn zu verschieben.
+   * **Wegpunkt entfernen:** Wählen Sie ihn per Klick aus, und drücken Sie `Entf` bzw. `Rücktaste`, oder nutzen Sie Doppelklick bzw. `Alt` + Klick.
+   * **Zurücksetzen:** **„Wegpunkte zurücksetzen“** oder ein Doppelklick auf die Linie stellt den automatischen Verlauf wieder her.
+   * **Fixieren:** Mit dem Pin-Symbol schützen Sie den Verlauf vor automatischem Umrouten.
+2. **Trunk- und Bus-Griffe:** Waagerechte Stamm- und Sammellinien ziehen Sie nach oben oder unten, senkrechte Abschnitte nach links oder rechts. Sie rasten an Fluchtlinien ein; mit gedrückter `Alt`-Taste deaktivieren Sie das Einrasten. Ein Doppelklick setzt den Griff zurück.
+3. **Globales Routing:** Das globale **A*-Routing** berechnet alle Linien gemeinsam und hält den eingestellten **„Linien-Abstand zu Kacheln“** sowie den **„Abstand paralleler Linien“** ein (Reiter **„Zonen“**, siehe [Abschnitt 2.4.2](#242-geschwistergruppen-track-routing-und-leitungsbrücken)). Die Anzeige unter der Linie nennt Routing-Modus, gesetzte Wegpunkte und erkannte Brücken.
+4. **Ebenen-Abstände:** Blenden Sie mit **„▤ Ebenen“** das Generationen-Raster ein. Ziehen Sie eine Ebene vertikal, oder vergrößern bzw. verringern Sie den Abstand zur darüberliegenden Ebene schrittweise; über die Zurücksetzen-Schaltfläche (mit Angabe der Abweichung in Pixeln) kehren Sie zum Standard zurück. Sub-Ebenen dürfen übereinandergeschoben werden. Mit den Schaltflächen an einer Gruppe verschieben Sie sie samt angedocktem Verbund eine Ebene weiter oder zurück.
+5. **Gruppen andocken und lösen:** Mit den Andock-Schaltflächen an der Gruppe verbinden Sie sie links oder rechts mit der Nachbargruppe oder -kachel; mit der Schaltfläche zum Lösen trennen Sie sie wieder aus dem angedockten Verband.
+6. **Gruppen-Trennwerkzeug:** Aktivieren Sie **„✂️ Trennen“**, um Zielstellen zwischen den Kacheln einzublenden. Sie können eine Gruppe vor oder nach einer Kachel auftrennen, eine einzelne Kachel herauslösen, aufgetrennte Geschwister wieder zusammenführen oder die Kinder nach Ehepartnern (**[I]** / **[II]**) gruppieren. `Esc` beendet das Werkzeug.
+7. **Kacheln ausblenden und einblenden:** Über die Schaltfläche an der Kachel blenden Sie eine Person im aktuellen Design aus. Die Schaltfläche **„👁️ … ausgeblendete Kachel(n) wiederherstellen“** blendet alle wieder ein. Die Person bleibt in der Datenbank unverändert.
+8. **Kachel-Harmonisierung:** Im Inspektor-Reiter **„Kacheln“** (Bereich **„Maßstab & Kachel-Harmonisierung“**) hält **„Einheitliche Kachelgröße über Subbäume“** Größe und Profil zwischen Master und allen Zweigen einheitlich; ausgeschaltet passen Sie jeden Zweig frei an. **„Min. Namensgröße (px)“** garantiert eine lesbare Schriftgröße der Namen, auch bei dichter Packung.
+
+#### Was ist das Ergebnis?
+Sie erhalten ein sauber geführtes, individuell nachjustiertes Schaubild, dessen manuelle Eingriffe bei späteren automatischen Berechnungen erhalten bleiben (sofern fixiert).
 
 ---
 
@@ -657,6 +732,9 @@ Importiert Familiendaten aus anderen Genealogie-Programmen (z. B. Ahnenblatt, An
    * **Neues Projekt anlegen (eigener Stammbaum):** Ihr aktueller Stammbaum bleibt unangetastet; es wird ein komplett neues Projekt mit dem Dateinamen erzeugt.
    * **Aktiven Stammbaum komplett ersetzen:** Löscht alle Einträge im aktuellen Baum und lädt die neue Datei ein (nur empfohlen bei vollständigen Neuübernahmen).
 4. Bestätigen Sie die Auswahl.
+
+> [!WARNING] Keine automatische Sicherung beim Ersetzen
+> Vor dem Import im Modus **„Aktiven Stammbaum komplett ersetzen“** legt LineageGraph **keine** automatische Sicherung an; die bestehenden Daten gehen unwiderruflich verloren. Legen Sie vorher unter **„⚙️ Einstellungen“** mit **„Backup jetzt erstellen“** eine manuelle Sicherung an ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat)). Im Modus **„Neues Projekt anlegen“** besteht dieses Risiko nicht.
 
 #### Was ist das Ergebnis?
 Alle Personen, Familien (inkl. nicht-ehelicher Partnerschaften), Eltern-Kind-Verknüpfungen (inkl. Abstammungsart), Mehrfachnamen, Ereignisse, Negativaussagen (`NO`), Assoziationen, externe IDs, Datenschutz-Flags (`RESN`) und Notizen werden vollständig eingelesen.
@@ -691,8 +769,14 @@ Beim [3-Wege-Merge](#glossar-3-wege-merge) haben Sie die volle Kontrolle über j
 2. In der Vergleichstabelle sehen Sie links Ihren aktuellen Datenbankwert und rechts den Wert aus der Datei.
 3. Schalten Sie den Auswahl-Schalter pro Feld einfach auf **„DB“** oder **„Import“**.
 4. Nutzen Sie Sammelknöpfe wie *„Alle Importwerte übernehmen“*, um den Vorgang zu beschleunigen. *(Hinweis: In der Datenbank als **Gesperrt (`RESN: LOCKED`)** markierte Personen bleiben standardmäßig auf **DB** und werden von Sammel-Übernahmen automatisch geschützt.)*
-5. Bei neuen Personen können Sie einzelne Personen abwählen, falls diese nicht importiert werden sollen.
-6. Klicken Sie auf **„Zusammenführung jetzt ausführen“**.
+5. **Zusatzattribute & Notizen:** Legen Sie fest, wie weitere Angaben (z. B. Beruf, Religion, Notizen) behandelt werden: **„DB beibehalten“** schützt Ihren Bestand, **„Überschreiben (Standard)“** ersetzt ihn durch die Importwerte, **„Anhängen (Append)“** ergänzt die Importwerte zu Ihren vorhandenen Angaben. Bei als **Gesperrt** markierten Personen steht die Auswahl standardmäßig auf **„DB beibehalten“**.
+6. **Falsche Zuordnung korrigieren:** Hat der Assistent zwei Personen irrtümlich gleichgesetzt, lösen Sie die Verbindung über **„Zuordnung lösen (als neu anlegen)“**. Die Person aus der Datei wird dann als neue Person angelegt.
+7. Bei neuen Personen können Sie einzelne Personen abwählen, falls diese nicht importiert werden sollen. **„Alle neuen Personen auswählen“** wählt alle wieder aus.
+8. **Vorab sichern:** Der 3-Wege-Merge legt **keine** automatische Sicherung an. Erstellen Sie zuvor unter **„⚙️ Einstellungen“** mit **„Backup jetzt erstellen“** eine manuelle Sicherung ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat)).
+9. Klicken Sie auf **„Zusammenführung jetzt ausführen“**.
+
+> [!WARNING] Keine automatische Sicherung beim 3-Wege-Merge
+> Im Unterschied zum Zusammenführen einzelner Personen ([Abschnitt 2.7.6](#276-datenbankbereinigung--selektiver-personen-merge)) erstellt LineageGraph vor dem **3-Wege-Merge** **keine** automatische Sicherheitskopie. Sichern Sie Ihren Stammbaum daher vorab manuell mit **„Backup jetzt erstellen“**.
 
 #### Was ist das Ergebnis?
 Die Zusammenführung wird atomar ausgeführt. Eine Erfolgsübersicht zeigt Ihnen genau, wie viele Personen aktualisiert, neu angelegt und wie viele bestehende Elternverbindungen geschützt wurden.
@@ -810,7 +894,7 @@ Das **2+1-Modell** trennt automatisch generierte Daten strikt von Ihren eigenen 
 4. Öffnen Sie **„⚙️ Erscheinungsbild & Textmaske“**, um eine Vorlage zu wählen oder Darstellung, Namensregeln, Felder, Register und optional eigene AST-Masken einzurichten – alle Optionen dieses Dialogs sind detailliert in [Kapitel 2.6.5.1](#2651-erscheinungsbild--textmaske-latex-im-detail) beschrieben.
 5. **Buchverzeichnis synchronisieren (empfohlen):** Wählen Sie Ihren Projektordner:
    * LineageGraph erkennt automatisch, ob bereits eine (auch umbenannte) Master-`.tex`-Datei vorhanden ist. Falls noch keine existiert, erstellen Sie sie bequem unter beliebigem Dateinamen über **„Starter-Projekt (Master .tex) anlegen…“**.
-   * Starten Sie den **Sync nach `export/`**: Neue oder aktualisierte Dateien unter `export/` werden geschrieben; optional werden nicht mehr benötigte `stamm_*.tex`-Dateien bereinigt. Ihre Master-Datei und Ihre Dateien in `texte/intros/` bleiben unangetastet. Alternativ nutzen Sie den **Einmal-Export** für ein eigenständiges Gesamtpaket.
+   * Starten Sie den **Sync nach `export/`**: Neue oder aktualisierte Dateien unter `export/` werden geschrieben; optional werden nicht mehr benötigte `stamm_*.tex`-Dateien bereinigt. Ihre Master-Datei und Ihre Dateien in `texte/intros/` bleiben unangetastet. Aus Sicherheitsgründen beschreibt LineageGraph dabei ausschließlich gültige `.tex`-Dateien innerhalb des gewählten Zielordners. Alternativ nutzen Sie den **Einmal-Export** für ein eigenständiges Gesamtpaket.
 
 #### Was ist das Ergebnis?
 Ein klar strukturiertes, beliebig oft aktualisierbares LaTeX-Buchprojekt, bei dem Sie nach Ergänzungen im Stammbaum lediglich `export/` neu synchronisieren und Ihr Buch erneut als PDF setzen.
@@ -998,7 +1082,7 @@ In den Programmeinstellungen können Sie sowohl die genealogischen Schwellenwert
    * **Maximales Alter für vermuteten Tod:** Standard 110 Jahre.
    * **Mindestabstand für Kinderlücke:** Standard 3,5 Jahre.
 4. **Recherche-Portale verwalten:**
-   * Aktivieren oder deaktivieren Sie die Kontrollkästchen für die einzelnen Archive.
+   * Aktivieren oder deaktivieren Sie die Kontrollkästchen für die einzelnen Archive. Über **„Portale durchsuchen...“** und die Filter **„Alle“**, **„Kostenlos“**, **„Konto“**, **„Freemium“** und **„Abo“** finden Sie passende Archive schneller.
    * Transparente Badges informieren über das jeweilige Kostenmodell:
      * 🟢 **Kostenlos (Open Access):** Frei nutzbar ohne Anmeldung (z. B. Matricula Online, CompGen, Meyers Gazetteer).
      * 🟡 **Kostenlos (Konto erforderlich):** Kostenfreie Registrierung notwendig (z. B. FamilySearch).
@@ -1090,6 +1174,168 @@ Sie erhalten auf einen Blick belastbare Kennzahlen und historische Muster zu Ihr
 
 ---
 
+## 2.9 KI-Anbindung: KI-Layout, MCP-Server, Vorschlagskorb & Lokale KI
+
+LineageGraph lässt sich auf drei Wegen mit KI-Werkzeugen verbinden. Allen Wegen gemeinsam ist der Grundsatz: **Ihre personenbezogenen Daten verlassen Ihren Rechner nicht ungeschützt, und Ihre Kerndaten ändert niemals eine KI ohne Ihre ausdrückliche Freigabe.**
+
+| Weg | Wofür? | Abschnitt |
+| :--- | :--- | :--- |
+| **KI-Layout-Austausch** | Große Stammbäume im Design Studio in vorgegebene Außenformen bringen | [2.9.1](#291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen) |
+| **Lokale KI (Ollama)** | KI-Modelle vollständig auf Ihrem Rechner ausführen | [2.9.2](#292-lokale-ki-ollama-einrichten) |
+| **MCP-Server** | KI-Assistenten Auswertungen und Entwürfe ermöglichen | [2.9.3](#293-mcp-server-client-profile--werkzeuge) bis [2.9.6](#296-zugriffsprotokoll-audit-log--not-aus) |
+
+### 2.9.1 KI-Layout-Austausch (Zero-PII) für große Stammbäume & Außenformen
+
+#### Was macht die Funktion?
+Ermöglicht das automatisierte Platzieren großer Stammbäume (300–1.000+ Personen über mehrere Stämme) in vorgegebene oder KI-erzeugte Außenformen (z. B. eine oder mehrere unterschiedlich große Baumkronen) mithilfe externer oder lokaler KI-Werkzeuge – **ohne dass personenbezogene Daten LineageGraph verlassen**. Im Standardmodus (*Strict Zero-PII*) exportiert LineageGraph ausschließlich lokal gemessene Kachelgrößen, die Verwandtschaftstopologie, Außenkonturen und anonyme Pseudonym-Tokens (`n1`, `g1`, `st1`, `z1`, `e1`) als `.lgai.json` (optional ergänzt um ein anonymes Wireframe-PNG für Vision-Modelle, ein Wireframe-SVG und eine KI-Arbeitsanweisung). Nach der Optimierung importieren Sie das Ergebnis wieder nach LineageGraph, wo es automatisch geprüft und lokal mit allen echten Personendaten gefüllt wird.
+
+**Voraussetzungen je Einsatzart:**
+* **Online-Coding-Agent (nur `Strict Zero-PII`):** Account bei einem Coding-fähigen KI-Dienst (z. B. Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral oder Cursor); empfohlen wird zusätzlich **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) für große Bäume.
+* **100 % Lokale Offline-KI (direkt in LineageGraph):** Lokal installiertes **Ollama** (`http://127.0.0.1:11434`, Standardport frei lokal anpassbar) mit einem kuratierten europäischen/US-Modell (z. B. Mistral Small 3.1, Devstral, Gemma 4, Phi-4 oder Mistral 7B). Bei Vision-fähigen Modellen (z. B. Gemma 4, Mistral Small 3.1) überträgt LineageGraph optional ein strikt PII-freies Wireframe-PNG mit zur visuellen Beurteilung. Der entkoppelte `.lgai.json`-Datei-Workflow (Stufe 1) bleibt darüber hinaus unabhängig von Ollama mit jedem externen oder lokalen Tool nutzbar.
+* **KI-Hintergrundbilder & Konturmasken (optional):** Lokales **ComfyUI**, Bild-KIs oder Grafikprogramme (z. B. Inkscape) zur Nutzung der exportierten `.lgai.wireframe.png` / `.lgai.wireframe.svg`.
+
+#### Wie bediene ich sie?
+1. Öffnen Sie im Design Studio im linken Inspektor den Reiter **✨ Layout & KI** und klicken Sie im Bereich **🤖 KI-Layout-Austausch (Zero-PII)** auf **📤 Rohpaket exportieren…**.
+2. Belassen Sie für externe/Online-KIs den Modus auf **Strict Zero-PII (Standard)** und wählen Sie bei Bedarf die Kachelmaß-Rundung (4 px empfohlen) sowie die Begleitdateien (`.lgai.wireframe.png`, `.lgai.wireframe.svg` und `.lgai.prompt.md`).
+3. Prüfen Sie den Export bei Bedarf direkt über **👁️ Live-Payload-Vorschau anzeigen** und das integrierte Selbstkontroll-Suchfeld (Suche nach einem echten Nachnamen liefert `0 Treffer`). Über **„Tokens neu würfeln“** löschen Sie die lokale Pseudonym-Zuordnung des Dokuments und vergeben beim nächsten Export neue Pseudonyme.
+4. Speichern Sie das Paket, lassen Sie das Layout extern oder lokal (z. B. mit einem Coding-Agenten oder `optimize_lgai.py`) optimieren – dieser Schritt lässt sich beliebig oft iterativ wiederholen.
+5. Klicken Sie anschließend auf **📥 KI-Layout importieren…**, wählen Sie die bearbeitete `.lgai.json` aus, prüfen Sie den angezeigten Prüfbericht (Überlappungen, Formtreue, Kreuzungen, geschützte Pins, optionales PNG-Hintergrundbild) und bestätigen Sie mit **✨ Layout übernehmen & mit Echtdaten füllen**.
+6. **PNG-Konturmasken als Vektor-Zielzone importieren:** Im Bereich *Erweitert: SVG- & PNG-Konturmasken* im Tab **✨ Layout & KI** können Sie über **🖼️ PNG-Konturmaske importieren** jede PNG-Silhouette (mit Transparenz oder klarem Hell-/Dunkel-Kontrast) rein lokal in eine skalierbare Vektor-Zielzone (Polygon) umwandeln.
+
+#### Was ist das Ergebnis?
+Alle Kacheln, Außenformen, Verbindungslinien-Waypoints und ggf. eingebettete PNG-Hintergrundbilder erscheinen sofort mit den echten Personendaten im Design Studio. Zuvor manuell gepinnte Elemente (`📌`) bleiben unverändert geschützt, ein automatischer Undo-Snapshot ermöglicht die sofortige Rücknahme per `Strg+Z`, und später neu ergänzte Nachkommen werden automatisch mit dem Live-Kanten-Router nachgeführt. Beim Teilen des gesamten Projekts als `.lgproj` erhält der Empfänger das fertige Design vollständig (ohne KI-Setup und ohne die lokale Pseudonym-Tabelle).
+
+* **Direkte lokale KI-Steuerung über Ollama (127.0.0.1):** Einrichtung, Hardware-Erkennung und Modellwahl sind detailliert in [Abschnitt 2.9.2](#292-lokale-ki-ollama-einrichten) beschrieben. Sobald Ollama lokal erreichbar ist, erscheint im Tab **✨ Layout & KI** zusätzlich die Box **🔒 Direkte lokale KI**, über die Sie Layout-Wünsche direkt als Textanweisung eingeben können – bei Vision-Modellen optional unterstützt durch das anonyme Wireframe-PNG (mit automatischem Text-Only-Fallback; ohne Python-Pflicht). Externe Cloud-Adressen werden dabei technisch strikt blockiert.
+* **Modularer Baukasten-Workflow (Einzelstamm → Gesamtbaum):** Bei sehr großen Familien können Sie einzelne Stämme zuerst isoliert im Zweig-Modus per KI (Datei-Workflow oder lokale Direkt-KI) in ihre eigene Baum-Silhouette optimieren und anschließend im Master einbetten – gespeicherte Kanten-Waypoints werden im Master automatisch koordinatengenau mitgeführt. Aktivieren Sie beim anschließenden Master-Export bzw. in der lokalen Direkt-KI die Option **🧱 Eingebettete Teilbäume als feste Blöcke behandeln**, damit die KI Ihre einzeln optimierten Stämme innen unverändert lässt und im Gesamtstammbaum ausschließlich als ganze Blöcke anordnet und moderat skaliert.
+* **Verlustfreier Vektor-Druckexport bleibt erhalten:** Das Raster-PNG dient ausschließlich dem KI-/Vision-Austausch sowie optionalen Hintergrundbildern. Für den finalen **Großformatdruck (z. B. A0 / Poster)** exportiert LineageGraph im Grafikexport weiterhin **verlustfreie Vektor-SVGs** für sämtliche Kacheln, Schriften, Verbindungslinien, Pfeile, Linienbrücken und Zielkonturen.
+
+---
+
+### 2.9.2 Lokale KI (Ollama) einrichten
+
+#### Was macht die Funktion?
+Mit der **Lokalen KI** führen Sie KI-Modelle vollständig auf Ihrem eigenen Rechner aus. LineageGraph arbeitet dazu mit dem kostenlosen Programm **Ollama** zusammen. Die Anbindung ist technisch auf Ihren eigenen Rechner beschränkt (`127.0.0.1`): Verbindungen ins Internet oder ins lokale Netzwerk werden von LineageGraph blockiert. Die lokale KI wird für die direkte Layout-Optimierung ([Abschnitt 2.9.1](#291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen)) und für Client-Profile der Art **„Lokal (Ollama)“** ([Abschnitt 2.9.3](#293-mcp-server-client-profile--werkzeuge)) benötigt.
+
+#### Wie bediene ich sie?
+1. Öffnen Sie **„⚙️ Einstellungen“** → Reiter **„Lokale KI“**.
+2. **Hardware prüfen:** Im Bereich **„Hardware-Erkennung & Empfehlung“** zeigt LineageGraph Grafikkarte (GPU), Arbeitsspeicher und freien Modellspeicher an. Über **„Neu prüfen“** aktualisieren Sie die Werte. Unter etwa 6 GB Grafikspeicher laufen Modelle langsamer auf dem Prozessor.
+3. **Ollama bereitstellen:** Im Bereich **„Ollama (lokal auf 127.0.0.1)“** klicken Sie auf **„Verbindung prüfen“**. Ist Ollama nicht erreichbar, starten Sie es mit **„Ollama jetzt starten“**, installieren es mit **„Ollama via winget installieren“** (mit Rückfrage) oder öffnen die offizielle Download-Seite. Mit **„Standard (:11434)“** setzen Sie den Port zurück.
+4. **Modell wählen und laden:** Der **„Kuratierte Modellkatalog (EU & USA)“** zeigt Modelle mit Herkunftsflagge, Variante, dem Hinweis **„Passt zur Hardware“** bzw. **„VRAM knapp“** und der Markierung **„Empfohlen“**. Mit **„Laden“** starten Sie den Download (abbrechbar über **„Download abbrechen“**); genügt der freie Speicherplatz nicht (Modellgröße plus 2 GB Puffer), erscheint ein Hinweis. Eigene Modelle laden Sie über **„Eigenes Ollama-Modell nachladen“**. Stammt ein Modell voraussichtlich nicht von einem europäischen oder US-amerikanischen Anbieter, weist LineageGraph darauf hin.
+5. **Modell aktivieren:** Wählen Sie unter **„Aktives lokales Modell“** das gewünschte Modell, oder klicken Sie bei einem installierten Modell auf **„Verwenden“**. Nicht mehr benötigte Modelle entfernen Sie mit **„Ausgewähltes Modell lokal löschen“** nach Bestätigung.
+
+#### Was ist das Ergebnis?
+Das Modell steht anschließend in der Box **„🔒 Direkte lokale KI“** im Design Studio ([Abschnitt 2.9.1](#291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen)) sowie für lokale MCP-Profile zur Verfügung. Ist Ollama nicht erreichbar, bleibt der Datei-Austausch mit externen Werkzeugen weiterhin nutzbar.
+
+---
+
+### 2.9.3 MCP-Server, Client-Profile & Werkzeuge
+
+#### Was macht die Funktion?
+Der **MCP-Server** ist eine optionale Schnittstelle, über die ein KI-Assistent (z. B. Claude Desktop oder Antigravity) Ihren Stammbaum auswerten kann: Lücken finden, Plausibilität prüfen, Dubletten aufspüren oder Chronik-Entwürfe vorbereiten. Er arbeitet nach einem strengen Sicherheitsmodell:
+* **Standardmäßig ausgeschaltet.** Ohne Ihre Aktivierung ist kein Netzwerk-Port geöffnet.
+* **Nur lokal.** Der Server lauscht ausschließlich auf Ihrem eigenen Rechner (`127.0.0.1`).
+* **Zugang nur mit Profil und Token.** Jeder Client erhält ein eigenes Profil mit Zugangs-Token. Profile und Tokens liegen außerhalb Ihrer Stammbaum-Datenbank. Sie gelangen daher weder in Backups noch in `.lgproj`-Pakete oder geteilte Netzwerkordner.
+* **Kerndaten bleiben unangetastet.** Eine KI kann Ihre Personen, Familien und Ereignisse nie direkt ändern. Änderungswünsche landen im **KI-Vorschlagskorb** ([Abschnitt 2.9.5](#295-ki-vorschlagskorb-human-in-the-loop)).
+
+#### Wie bediene ich sie?
+1. Öffnen Sie **„⚙️ Einstellungen“** → Reiter **„MCP-Server“**.
+2. **Profil anlegen:** Geben Sie im Bereich **„Neues Client-Profil anlegen“** einen Namen ein (z. B. *„Claude Desktop / Antigravity“*), wählen Sie die Art **„Cloud-sicher“** (Online-Dienst) oder **„Lokal (Ollama)“**, und aktivieren Sie nur die benötigten Fähigkeiten:
+   * **„Design-Layout schreiben“**
+   * **„Recherche-Hinweise anhängen“**
+   * **„Staging-Vorschläge (ai_draft)“**
+   * **„Lokale Medien/Scans (nur Tier 3)“**
+   Klicken Sie auf **„Profil anlegen“**. Welche Datenstufe ein Profil erhält, regeln die [Datenschutz-Stufen](#294-datenschutz-stufen-tier-0-bis-tier-3).
+3. **Token sichern:** Das **Einmal-Token** wird nur ein einziges Mal angezeigt und nicht im Klartext gespeichert. Kopieren Sie es sofort mit **„Token kopieren“**, oder übernehmen Sie das fertige Konfigurations-Snippet über **„mcpServers-JSON kopieren“** in Ihren KI-Client. Bei Verlust vergeben Sie mit **„Token rotieren“** ein neues Token; das alte wird ungültig.
+4. **Server starten:** Legen Sie unter **„Port (127.0.0.1)“** den gewünschten Port fest (ab 1024), und klicken Sie auf **„MCP-Server starten“**. Dafür ist mindestens ein aktives Profil nötig. Mit **„Beim App-Start automatisch starten“** startet der Server künftig mit dem Programm; der Standard ist *aus*.
+5. **Betrieb erkennen:** Solange der Server läuft, zeigt die Kopfzeile die grüne Pille **„MCP aktiv (:Port)“**. Ein Klick darauf öffnet die MCP-Einstellungen, **„Stopp“** beendet den Server.
+6. **Profile verwalten:** Profile lassen sich deaktivieren, bearbeiten und über **„Wirklich löschen“** (zweistufig) entfernen.
+
+**Was kann ein KI-Assistent tun?** Die folgende Übersicht zeigt die Aufgaben nach Themen. Ob und in welchem Umfang ein Client sie nutzen darf, bestimmen Profil, Fähigkeiten und Datenschutz-Stufe.
+
+| Thema | Aufgabe | Wirkung auf Ihre Daten |
+| :--- | :--- | :--- |
+| Design Studio | Entwürfe auflisten, anonyme Layout-Rohdaten und ein anonymes Wireframe-Bild abrufen | nur lesend |
+| Design Studio | Ein Layout-Ergebnis zunächst prüfen („Trockenlauf“) und anschließend anwenden | Anwenden nur mit Fähigkeit **„Design-Layout schreiben“** |
+| Übersicht | Anonymisierte Kennzahlen zum Stammbaum | nur lesend |
+| Forschung | Offene Lücken und isolierte Zweige ohne Klarnamen auflisten | nur lesend |
+| Forschung | Recherche-Hinweis an eine bestehende Forschungsaufgabe anhängen (als KI-Entwurf gekennzeichnet, vorhandene Notizen bleiben unberührt) | nur mit Fähigkeit **„Recherche-Hinweise anhängen“** |
+| Qualität | Plausibilitätsprüfung auf biologisch-zeitliche Widersprüche; wahrscheinliche Namensdubletten finden | nur lesend |
+| Verwandtschaft | Kürzesten Verwandtschaftspfad zwischen zwei Personen ermitteln | nur lesend |
+| Vorschläge | Extrahierte Datensätze (z. B. aus Kirchenbuch-Abschriften), Feldkorrekturen und Dubletten-Paare einreichen sowie eigene Vorschläge abrufen | landen im Vorschlagskorb; Fähigkeit **„Staging-Vorschläge“** nötig |
+| Chronik | Stämme und Stamm-Dossiers für Biografien abrufen; Kapitel-Entwürfe einreichen | Entwurf nur im Vorschlagskorb, vorhandene `.tex`-Dateien werden nie überschrieben |
+| Medien | Metadaten und Inhalte lokaler Scans abrufen | ausschließlich lokale Profile mit Stufe **Tier 3** und Fähigkeit **„Lokale Medien/Scans“** |
+
+#### Was ist das Ergebnis?
+Ihr KI-Client kann sich mit dem lokalen Server verbinden und erhält genau die Daten, die sein Profil erlaubt. Jede Anfrage wird im [Zugriffsprotokoll](#296-zugriffsprotokoll-audit-log--not-aus) vermerkt.
+
+---
+
+### 2.9.4 Datenschutz-Stufen (Tier 0 bis Tier 3)
+
+#### Was macht die Funktion?
+Jedes Client-Profil ist einer **Datenschutz-Stufe** zugeordnet. Die Stufe legt fest, wie viel von Ihren Daten ein KI-Assistent sehen darf. Statt Klarnamen erhält die KI **Pseudonym-Kennungen** (z. B. `p1`, `f1`, `b1`), die nur in Ihrer lokalen Datenbank einer echten Person zugeordnet werden können. Die Pseudonyme bleiben baumweit stabil.
+
+| Stufe | Inhalt | Verfügbar für |
+| :--- | :--- | :--- |
+| **Tier 0 · Zero-PII** | Nur Layout-Struktur, Kachelgrößen und anonyme Kennungen (Design Studio) | Cloud-sichere und lokale Profile |
+| **Tier 1 · Anonymisiert** | Zusammengefasste Kennzahlen ohne Namen, Orte, genaue Daten, Notizen oder Medien | Cloud-sichere und lokale Profile |
+| **Tier 2 · Pseudonymisiert** | Personen und Familien mit Pseudonymen, ohne Klarnamen, ohne Tagesdaten, ohne Notizen; Orte nur grob (Region) | Cloud-sichere und lokale Profile |
+| **Tier 2b · Historisch** | Klardaten ausschließlich für lange verstorbene bzw. sehr alte Personen; ohne Notizen und ohne Personen mit Schutzmarkierung | Cloud-sichere Profile **nur mit ausdrücklichem Opt-in**, sowie lokale Profile |
+| **Tier 3 · Lokal voll** | Vollständiger lesender Zugriff auf Ihre lokalen Daten, optional inklusive Medien und Scans | **ausschließlich** lokale Profile (Ollama) |
+
+#### Wie bediene ich sie?
+1. Wählen Sie die Stufe beim Anlegen oder Bearbeiten eines Profils ([Abschnitt 2.9.3](#293-mcp-server-client-profile--werkzeuge)).
+2. Für ein Cloud-Profil auf **Tier 2b** bestätigen Sie das **ausdrückliche Opt-in**. Es gibt historische Klardaten für dieses Profil frei (Geburt länger als 110 Jahre bzw. Tod länger als 30 Jahre zurück, ohne Notizen und ohne Schutzmarkierung `RESN`). Ohne Bestätigung lässt sich das Profil nicht speichern.
+
+> [!IMPORTANT] Schutzmarkierungen gelten immer
+> Als **Privat** oder **Vertraulich** gekennzeichnete Personen ([Abschnitt 2.1.6](#216-revisionssichere-änderungsverfolgung)) sowie Personen, bei denen die gesetzlichen Schutzfristen nicht sicher abgelaufen sind (lebende, jüngst verstorbene oder nur unscharf datierte Personen), bleiben in Cloud-Profilen verdeckt. Auch lokal bleiben privat oder vertraulich markierte Einträge standardmäßig geschützt. Die Einstufung erfolgt bewusst konservativ und ersetzt keine rechtliche Beratung.
+
+#### Was ist das Ergebnis?
+Eine KI sieht höchstens, was die gewählte Stufe erlaubt. Im Zugriffsprotokoll ist je Zugriff vermerkt, wie viele Datensätze geliefert und wie viele geschützt zurückgehalten wurden.
+
+---
+
+### 2.9.5 KI-Vorschlagskorb (Human-in-the-Loop)
+
+#### Was macht die Funktion?
+Alle Änderungswünsche einer KI werden zunächst nur als **ungeprüfte Entwürfe** im **KI-Vorschlagskorb** gesammelt. Ihre Kerndaten ändern sich erst, wenn Sie einen Vorschlag ausdrücklich freigeben. Jeder Eintrag trägt die Kennzeichnung **„KI-Entwurf (ungeprüft)“**.
+
+Es gibt vier Arten von Vorschlägen:
+* **Transkriptions-Extrakt:** aus Quellen (z. B. Kirchenbüchern) herausgelesene Personendaten.
+* **Feldkorrektur:** Änderungsvorschlag für ein einzelnes Feld einer Person oder Familie.
+* **Dubletten-Kandidat:** zwei Einträge, die vermutlich dieselbe Person sind.
+* **Chronik-Entwurf:** Text-Entwurf für ein Kapitel Ihres Familienbuchs.
+
+#### Wie bediene ich sie?
+1. Offene Vorschläge zeigt in der Kopfzeile das Badge **„KI-Vorschlagskorb (n)“** an. Ein Klick öffnet den Dialog **„KI-Vorschlagskorb (Human-in-the-Loop)“**.
+2. Prüfen Sie jeden Eintrag. Bei Korrekturen vergleicht die Tabelle **„Zielfeld“**, **„Aktuell“** und **„Vorschlag“**.
+3. Entscheiden Sie:
+   * **„Übernehmen“:** Die Änderung wird gespeichert, und der Zeitstempel der letzten Änderung der Person wird aktualisiert ([Abschnitt 2.1.6](#216-revisionssichere-änderungsverfolgung)).
+   * **„Verwerfen“:** Der Vorschlag wird gelöscht, Ihre Daten bleiben unverändert.
+   * **„Im Merge-Dialog öffnen“:** Bei Dubletten-Kandidaten öffnen Sie die Merge-Maske ([Abschnitt 2.7.6](#276-datenbankbereinigung--selektiver-personen-merge)) und führen die Einträge dort selektiv zusammen.
+
+> [!NOTE] Gesperrte Einträge
+> Ist der betroffene Datensatz mit dem Schreibschutz **Gesperrt** markiert, weist der Dialog darauf hin, und die Übernahme ist blockiert. Heben Sie die Sperre bei Bedarf zuvor bewusst auf ([Abschnitt 2.1.6](#216-revisionssichere-änderungsverfolgung)).
+
+#### Was ist das Ergebnis?
+Sie behalten die volle Kontrolle: Nichts, was eine KI vorschlägt, ändert Ihren Datenbestand ohne Ihre Freigabe. Geprüfte Chronik-Entwürfe können Sie als Textgrundlage in Ihre Kapitel-Einleitungen ([Abschnitt 2.6.5](#265-druckfertige-buchchroniken-mit-latex-erzeugen)) übernehmen.
+
+---
+
+### 2.9.6 Zugriffsprotokoll (Audit-Log) & Not-Aus
+
+#### Was macht die Funktion?
+LineageGraph protokolliert jeden Zugriff eines KI-Clients lokal. Zusätzlich beenden Sie den Server jederzeit mit einem Klick.
+
+#### Wie bediene ich sie?
+1. **Zugriffe einsehen:** Im Reiter **„MCP-Server“** zeigt das **„Lokale Zugriffsprotokoll (Audit-Log)“** je Zugriff **„Zeitpunkt“**, **„Client“**, **„Tool“**, **„Tier“**, **„Zurück / Geschützt“** (gelieferte bzw. zurückgehaltene Datensätze) und **„Status“**. **„Aktualisieren“** lädt die Liste neu.
+2. **Exportieren:** Das Protokoll lässt sich als Datei ablegen (JSON oder CSV).
+3. **Leeren:** **„Leeren“** und anschließend **„Wirklich leeren“** löschen alle Einträge.
+4. **Beenden:** **„Stoppen“** schließt den Port. Mit **„MCP stoppen (Not-Aus)“** beenden Sie den Server sofort und deaktivieren zugleich den automatischen Start.
+
+#### Was ist das Ergebnis?
+Sie können jederzeit nachvollziehen, welcher Client wann welche Daten erhalten hat, und den Zugang sofort sperren. Für den vollständigen Praxisablauf siehe [Abschnitt 4.6](#46-ki-assistenz-über-den-mcp-server-mit-vorschlagskorb).
+
 ---
 
 # Kapitel 3: Praktische Tipps, Fehlersicherheiten & Best Practices
@@ -1099,6 +1345,9 @@ Das versehentliche Löschen eines Stammbaums kann die Forschungsarbeit vieler Ja
 1. **Zwei getrennte Hürden:** Ein Stammbaum wird niemals mit einem einzigen Klick entfernt. Sie müssen den Löschwunsch in zwei aufeinanderfolgenden Fenstern ausdrücklich bestätigen.
 2. **Abbrechen hat Vorrang (Autofokus):** In beiden Fenstern ist der Button **„Abbrechen“** farblich hervorgehoben und besitzt den Tastaturfokus. Wenn Sie aus Schreck oder Versehen die `Enter`- oder `Leertaste` drücken, bricht der Vorgang sofort ab.
 3. **Isolierte Speicherung:** Jeder Stammbaum liegt in einer separaten Datei. Selbst wenn Sie einen Stammbaum löschen, bleiben alle anderen Stammbäume absolut unberührt.
+
+> [!WARNING] Grenzen der automatischen Sicherungen
+> Automatische Sicherheitskopien entstehen nur vor dem Löschen von Personen oder Zweigen (**„Vor Löschung“**), vor dem Zusammenführen einzelner Personen (**„Vor Merge“**) und vor dem Wiederherstellen einer Sicherung (**„Vor Restore“**). **Keine** automatische Sicherung gibt es vor dem **GEDCOM-Import im Modus „Aktiven Stammbaum komplett ersetzen“** und vor dem **3-Wege-Merge**. Legen Sie vor beiden Vorgängen immer selbst ein **„Backup jetzt erstellen“** an ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat)). Ein im Netzwerk auf einem anderen Rechner geöffneter Stammbaum lässt sich zudem nicht löschen ([Abschnitt 1.6.1](#161-netzlaufwerke--gemeinsames-arbeiten-im-netzwerk)).
 
 ---
 
@@ -1111,7 +1360,7 @@ In der manuellen Genealogie passiert schnell ein Tippfehler: Aus Versehen wählt
 
 ## 3.3 Der sichere Umgang mit Personenabgleichen beim Merge
 Wenn Sie neue Daten in einen bestehenden Stammbaum einpflegen, beachten Sie folgende Best Practices:
-* **Vorab sichern:** Speichern Sie vor einem großen Merge zur Sicherheit Ihren Stammbaum als GEDCOM-Datei ab.
+* **Vorab sichern:** Der 3-Wege-Merge legt keine automatische Sicherung an. Erstellen Sie vor einem großen Merge ein **„Backup jetzt erstellen“** und speichern Sie zusätzlich Ihren Stammbaum als GEDCOM-Datei ab.
 * **Konfliktfilter nutzen:** Lassen Sie sich im Import-Assistenten zuerst die Zeilen mit dem Status *„Nur mit Konflikten“* anzeigen. Prüfen Sie bei abweichenden Geburts- oder Sterbedaten genau, welche Quelle glaubwürdiger ist.
 * **Ergänzungen begrüßen:** Bei Datenfeldern, die in Ihrer Datenbank bisher leer waren, übernimmt das System automatisch die neuen Angaben aus der Importdatei – Sie gewinnen wertvolle Informationen hinzu, ohne Bestehendes zu gefährden.
 
@@ -1131,6 +1380,47 @@ Wenn Sie neue Daten in einen bestehenden Stammbaum einpflegen, beachten Sie folg
 
 ---
 
+## 3.5 Tastaturkürzel-Referenz
+
+Alle Tastaturkürzel von LineageGraph auf einen Blick. Unter macOS ersetzt die Befehlstaste (`⌘`) die Taste `Strg`. In Eingabefeldern sind die Design-Studio-Kürzel zum Rückgängigmachen und Wiederholen bewusst inaktiv, damit normale Texteingaben nicht beeinträchtigt werden.
+
+### Design Studio
+
+| Kürzel | Wirkung | Siehe |
+| :--- | :--- | :--- |
+| `Strg + Z` | Letzte Änderung rückgängig machen | [2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen) |
+| `Strg + Y` oder `Strg + Umschalt + Z` | Rückgängig gemachte Änderung wiederholen | [2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen) |
+| `Esc` | Laufende Zonenzeichnung abbrechen bzw. Zeichenwerkzeug beenden; Wegpunkt-Auswahl aufheben; Gruppen-Trennwerkzeug beenden; andernfalls die aktuelle Auswahl aufheben | [2.4.7](#247-zielzonen-auto-placement--prüfungen), [2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung) |
+| `Enter` | Polygon-Zielzone abschließen (ab drei Punkten) | [2.4.7](#247-zielzonen-auto-placement--prüfungen) |
+| `Entf` oder `Rücktaste` | Ausgewählten Wegpunkt entfernen | [2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung) |
+| `Alt` + Klick auf eine Karte im Subbaum-Container | Einzelkarte statt Container auswählen | [2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs) |
+| `Alt` + Ziehen | Einzelkarte im Subbaum-Container verschieben; beim Ziehen von Linien-Griffen das Einrasten deaktivieren | [2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs), [2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung) |
+| `Alt` + Klick auf einen Wegpunkt | Wegpunkt entfernen | [2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung) |
+| Doppelklick | Polygon abschließen; Wegpunkte bzw. Griffe zurücksetzen; Subbaum im isolierten Studio öffnen | [2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs), [2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung) |
+
+### Dialoge (Modale)
+
+| Kürzel | Wirkung |
+| :--- | :--- |
+| `Esc` | Schließt bzw. bricht den geöffneten Dialog ab (z. B. Stammbaum oder Person löschen, Zusammenführungspartner wählen, Personen zusammenführen, Einstellungen, **„Neu in v…“**). Beim Herunterladen eines Updates ist Abbrechen mit `Esc` gesperrt. |
+| `Enter` / `Leertaste` | Lösen die vorselektierte Schaltfläche aus; in den Löschdialogen ist das stets **„Abbrechen“** ([Abschnitt 3.1](#31-das-zweistufige-sicherheitskonzept-gegen-datenverlust)). |
+| `Pfeil auf` / `Pfeil ab`, `Pos1` / `Ende` | Navigation in der Sprachauswahl ([Abschnitt 2.3.5](#235-sprache-umschalten-deutsch--englisch--französisch--portugiesisch)); `Enter` wählt, `Esc` schließt. |
+| `Esc` während des Ziehens einer Tabellenspalte | Bricht das Verschieben der Spalte ab ([Abschnitt 2.3.1](#231-die-interaktive-datentabelle-nutzen)). |
+
+### Handbuch-Fenster
+
+| Kürzel | Wirkung |
+| :--- | :--- |
+| `Strg + F` | Springt in das Suchfeld **„Handbuch durchsuchen“** und markiert den Inhalt |
+| `Enter` | Nächster Treffer |
+| `Umschalt + Enter` | Vorheriger Treffer |
+| `Esc` im Suchfeld | Suche löschen |
+
+> [!NOTE] Hinweis zu `F5`
+> `F5` (*Erstellen und Anzeigen*) und `Strg + Klick` sind Tastaturkürzel Ihres TeX-Editors, nicht von LineageGraph ([Abschnitt 2.6.5.2](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)). Im Handbuch-Fenster selbst steht `F5` nicht zur Verfügung. Dort stehen außerdem die Schaltflächen für Schriftgröße, Inhaltsverzeichnis, Handbuchsprache und **„Drucken / PDF“** bereit.
+
+---
+
 # Kapitel 4: Praxis-Workflows (End-to-End-Arbeitsabläufe)
 
 Die Kapitel 1 bis 3 beschreiben jede Funktion für sich. Dieses Kapitel zeigt, wie Sie mehrere Funktionen zu vollständigen Arbeitsabläufen verbinden. Einzelne Schaltflächen werden hier nicht erneut erklärt; die Verweise führen Sie jeweils zum ausführlichen Abschnitt.
@@ -1141,6 +1431,8 @@ Die Kapitel 1 bis 3 beschreiben jede Funktion für sich. Dieses Kapitel zeigt, w
 | [4.2 Modularer Aufbau eines mehrbändigen Familienbuchs](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs) | Sie planen ein gedrucktes Familienbuch mit mehreren Stammlinien oder Bänden. |
 | [4.3 Gemeinsame Forschung im Netzwerk](#43-gemeinsame-forschung-im-netzwerk) | Mehrere Personen pflegen denselben Stammbaum auf einem NAS oder Dateiserver. |
 | [4.4 Vom Datenbestand zum Wandposter](#44-vom-datenbestand-zum-wandposter) | Sie möchten für ein Familientreffen ein druckreifes Schaubild gestalten. |
+| [4.5 KI-gestütztes Layout großer Stammbäume (Zero-PII)](#45-ki-gestütztes-layout-großer-stammbäume-zero-pii) | Ein sehr großer Bestand soll ohne Weitergabe personenbezogener Daten in eine vorgegebene Außenform gebracht werden. |
+| [4.6 KI-Assistenz über den MCP-Server mit Vorschlagskorb](#46-ki-assistenz-über-den-mcp-server-mit-vorschlagskorb) | Ein KI-Assistent soll Lücken, Dubletten und Auffälligkeiten aufspüren, ohne Ihre Kerndaten zu verändern. |
 
 ---
 
@@ -1242,7 +1534,7 @@ Mehrere Familienmitglieder oder Forscher pflegen denselben Stammbaum von verschi
 9. **Offline-Fallback beachten:** Ist die Freigabe beim Start nicht erreichbar, arbeitet LineageGraph im lokalen Standardverzeichnis. Erfassen Sie in diesem Zustand keine umfangreichen Änderungen, denn sie gelangen nicht auf das Netzlaufwerk. Verbinden Sie sich danach über **„Erneut verbinden“** wieder.
 10. **Bestand an Externe weitergeben und Ergänzungen zurückholen:**
     * Für Verwandte ohne Netzzugang eignen sich eine [GEDCOM-Teilmenge](#261-gedcom-teilmengen-exportieren) oder eine [HTML-Chronik](#263-interaktive-html-chronik-für-den-webbrowser) mit Rückmeldeformular.
-    * Für die Übergabe des vollständigen Arbeitsstands nutzen Sie das passwortgeschützte **Projekt-Paket (`.lgproj`)** ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Es enthält den Datenbestand des aktiven Stammbaums und wird beim Import als neuer Stammbaum unter einem noch nicht vergebenen Namen angelegt. Geben Sie das Passwort getrennt vom Paket weiter.
+    * Für die Übergabe des vollständigen Arbeitsstands nutzen Sie das passwortgeschützte **Projekt-Paket (`.lgproj`)** ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Es enthält den Datenbestand des aktiven Stammbaums (siehe Datenschutzhinweis in [Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)) und wird beim Import als neuer Stammbaum unter einem noch nicht vergebenen Namen angelegt. Geben Sie das Passwort getrennt vom Paket weiter.
     * Erhaltene Ergänzungen führen Sie über den Abgleich ein ([Abschnitt 2.5.2](#252-der-intelligente-abgleich-assistent-staging--erkennung)) und bereinigen sie wie in [4.1](#41-datenbereinigung-nach-einem-gedcom-import).
 
 ### Gesamtergebnis
@@ -1263,17 +1555,78 @@ Für ein Familientreffen oder Jubiläum soll aus einem gepflegten Stammbaum ein 
 ### Schritt-für-Schritt-Ablauf
 1. **Datenbasis prüfen:** Kontrollieren Sie die darzustellende Linie auf fehlende Namen, Daten und unplausible Verbindungen ([Abschnitt 2.7.1](#271-automatische-lückenerkennung--genealogische-heuristiken)).
 2. **Neues Design anlegen:** Klicken Sie im **Design Studio** auf **„📄 Neu“**, und wählen Sie Stammahn und Entwurfsnamen ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)).
-3. **Umfang strukturieren:** Lagern Sie umfangreiche Nachkommenlinien als Zweig-Designs aus ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)), und prüfen Sie Geschwistergruppen und Linienführung ([Abschnitt 2.4.2](#242-geschwistergruppen-track-routing-und-leitungsbrücken)).
+3. **Umfang strukturieren:** Lagern Sie umfangreiche Nachkommenlinien als Zweig-Designs aus ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)), und prüfen Sie Geschwistergruppen und Linienführung ([Abschnitt 2.4.2](#242-geschwistergruppen-track-routing-und-leitungsbrücken)). Korrigieren Sie einzelne Linien, Ebenenabstände und Gruppen bei Bedarf mit der Feinsteuerung ([Abschnitt 2.4.8](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung)).
 4. **Karten gestalten:** Wählen Sie Zeileninhalte, Schriftschnitt und Jahreszahlen-Darstellung passend zur Postergröße ([Abschnitt 2.4.3](#243-individuelle-kachel--und-zeilengestaltung)). Verwenden Sie auf großen Postern eher reduzierte Zeilen.
 5. **Wappen einbinden:** Hinterlegen Sie das Wappen mit geeigneter Deckkraft ([Abschnitt 2.4.4](#244-hintergrundbilder--familienwappen-einbinden)).
-6. **Nachgetragene Personen kontrollieren:** Wenn Sie nach dem ersten Layout Personen ergänzt haben, platziert das Design Studio diese bei Bedarf automatisch nach. Solche Karten tragen einen Prüfhinweis. Arbeiten Sie die Liste im Inspektor-Reiter **„Prüfungen“** ab, und bestätigen Sie jede Karte oder alle gemeinsam über **„Alle erledigt“**.
-   * *Hinweis:* Manuell fixierte Elemente (Pins) bleiben bei automatischer Platzierung an ihrer Stelle und sind im selben Reiter einsehbar.
+6. **Zielzonen, Auto-Placement und Prüfungen nutzen:** Soll das Schaubild einer Form folgen (z. B. einem Wappenumriss), zeichnen Sie Zielzonen und lassen die Kacheln automatisch einpassen ([Abschnitt 2.4.7](#247-zielzonen-auto-placement--prüfungen)) oder nutzen den KI-Layout-Austausch ([4.5](#45-ki-gestütztes-layout-großer-stammbäume-zero-pii)). Haben Sie nach dem ersten Layout Personen ergänzt, platzieren Sie sie mit **„Neu-Einträge nachplatzieren“** nach. Solche Karten tragen einen Prüfhinweis: Arbeiten Sie die Liste im Inspektor-Reiter **„Prüfungen“** ab, und bestätigen Sie jede Karte oder alle gemeinsam über **„Alle erledigt“**.
+   * *Hinweis:* Manuell fixierte Elemente (Pins) bleiben beim Auto-Placement an ihrer Stelle und sind im selben Reiter einsehbar; mit **„Alle entpinnen“** heben Sie alle Fixierungen auf.
 7. **Speichern und absichern:** Sichern Sie den Entwurf über **„💾 Speichern“** → **„In Stammbaum speichern“**. Mit `Strg + Z` machen Sie Schritte rückgängig, mit `Strg + Y` stellen Sie sie wieder her ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)).
 8. **Bild exportieren:** Wählen Sie im Export-Center den gespeicherten Zustand, das Format und die Auflösung **2x** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg)). Für den Druck großer Formate empfiehlt sich **SVG**.
 9. **Weitergeben:** Geben Sie das Bild an den Copyshop, oder teilen Sie den Entwurf als `.json`-Datei bzw. Projekt-Paket mit Mitgestaltern.
 
 ### Gesamtergebnis
 Sie erhalten ein druckreifes Poster-Schaubild und einen gespeicherten Entwurf, der bei neuen Erkenntnissen schnell aktualisiert werden kann. Derselbe Arbeitsstand lässt sich im LaTeX-Export als Datenquelle für das Familienbuch ([4.2](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs)) nutzen.
+
+---
+
+## 4.5 KI-gestütztes Layout großer Stammbäume (Zero-PII)
+
+### Ziel & Anwendungsfall
+Bei sehr großen Beständen (mehrere hundert bis über tausend Personen in mehreren Stämmen) lässt sich ein Schaubild kaum noch von Hand anordnen. Dieser Ablauf bringt den Bestand mithilfe einer KI in eine vorgegebene oder KI-erzeugte Außenform (z. B. mehrere Baumkronen), **ohne dass Namen, Orte oder Daten Ihren Rechner verlassen**. Nur anonyme Kennungen, Kachelmaße und Verwandtschaftsstruktur werden weitergegeben.
+
+### Beteiligte Module & Voraussetzungen
+- **Design Studio**, Inspektor-Reiter **„✨ Layout & KI“** ([Abschnitt 2.9.1](#291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen))
+- **Zweig-Designs** der einzelnen Stämme ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs))
+- **Einstellungen**, Reiter **„Lokale KI“**, falls die KI vollständig auf Ihrem Rechner laufen soll
+- **Export-Center** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg))
+- Voraussetzung: gepflegter Bestand ([4.1](#41-datenbereinigung-nach-einem-gedcom-import)), definierte Stämme ([Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten)) und entweder ein KI-Dienst mit Coding-Fähigkeit oder ein lokal installiertes Ollama.
+
+### Schritt-für-Schritt-Ablauf
+1. **Stämme einzeln vorbereiten:** Gestalten Sie große Stämme zunächst isoliert als Zweig-Designs ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)). Bei sehr großen Familien können Sie jeden Stamm zuerst in seine eigene Silhouette optimieren lassen und danach im Master einbetten.
+2. **Rohpaket exportieren:** Öffnen Sie im Master-Design den Reiter **„✨ Layout & KI“**, und klicken Sie auf **„📤 Rohpaket exportieren…“**. Belassen Sie den Modus **„Strict Zero-PII (Standard)“**, und aktivieren Sie bei vorgefertigten Stammblöcken **„🧱 Eingebettete Teilbäume als feste Blöcke behandeln“**.
+3. **Inhalt kontrollieren:** Prüfen Sie mit **„👁️ Live-Payload-Vorschau anzeigen“**, dass keine Klardaten enthalten sind. Eine Suche nach einem echten Nachnamen muss *0 Treffer* liefern.
+   * *Hinweis:* Das Paket enthält nur Pseudonym-Kennungen. Die Zuordnung zu den echten Personen bleibt ausschließlich in Ihrer lokalen Datenbank.
+4. **Layout optimieren:** Wählen Sie einen der beiden Wege:
+   * **Datei-Weg:** Lassen Sie die `.lgai.json` (optional mit Wireframe-Bild und Arbeitsanweisung) von einem externen oder lokalen KI-Werkzeug bearbeiten. Das ist beliebig oft wiederholbar.
+   * **Direkte lokale KI:** Richten Sie unter **„⚙️ Einstellungen“** → **„Lokale KI“** Ollama und ein Modell ein, und geben Sie anschließend im Feld **„🔒 Direkte lokale KI“** Ihren Wunsch ein (z. B. *„3 unterschiedlich große Baumkronen, Hauptstamm in der Mitte“*). Starten Sie mit **„Layout lokal per KI anpassen“**.
+   * *Hinweis:* Die direkte KI-Ausführung ist technisch auf Ihren eigenen Rechner (`127.0.0.1`) beschränkt. Adressen im Internet oder Netzwerk werden blockiert.
+5. **Ergebnis übernehmen:** Klicken Sie auf **„📥 KI-Layout importieren…“**, wählen Sie die bearbeitete Datei, und prüfen Sie den Prüfbericht (Überlappungen, Formtreue, Kreuzungen, geschützte Pins). Bestätigen Sie mit **„✨ Layout übernehmen & mit Echtdaten füllen“**.
+   * *Hinweis:* Zuvor fixierte Elemente (Pins) bleiben unverändert; mit `Strg + Z` nehmen Sie die gesamte Übernahme zurück.
+6. **Optional: Außenform aus einem Bild gewinnen:** Wandeln Sie mit **„🖼️ PNG-Konturmaske importieren“** eine Silhouette lokal in eine Vektor-Zielzone um.
+7. **Nacharbeiten und speichern:** Korrigieren Sie einzelne Karten und Linien von Hand ([Abschnitt 2.4.2](#242-geschwistergruppen-track-routing-und-leitungsbrücken), [Abschnitt 2.4.3](#243-individuelle-kachel--und-zeilengestaltung)), und sichern Sie den Stand ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)).
+8. **Drucken oder teilen:** Exportieren Sie für Großformate als **SVG** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg)). Beim Teilen als `.lgproj`-Paket erhält der Empfänger das fertige Design ohne KI-Einrichtung.
+   * *Hinweis:* Ein `.lgproj`-Paket enthält die vollständige Stammbaum-Datenbank (siehe Datenschutzhinweis in [Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Geben Sie es nur an vertrauenswürdige Personen weiter.
+
+### Gesamtergebnis
+Sie erhalten ein Schaubild großer Bestände, das der gewünschten Außenform folgt. Alle personenbezogenen Daten blieben lokal. Das Ergebnis fließt wie jedes andere Design in Bildexport, Poster ([4.4](#44-vom-datenbestand-zum-wandposter)) und LaTeX-Datenquelle ([4.2](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs)) ein.
+
+---
+
+## 4.6 KI-Assistenz über den MCP-Server mit Vorschlagskorb
+
+### Ziel & Anwendungsfall
+Ein KI-Assistent (z. B. Claude Desktop oder Antigravity) soll Ihren Bestand auf Lücken, Dubletten, unplausible Angaben und Chronik-Entwürfe untersuchen. LineageGraph stellt dazu einen lokalen MCP-Server bereit. Die KI sieht nur so viele Daten, wie das gewählte Profil erlaubt, und **kann Ihre Kerndaten nie direkt ändern**: Jeder Vorschlag landet zunächst im **KI-Vorschlagskorb** und wird erst nach Ihrer Freigabe übernommen.
+
+### Beteiligte Module & Voraussetzungen
+- **Einstellungen**, Reiter **„MCP-Server“** ([Abschnitt 2.9.3](#293-mcp-server-client-profile--werkzeuge), [Abschnitt 2.9.6](#296-zugriffsprotokoll-audit-log--not-aus)) und optional **„Lokale KI“** ([Abschnitt 2.9.2](#292-lokale-ki-ollama-einrichten))
+- **KI-Vorschlagskorb** in der Kopfzeile ([Abschnitt 2.9.5](#295-ki-vorschlagskorb-human-in-the-loop))
+- **Forschung** und **Merge-Maske** ([Abschnitt 2.7](#27-forschungsassistent--lücken-finder), [Abschnitt 2.7.6](#276-datenbankbereinigung--selektiver-personen-merge))
+- Voraussetzung: ein MCP-fähiger KI-Client auf demselben Rechner und ein aktuelles Backup ([Abschnitt 1.6](#16-speicherort-netzlaufwerke-backups--datumsformat)).
+
+### Schritt-für-Schritt-Ablauf
+1. **Sichern:** Legen Sie vorab ein **„Backup jetzt erstellen“** an.
+2. **Profil anlegen:** Öffnen Sie **„⚙️ Einstellungen“** → **„MCP-Server“**, vergeben Sie unter **„Neues Client-Profil anlegen“** einen Namen, wählen Sie die Art **„Cloud-sicher“** (Online-Dienst) oder **„Lokal (Ollama)“**, und aktivieren Sie nur die benötigten Fähigkeiten (z. B. **„Staging-Vorschläge“**, **„Recherche-Hinweise anhängen“**). Klicken Sie auf **„Profil anlegen“**.
+   * *Hinweis:* Cloud-Profile erhalten höchstens pseudonymisierte oder historische Daten. Die Stufe **„Tier 2b · Historisch“** (Klardaten sehr alter Personen ohne Notizen) gilt nur nach ausdrücklichem Opt-in. Der Vollzugriff **„Tier 3 · Lokal voll“** sowie Medien und Scans sind lokalen Profilen vorbehalten. Als privat oder vertraulich gekennzeichnete Personen (`RESN`) bleiben geschützt.
+3. **Token sichern:** Kopieren Sie das **Einmal-Token** sofort (**„Token kopieren“**), oder kopieren Sie das fertige Snippet mit **„mcpServers-JSON kopieren“** in die Konfiguration Ihres KI-Clients. Das Token wird nicht erneut angezeigt; bei Verlust nutzen Sie **„Token rotieren“**.
+4. **Server starten:** Klicken Sie auf **„MCP-Server starten“**. Der Server ist standardmäßig ausgeschaltet und lauscht nur auf `127.0.0.1`. Die grüne Pille **„MCP aktiv (:Port)“** in der Kopfzeile zeigt den laufenden Betrieb und bietet **„Stopp“**. Lassen Sie **„Beim App-Start automatisch starten“** ausgeschaltet, sofern Sie den Server nicht dauerhaft benötigen.
+5. **KI arbeiten lassen:** Beauftragen Sie den Assistenten z. B. mit der Lückensuche ([Abschnitt 2.7.1](#271-automatische-lückenerkennung--genealogische-heuristiken)), dem Aufspüren von Namensdubletten, einem Plausibilitätsscan oder mit Chronik-Entwürfen zu einzelnen Stämmen. Die KI arbeitet mit Pseudonymen statt Klarnamen.
+6. **Vorschläge prüfen:** Das Badge **„KI-Vorschlagskorb (n)“** zeigt offene Entwürfe. Jeder Eintrag trägt die Kennzeichnung **„KI-Entwurf (ungeprüft)“** und ist als **„Transkriptions-Extrakt“**, **„Feldkorrektur“**, **„Dubletten-Kandidat“** oder **„Chronik-Entwurf“** gekennzeichnet. Vergleichen Sie bei Korrekturen die Spalten **„Aktuell“** und **„Vorschlag“**, und wählen Sie **„Übernehmen“** oder **„Verwerfen“**. Dublettenvorschläge öffnen Sie mit **„Im Merge-Dialog öffnen“** ([Abschnitt 2.7.6](#276-datenbankbereinigung--selektiver-personen-merge)).
+   * *Hinweis:* Für Personen mit Schreibschutz **Gesperrt** ist die Übernahme blockiert ([Abschnitt 2.1.6](#216-revisionssichere-änderungsverfolgung)). Eine übernommene Änderung aktualisiert den Änderungszeitstempel der Person.
+7. **Zugriffe kontrollieren:** Das **Zugriffsprotokoll (Audit-Log)** listet Zeitpunkt, Client, Werkzeug, Stufe sowie die Zahl der gelieferten und geschützten Datensätze. Sie können es exportieren oder mit **„Leeren“** löschen.
+8. **Beenden:** Stoppen Sie den Server nach der Sitzung. Bei Verdacht auf Missbrauch beenden Sie ihn sofort mit **„MCP stoppen (Not-Aus)“**. Das stoppt den Server und deaktiviert den Autostart. Ein Profil löschen oder deaktivieren Sie, sobald der Zugang nicht mehr gebraucht wird.
+
+### Gesamtergebnis
+Sie nutzen KI-Unterstützung für Auswertung und Entwürfe, während Ihre Kerndaten ausschließlich durch Ihre eigene Freigabe verändert werden. Freigegebene Korrekturen und Zusammenführungen fließen in Forschung, Statistik und alle Exporte ein; Chronik-Entwürfe dienen als Textgrundlage für Ihr Familienbuch ([4.2](#42-modularer-aufbau-eines-mehrbändigen-familienbuchs)). Zugangsdaten verbleiben außerhalb Ihrer Stammbaum-Datenbank und gelangen weder in Backups noch in `.lgproj`-Pakete oder geteilte Netzwerkordner.
 
 ---
 
@@ -1391,6 +1744,38 @@ Dieses Glossar erläutert die wichtigsten Fachbegriffe der Genealogie sowie spez
   Zeitnah zum Ereignis verfasste Originalurkunden und Amtsbücher (z. B. Kirchenbuch-Einträge zu Taufe, Trauung und Begräbnis, standesamtliche Geburts- und Sterbeurkunden, notarielle Testamente). Sie besitzen die höchste Beweiskraft.
 * **Sekundärquellen:**  
   Spätere Zusammenstellungen, Abhandlungen oder mündliche Berichte (z. B. gedruckte Ortsfamilienbücher, Ahnentafeln dritter Forscher, Internet-Forenbeiträge). Sie bieten wertvolle Hinweise, bedürfen jedoch stets der Verifikation an den Originalquellen.
+
+---
+
+### <a id="glossar-mcp"></a>MCP (Model Context Protocol)
+* **Definition:**  
+  Ein offener Standard, über den KI-Assistenten gezielt definierte Werkzeuge einer Anwendung anfragen können.
+* **In LineageGraph:**  
+  Der optionale, lokal auf `127.0.0.1` laufende MCP-Server ist standardmäßig deaktiviert und erlaubt KI-Assistenten nur die per Client-Profil, Token und Datenschutz-Stufe freigegebenen Auswertungen ([Abschnitt 2.9.3](#293-mcp-server-client-profile--werkzeuge)).
+
+---
+
+### <a id="glossar-pseudonym-token"></a>Pseudonym-Token
+* **Definition:**  
+  Ein anonymer Platzhalter (z. B. `p1`, `f1`, `b1`), der in einem Datenaustausch einen echten Namen oder eine interne Kennung ersetzt.
+* **In LineageGraph:**  
+  Sowohl beim KI-Layout-Austausch als auch beim MCP-Server erhalten externe Dienste nur stabile Pseudonym-Tokens; die Zuordnung zu den echten Personen verbleibt ausschließlich in Ihrer lokalen Datenbank.
+
+---
+
+### <a id="glossar-tier"></a>Datenschutz-Stufe (Tier)
+* **Definition:**  
+  Eine verbindliche Freigabestufe, die regelt, wie detailliert ein MCP-Client-Profil Daten sehen darf ([Abschnitt 2.9.4](#294-datenschutz-stufen-tier-0-bis-tier-3)).
+* **In LineageGraph:**  
+  Reicht von **Tier 0 · Zero-PII** (nur Layout-Struktur) über **Tier 1** (Kennzahlen), **Tier 2** (pseudonymisiert) und **Tier 2b** (historisch mit Opt-in) bis **Tier 3 · Lokal voll** (ausschließlich für lokale Ollama-Profile).
+
+---
+
+### <a id="glossar-staging"></a>Staging / KI-Entwurf
+* **Definition:**  
+  Ein Zwischenbereich, in dem vorgeschlagene Änderungen zunächst gesammelt und geprüft werden, bevor sie in den eigentlichen Datenbestand übernommen werden.
+* **In LineageGraph:**  
+  Alle von einer KI eingereichten Extrakte, Korrekturen, Dubletten-Paare und Chronik-Entwürfe landen mit der Kennzeichnung **„KI-Entwurf (ungeprüft)“** im **KI-Vorschlagskorb** und werden erst nach Ihrer Freigabe wirksam ([Abschnitt 2.9.5](#295-ki-vorschlagskorb-human-in-the-loop)).
 
 ---
 

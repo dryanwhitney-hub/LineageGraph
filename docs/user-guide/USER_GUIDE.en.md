@@ -41,7 +41,8 @@ This guide walks you step by step through every feature of the application. Line
     - [2.4.4 Embedding Background Images & Family Crests](#244-embedding-background-images--family-crests)
     - [2.4.5 Creating, Opening, Saving, and Sharing Design States](#245-creating-opening-saving-and-sharing-design-states)
     - [2.4.6 Hierarchical Master and Subtree Layouts (Branch Designs)](#246-hierarchical-master-and-subtree-layouts-branch-designs)
-    - [2.4.7 AI Layout Exchange (Zero-PII) for Large Trees & Outer Shapes](#247-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes)
+    - [2.4.7 Target Zones, Auto-Placement & Reviews](#247-target-zones-auto-placement--reviews)
+    - [2.4.8 Fine-Tuning: Waypoints, Levels, Docking & Harmonization](#248-fine-tuning-waypoints-levels-docking--harmonization)
   - [2.5 GEDCOM Import & 3-Way Data Reconciliation](#25-gedcom-import--3-way-data-reconciliation)
     - [2.5.1 Importing GEDCOM Files: New Project vs. Replace](#251-importing-gedcom-files-new-project-vs-replace)
     - [2.5.2 The Smart Reconciliation Wizard (Staging & Matching)](#252-the-smart-reconciliation-wizard-staging--matching)
@@ -61,12 +62,29 @@ This guide walks you step by step through every feature of the application. Line
     - [2.7.4 Configuring Thresholds & Research Portals (Settings)](#274-configuring-thresholds--research-portals-settings)
     - [2.7.5 Detecting and Analyzing Isolated Branches (Island Finder)](#275-detecting-and-analyzing-isolated-branches-island-finder)
     - [2.7.6 Database Cleanup & Selective Person Merge](#276-database-cleanup--selective-person-merge)
+      - [1. Safely Deleting Persons and Branches](#1-safely-deleting-persons-and-branches)
+      - [2. Selectively Merging Records (Merge Mask)](#2-selectively-merging-records-merge-mask)
   - [2.8 Statistics & Genealogical Analytics](#28-statistics--genealogical-analytics)
+  - [2.9 AI Integration: AI Layout, MCP Server, Suggestion Basket & Local AI](#29-ai-integration-ai-layout-mcp-server-suggestion-basket--local-ai)
+    - [2.9.1 AI Layout Exchange (Zero-PII) for Large Trees & Outer Shapes](#291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes)
+    - [2.9.2 Setting Up Local AI (Ollama)](#292-setting-up-local-ai-ollama)
+    - [2.9.3 MCP Server, Client Profiles & Tools](#293-mcp-server-client-profiles--tools)
+    - [2.9.4 Privacy Tiers (Tier 0 to Tier 3)](#294-privacy-tiers-tier-0-to-tier-3)
+    - [2.9.5 AI Suggestion Basket (Human-in-the-Loop)](#295-ai-suggestion-basket-human-in-the-loop)
+    - [2.9.6 Access Log (Audit Log) & Emergency Stop](#296-access-log-audit-log--emergency-stop)
 - [Chapter 3: Practical Tips, Safeguards & Best Practices](#chapter-3-practical-tips-safeguards--best-practices)
   - [3.1 The Two-Step Safeguard Against Data Loss](#31-the-two-step-safeguard-against-data-loss)
   - [3.2 Why Protection Against Kinship Loops Is Essential](#32-why-protection-against-kinship-loops-is-essential)
   - [3.3 Safe Handling of Person Matches During a Merge](#33-safe-handling-of-person-matches-during-a-merge)
   - [3.4 Recommended Workflows for Family Research](#34-recommended-workflows-for-family-research)
+  - [3.5 Keyboard Shortcut Reference](#35-keyboard-shortcut-reference)
+- [Chapter 4: Practical Workflows (End-to-End Procedures)](#chapter-4-practical-workflows-end-to-end-procedures)
+  - [4.1 Data Cleanup After a GEDCOM Import](#41-data-cleanup-after-a-gedcom-import)
+  - [4.2 Modular Multi-Volume Family Book](#42-modular-multi-volume-family-book)
+  - [4.3 Collaborative Research on a Network](#43-collaborative-research-on-a-network)
+  - [4.4 From Dataset to Wall Poster](#44-from-dataset-to-wall-poster)
+  - [4.5 AI-Assisted Layout for Large Trees (Zero-PII)](#45-ai-assisted-layout-for-large-trees-zero-pii)
+  - [4.6 AI Assistance via MCP Server and Suggestion Basket](#46-ai-assistance-via-mcp-server-and-suggestion-basket)
 - [Appendix: Glossary of Genealogical & Technical Terms](#appendix-glossary-of-genealogical--technical-terms)
   - [A.1 Core Genealogical Terms](#a1-core-genealogical-terms)
   - [A.2 Kinship Analysis & Calculations](#a2-kinship-analysis--calculations)
@@ -92,7 +110,9 @@ When LineageGraph starts, the main window opens. The user interface is divided i
      * 🔍 **Research:** Genealogical gap finder, dossiers, and isolated-branch island finder.
      * 📦 **Export:** Central hub for generating books, web pages, images, and spreadsheets.
    * **Proband Tabs:** Quick selection of defined root ancestors to immediately recalculate and display Henry numbering.
-   * **Action Buttons:** Quick access to *"+ Add Person"*, *"Import GEDCOM"*, *"📖 User Guide"*, and *"⚙️ Settings"*.
+   * **Action Buttons:** Quick access to *"+ Add Person"*, *"Import GEDCOM"*, **"📖 User Guide"**, and **"⚙️ Settings"**.
+   * **Status Badges (when active):** When the local MCP server is running, a green **"MCP active (:Port)"** pill appears with a direct **"Stop"** button ([Section 2.9.3](#293-mcp-server-client-profiles--tools)). When unreviewed AI proposals exist, the **"AI Suggestion Basket (n)"** badge opens the review dialog ([Section 2.9.5](#295-ai-suggestion-basket-human-in-the-loop)).
+   * **Settings Tabs:** **⚙️ Settings** is organized into **General**, **Family Trees** (including *Root Ancestors & Branches*), **Storage & Data**, **Table View**, **Tree View**, **Research Assistant**, **Local AI**, **MCP Server**, and **About LineageGraph**.
 
 2. **The Central Workspace:**
    * Displays the table, interactive canvas tree, Design Studio, Statistics, Research Assistant, or Export Center depending on the selected view.
@@ -193,8 +213,13 @@ Lets you freely choose where your family tree databases (`.db`) are stored—loc
    * **Copy data:** Copies all family trees to the new directory and keeps the originals at the previous location.
    * **Switch directory only:** Moves no files and directly loads the family trees already present in the target folder.
    * Optionally check *Overwrite existing family trees with the same name in the target directory*.
-3. **Manage backups:** In **Tree & Probands** or **Storage & Data**, you can create a manual backup of the active tree at any time, restore earlier snapshots, delete old backups, or use **Backup All Databases** to export every tree in the storage folder to a chosen directory.
+3. **Manage backups:** In **Tree & Probands** or **Storage & Data**, you can create a manual backup of the active tree at any time, restore earlier snapshots, delete old backups, or use **Backup All Databases** to export every tree in the storage folder to a chosen directory. Before every restore, LineageGraph automatically creates a safety backup of the current state (labeled **Pre-Restore**) so that even an accidental restore can be undone.
 4. **Configure date format:** In **General**, choose under *Date Format* between automatic locale formatting or fixed formats (`DD.MM.YYYY`, `YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `DD MMM YYYY`, `GEDCOM`).
+5. **Set default startup view:** In **General**, choose under **Default Startup View** → **View on Startup** which primary view (**Table**, **Tree**, **Design Mode**, or **Research**) LineageGraph opens automatically when launched. Choose **Last Used View** to resume where you left off.
+
+> [!WARNING] When does LineageGraph create an automatic backup—and when does it not?
+> Automatic safety backups are created only before **deleting persons or branches**, before **merging individual persons** ([Section 2.7.6](#276-database-cleanup--selective-person-merge)), and before **restoring** a backup. In the backup list, they are labeled **Pre-Delete**, **Pre-Merge**, and **Pre-Restore**; manual snapshots are labeled **Manual**.
+> **No** automatic backup is created before a **GEDCOM import in "Completely Replace Active Tree" mode** ([Section 2.5.1](#251-importing-gedcom-files-new-project-vs-replace)) or before the **3-Way Merge** ([Section 2.5.3](#253-differential-3-way-merge-with-conflict-resolution)). Create a manual backup with **Create Backup Now** first.
 
 ### What is the result?
 Your family data is stored safely in your preferred location. Click **Open Folder** to open the active directory in your file manager, or **Reset to Default (LocalAppData)** at any time to return to default local storage.
@@ -219,6 +244,10 @@ Enables storing and collaboratively maintaining your family trees on a NAS, file
 4. **Behavior when disconnected (Offline fallback):**
    * If the network drive is temporarily unreachable at startup (for example, while traveling without VPN), LineageGraph safely falls back to the local default directory (`LocalAppData`) and displays a warning banner.
    * Once the network connection is back, click **Reconnect** in Settings to switch back to the network drive.
+5. **Concurrent-access safeguards:**
+   * **No deletion of open trees:** A family tree currently open on another computer cannot be deleted; the error message names that computer.
+   * **No moving while peers are active:** The **Move data** transfer mode is blocked while other instances are connected to the previous folder. Choose **Copy data** or **Switch directory only**, or close the other instances first.
+   * **Inactivity timeout:** Each instance reports its presence periodically to the shared storage folder. If a computer stops reporting for more than about 25 seconds (e.g. after exit or disconnect), it is no longer listed under **Parallel active** and stops blocking the actions above. Stale session files are cleaned up after roughly 60 seconds.
 
 #### What is the result?
 LineageGraph automatically detects mapped network drives and UNC paths (indicated by the *Network Drive / UNC Path* badge) and switches SQLite from WAL to the safe **Rollback Journal** mode to prevent file corruption over SMB shares. Multiple users can collaborate transparently and safely on a shared family archive.
@@ -261,7 +290,11 @@ Lets you edit names, vital dates, and identifiers directly inside the table—ju
 1. Click **Edit Table** above the data table. Cells become editable inputs.
 2. Click any cell (such as surname or birth date) and type the updated value. Records flagged as **write-protected (`RESN: LOCKED`)** block accidental edits and must first be unlocked in the Details Panel if you wish to modify them.
 3. **Editing alternate names inline:** Click the **Alt. Names / Nickname** column to open a compact popover for adding or editing birth, married, maiden, farm/AKA, or call names directly inside the table.
-4. **Changing IDs:** When modifying an ID, the system validates in real time that the format is valid and not already taken. Upon saving, all references to that person are updated automatically.
+4. **Changing IDs:** When modifying an ID, the system validates in real time that the format is valid and not already taken. Upon saving, all references to that person are updated automatically. The following rules apply:
+   * **ID** is required and cannot be empty.
+   * Allowed are **1 to 20 characters** (letters, digits, underscore, hyphen, period, and colon), optionally enclosed in `@…@`. An ID must not start with `#`. A live indicator confirms whether the format is valid.
+   * An ID already assigned to another person is rejected; the error names the conflicting person.
+   * Assigning the same ID twice during bulk editing triggers a batch duplicate check identifying both rows, and saving is blocked until fixed.
 5. Click **Save Changes** (or **Cancel Editing** to discard all pending edits).
 
 #### What is the result?
@@ -301,7 +334,7 @@ Records both traditional **marriages** (marriage date, marriage place, marriage 
    * **Marriage:** Enter **Marriage Date**, **Marriage Place**, **Marriage Type** (e.g., Civil, Religious), **Divorce Date**, and check **Divorced** if applicable.
    * **Unmarried partnership:** Optionally check **Separated** and enter a **Separation Date** (`sep.`).
    * *Transition note:* Switching between marriage and unmarried partnership automatically clears incompatible fields upon saving while keeping all linked children intact.
-4. **Link a new partner:** Click **+ Link Partner**, choose **Marriage** or **Unmarried**, pick the partner from the list, and confirm.
+4. **Link a new partner:** Click **+ Link Partner**, choose **Marriage** or **Unmarried**, pick the partner from the list, and confirm. *(Note: A person cannot be linked to themselves, and duplicate partnerships between the same two persons are rejected.)*
 5. Save centrally via **Save All Changes** in the footer of the Details Panel.
 
 #### What is the result?
@@ -315,7 +348,7 @@ Partnership details update consistently across all views and exports. Marriages 
 Allows adding additional children directly to an existing marriage or dissolving a partnership without deleting the individuals themselves.
 
 #### How do I use it?
-1. **Assign child:** In the family section of the Details Panel, click **+ Assign Child**, choose the child from the list, and confirm.
+1. **Assign child:** In the family section of the Details Panel, click **+ Assign Child**, choose the child from the list, and confirm. *(Note: A person cannot be their own child, and assigning a child already linked to the same parent is rejected.)*
 2. **Unlink child:** Click **Unlink** next to the child and confirm.
 3. **Unlink marriage:** Click **Unlink Family** next to the partnership.
 
@@ -358,6 +391,15 @@ This central branch structure automatically flows consistently into the **Table 
 1. **Define a root ancestor:** Open **⚙️ Settings** → **Tree & Probands**, select a person, enter a starting code (e.g. `1`) plus optional name, short code (e.g. `HF`), and color for the main branch, and click **Set & Calculate**.
 2. **Define branches & sub-branches:** Under a selected root ancestor, designate any descendants as named branches or sub-branches with name, short code, color, and notes—either centrally in **Settings** (including automatic main-branch detection) or directly for a person in the right-hand **Details Drawer**.
 3. **Switch views:** The top navigation bar displays tabs for each defined root ancestor plus *Free View*.
+4. **Remove a root ancestor:** When you remove a root ancestor in **Settings** that already has defined branches, the **Remove Root Ancestor** dialog opens. Choose between:
+   * **Remove root ancestor only — keep branches as orphaned (recommended):** The branches remain stored inactively so names, short codes, and notes are preserved if you re-assign the root ancestor later.
+   * **Permanently delete root ancestor AND all associated branches:** Removes the central branch definitions immediately. Hand-written LaTeX introduction files on disk remain untouched.
+   * Confirm with **Confirm Removal**.
+5. **Manage orphaned branches:** Preserved branches appear in **Settings** under **Inactive / orphaned branches**. Use **Reactivate** to restore them or **Clean Up** to delete them permanently. An accidentally removed branch can be restored immediately via **Undo**. If a defined branch anchor is no longer reachable as a descendant of its root ancestor (e.g. after correcting parents), a warning alerts you.
+6. **Quick create by generation:** Under **Quick create by generation**, pick a generation and click **Create …** to register all eligible descendants of that generation as branches in one step, then refine names, short codes, and colors individually.
+7. **Rules & restrictions:**
+   * A root ancestor cannot be registered as the anchor of their own branch; the attempt is rejected. The main branch carries the root ancestor's own name, short code, and color instead.
+   * In **Free View** (without a root ancestor selected), branch management is **read-only** and marked *Free View (read-only)*. Switch to the desired root ancestor tab to edit.
 
 #### What is the result?
 All descendants receive hierarchical Henry codes and automatically inherit membership in their respective branch (or nearest sub-branch). Renaming or recoloring a branch takes effect immediately across the entire application.
@@ -412,7 +454,10 @@ Provides a complete tabular overview of all individuals with instant search, mul
 1. **Search, quick filter & column filters:** Use the global search or per-column header filters—for example, enter `"Miller"` in Surname and `"18"` in Birth Date to list all Millers born in the 19th century. The **Generation** column provides a **multi-select filter** popover so you can pick one or more generations at once (showing the person count per generation).
 2. **Filter by branch:** When a root ancestor tab is active and branches are defined, a **Branch Filter** appears (including *Include sub-branches* and *Pre-branch / trunk only*). The optional **Branch** column displays the assigned lineage with its color dot and can also be sorted.
 3. **Sort:** Click any column header to sort ascending or descending.
-4. **Customize & reorder columns:** You can reorder columns directly in the table by **pressing and dragging any column header** to a new position (a regular click still toggles sorting). Alternatively, open **⚙️ Settings** → **Table View** to toggle visibility of columns (such as Branch, Alt. Names / Nickname, Restriction (`RESN`), Events, Occupation, Religion, or Baptism details) in both the table and the details drawer and arrange their order via **Drag & Drop** (by the grip handle on the left) or the **▲ / ▼** buttons. Both views stay automatically synchronized. Hovering over icons or truncated cells displays automatically positioned viewport-aware tooltips.
+4. **Customize & reorder columns:** You can reorder columns directly in the table by **pressing and dragging any column header** to a new position (a regular click still toggles sorting). Alternatively, open **⚙️ Settings** → **Table View** to toggle visibility of columns (such as Branch, Alt. Names / Nickname, Restriction (`RESN`), Events, Occupation, Religion, or Baptism details) in both the table and the details drawer and arrange their order via **Drag & Drop** (by the grip handle on the left) or the **▲ / ▼** buttons. Both views stay automatically synchronized. In **Settings**, the field visibility matrix also provides **All** and **None** buttons to toggle the Table or Details column in one click. Hovering over icons or truncated cells displays automatically positioned viewport-aware tooltips.
+5. **Date filter:** Use **📅 Date Filter** to narrow the table by date: **Before (Year/Date)**, **After (Year/Date)**, or **Between: From / To**. Click **Clear Filter** to remove it.
+6. **Reset filters:** Whenever filters are active, **✕ Reset Filters (count)** appears to clear all column and quick filters in one click.
+7. **Pagination:** For large datasets, use **First Page**, **Previous Page**, **Next Page**, and **Last Page** at the bottom of the table to browse results.
 
 #### What is the result?
 The table responds instantaneously and filters even large datasets of tens of thousands of individuals smoothly.
@@ -488,7 +533,7 @@ Switches the entire user interface—including terminology, tooltips, date displ
 All UI text and date displays update immediately without restarting the application. Localized date inputs (such as *"14 March 1890"* or *"ca. 1850"*) are automatically recognized and stored in standard GEDCOM format.
 
 > [!NOTE] Multi-language User Guide
-> Whenever you open the User Guide from LineageGraph, it opens in your selected app language (falling back to English if no translation exists for that language yet). Inside the User Guide window toolbar, an additional non-persistent language switcher lets you temporarily switch the guide language for that session without changing your app settings.
+> Whenever you open the User Guide from LineageGraph, it opens in your selected app language (falling back to English if no translation exists for that language yet). Inside the User Guide window toolbar, you also find a non-persistent session language switcher, search (`Ctrl + F`, next/previous hit with `Enter` / `Shift + Enter`), collapsible Table of Contents, **Font Size** controls, **Back to Top**, and **Print / PDF**.
 
 ---
 
@@ -516,8 +561,8 @@ A balanced diagram with neatly aligned person cards and clean connecting lines.
 Connects parent entries with their children or sibling groups using clean orthogonal or curved lines. A smart **Track Assignment algorithm** places horizontal segments in non-overlapping corridor tracks so lines never merge visually: wider connections sit closer to parents, narrower ones closer to children. For **implex** cases (pedigree collapse, where both parents appear in the tree), the configured lineage policy (default: **patrilinear**) selects the active line, and remaining intersections receive automatic **line bridges** (arcs) both on canvas and in image/SVG exports.
 
 #### How do I use it?
-* **Adjust track spacing & line bridges:** Open the studio options in the sidebar/toolbar to adjust vertical lane spacing, bridge arc radius, or switch between orthogonal bus routing and organic Bezier curves.
-* **Adjust groups:** Use the floating controls above a selected card or group to split sibling groups or shift blocks horizontally.
+* **Adjust track spacing & line bridges:** These options are configured directly inside Design Studio rather than in **Settings**. Open the **Inspector** via **🎯 Zones** in the toolbar and adjust **Parallel line spacing**, **Line padding to cards**, and **Bridge style** (**Jump arc** or **Gap**). Toggle bridges on or off with **⌒ Bridges** in the toolbar. See [Section 2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization) for details.
+* **Adjust groups:** Use the floating controls on cards and the **✂️ Split** tool in the toolbar to split sibling groups, isolate individual cards, or move docked blocks together ([Section 2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization)).
 
 #### What is the result?
 A crisp, crossing-minimized chart in Design Studio and in exported images/SVGs.
@@ -530,11 +575,11 @@ A crisp, crossing-minimized chart in Design Studio and in exported images/SVGs.
 Gives you full control over how person cards look: font sizes, gender-specific border colors, shadows, compact density profiles, and which data lines appear.
 
 #### How do I use it?
-1. Open the card and layout options popover in the Design Studio toolbar.
+1. Open the **Inspector** at the edge of Design Studio on the **Cards** tab. There is intentionally no separate Settings tab—all card and layout options live directly inside Design Studio.
 2. **Choose contents:** Configure each of the data rows (e.g. Henry ID, given name, birth/death dates, marriage date, spouse details) or pick a preset density profile (*Detail*, *Standard*, *Compact (Years)*, *Narrow*).
 3. **Formatting:** Toggle **Bold** or *Italic* per row.
 4. **Years-only switch:** Switch between full dates (`* 12.05.1845`) and years only (`* 1845`) to save space.
-5. **Lines & Bridges:** Adjust corridor gaps and bridge radii with immediate **live preview** on the canvas.
+5. **Lines & Bridges:** Switch the Inspector to the **Zones** tab to adjust line spacing and bridge style ([Section 2.4.2](#242-sibling-groups-track-routing-and-line-bridges), [Section 2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization)).
 
 #### What is the result?
 A tailored visual style suited for family reunions, wall posters, or anniversary books.
@@ -569,7 +614,10 @@ Lets you create new design drafts for any root ancestor, load saved documents fr
 * **Undo / Redo:** Press `Ctrl + Z` (or click **↩️ Undo**) to revert edits step by step.
 * **Save state:** Click **💾 Save**, give your layout a name (e.g. `Main_Line_Poster_A0`), and save it to the tree database.
 * **Export as file:** Export layouts as portable `.json` files.
-* **Encrypted Project Bundle (.lgproj):** Share complete design projects—including embedded subtree documents and background crests/images—as password-protected `.lgproj` files encrypted with AES-256-GCM.
+* **Encrypted Project Bundle (.lgproj):** Use the encrypted project button in the toolbar to export a password-protected bundle (AES-256-GCM encryption with a key derived from your password).
+  > [!WARNING] Privacy notice: The bundle contains your entire family tree database
+  > A `.lgproj` bundle contains **not only the current design**, but the **complete family tree database** of the active tree: all persons, families, events, notes, and restriction flags (`RESN`) as well as all saved designs, subtree layouts, background images, and crests. **MCP credentials (client profiles and tokens) and local pseudonym maps are intentionally excluded.** Treat the file like your entire dataset, share it only with trusted recipients, and send the password separately. Without the password the bundle cannot be opened. To share only a layout, use **Save as file (.json)** instead.
+  > On **import**, the bundle is never merged into the active tree; it is created as a **separate new family tree** under a name you choose. If that name already exists, the import is rejected and your existing trees remain untouched. To reconcile with existing data afterward, use the merge wizard ([Section 2.5.2](#252-the-smart-reconciliation-wizard-staging--matching)).
 * **Layout & style options:** Flexibly configure growth direction (*bottom-up* or *top-down*), lineage policy (*patrilinear*, *matrilinear*, *oldest branch*), routing style (*orthogonal* or *organic Bezier*), and four card density profiles (*Detail*, *Standard*, *Compact (Years)*, *Narrow*).
 
 #### What is the result?
@@ -593,34 +641,66 @@ The engine handles collision-free embedding automatically:
 3. **Edit branch & return:** Click **🌱 Edit Branch** on a locked group or in the sidebar to open the subtree in isolation. A top banner indicates Subtree Mode; click **⬅️ Back to Master Tree** to return with updates reflected automatically.
 4. **Unlink:** Click **🔓 Unlink** on the anchor person to restore the default master layout.
 5. **Sync with central branches (`🌿 Branches`):** Export central branches defined for the root ancestor to subtree documents with one click, or promote a Design Studio subtree back to a central branch.
+6. **Control embedded subtree containers:** A mounted branch behaves as a single **subtree container** in the master chart.
+   - **Select & move:** Click to select the whole container; drag to move it.
+   - **Transform gizmo:** Enable the gizmo on the container to **move, rotate, and scale**. The **pivot point** marks the center of rotation and scaling; drag the **scale handle** to resize proportionally. **Reset transform** restores the original pose.
+   - **Pin:** Use the pin icon to protect the container from auto-placement ([Section 2.4.7](#247-target-zones-auto-placement--reviews)).
+   - **Capsule mode:** Collapse an inline branch into a compact **reference capsule** and toggle freely between inline and capsule views. Double-click the capsule to open the branch's separate studio.
+   - **Edit individual cards:** Use `Alt` + click (or double-click) to select a single card inside the container, and `Alt` + drag to nudge it individually. Use the container button to return to selecting the whole subtree.
+   - **Isolated studio:** **Double-click** the container (or click **Open**) to edit its internal links and cards in isolation.
+   - **Unmount:** Detach the branch at the anchor person; the subtree document itself is kept and can be re-mounted anytime.
 
 #### What is the result?
 Large, deeply branched trees break down cleanly into manageable sub-designs with branch badges (**🌿**), lock icons (**🔒**), and scaled local crests.
 
-### 2.4.7 AI Layout Exchange (Zero-PII) for Large Trees & Outer Shapes
+---
+
+### 2.4.7 Target Zones, Auto-Placement & Reviews
 
 #### What does it do?
-Enables AI-assisted placement of very large family trees (300–1,000+ persons across multiple branches) into predefined or AI-generated outer shapes (such as one or several differently sized tree silhouettes) using external or local AI tools—**without exposing personal data**. In the default *Strict Zero-PII* mode, LineageGraph exports only locally measured card dimensions, tree topology, outer contours, and opaque pseudonym tokens (`n1`, `g1`, `st1`, `z1`, `e1`) as `.lgai.json` (optionally paired with an anonymized wireframe PNG for Vision models, a wireframe SVG, and an AI instruction prompt). Once optimized, the file is validated and re-imported locally to populate all real person records.
-
-**Prerequisites by usage mode:**
-* **Cloud Coding Agent (`Strict Zero-PII` only):** Account for a coding-capable AI service (e.g., Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral, or Cursor); **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) is recommended for large trees.
-* **100 % Local Offline AI (direct in LineageGraph):** Locally installed **Ollama** (`http://127.0.0.1:11434`, local port configurable) with a curated European/US model (e.g., Mistral Small 3.1, Devstral, Gemma 4, Phi-4, or Mistral 7B). For Vision-capable models (e.g., Gemma 4, Mistral Small 3.1), LineageGraph optionally attaches a strictly zero-PII wireframe PNG for visual assessment. The decoupled `.lgai.json` file workflow remains engine-independent and works with any external or local tool.
-* **AI Background Images & Contour Masks (optional):** Local **ComfyUI**, image AIs, or vector graphics tools (e.g., Inkscape) using the exported `.lgai.wireframe.png` / `.lgai.wireframe.svg`.
+**Target zones** define where specific branches should appear on the canvas—for example inside a crest outline, circle, or fan. **Auto-placement** arranges cards cleanly inside those zones without overlaps. Persons added later are placed automatically and collected in the **Reviews** list for verification. **Pins** lock elements you positioned by hand.
 
 #### How do I use it?
-1. Open the right inspector in Design Studio, switch to the **✨ Layout & AI** tab, and click **📤 Export Bundle…** in the **🤖 AI Layout Exchange (Zero-PII)** card.
-2. Keep **Strict Zero-PII (Default)** for external/online AIs, choose the desired dimension rounding (4 px recommended), and toggle companion files (`.lgai.wireframe.png`, `.lgai.wireframe.svg`, and `.lgai.prompt.md`).
-3. Optionally open **👁️ Show Live Payload Preview** and use the built-in self-check search box (searching a real surname returns `0 matches`).
-4. Save the bundle and optimize it externally or locally (e.g., via a coding agent or `optimize_lgai.py`); you can repeat this roundtrip iteratively as many times as needed.
-5. Click **📥 Import AI Layout…**, select the updated `.lgai.json`, review the dry-run validation report (overlaps, contour containment, crossings, protected pins, optional PNG background image), and click **✨ Apply Layout & Populate Real Data**.
-6. **Import PNG Contour Masks as Vector Target Zones:** Inside *Advanced: Import / Export SVG & PNG Contour Masks* in the **✨ Layout & AI** tab, click **🖼️ Import PNG Contour Mask** to locally vectorize any PNG silhouette (alpha transparency or clear light/dark contrast) into a scalable polygon target zone.
+1. **Show target zones:** Open the **Inspector** via **🎯 Zones** in the toolbar. Use **Show target zones** / **Hide target zones** (or the **👁️ Zones** toggle) to display or hide zone outlines.
+2. **Draw a zone:** Under **Drawing tools**, pick a shape:
+   * **Polygon:** Click to place vertices. Click the start point, double-click, or press `Enter` (with 3+ points) to close the shape.
+   * **Circle:** Click the center and drag out the radius.
+   * **Fan:** Click the center and drag out direction and radius for a 90° sector.
+   * Press `Esc` or click **Cancel** to discard; click **Finish** to complete.
+3. **Edit a zone:** Select the zone in **Defined target zones** to show handles on the canvas: drag vertices, edge midpoints (inserts a new vertex), center, radii, or angles. Set a name and adjust **Target fill ratio**, the desired share of the zone area when fitting cards.
+4. **Set priority:** Use **Raise priority** / **Lower priority** to order zones, or **Delete zone** to remove one.
+5. **Assign subtrees:** Under **Subtree mapping**, bind each mounted branch to a specific zone or leave it on **— Automatic —**.
+6. **Run auto-placement:** Under **Constraint solver & auto-placement**, **Solve auto-placement in zone** arranges all cards upright in nested shells inside the zones. **Place newly added entries** positions only newly added persons near their relatives without disturbing the rest of the layout.
+7. **Import and export SVG masks:** Expand **Advanced: Import & export ComfyUI / SVG mask**. Paste an SVG snippet or path and click **Import SVG** to create polygon zones; use **Copy SVG** or **Save SVG** to export all zones as an SVG mask.
+8. **Work through reviews:** Newly auto-placed cards carry a review badge. In the **Reviews** tab (**Open reviews**), focus each card, mark it reviewed (its position stays put), or confirm all at once with **Mark all done**. In the toolbar, **⚠️ … open for review** filters the canvas to only unreviewed cards, and the next button steps through them sequentially. Use the review marker on any card to re-flag it manually.
+9. **Manage pins:** Cards, subtree containers, and connectors can be pinned. The **Pinned elements (Pins)** list in the **Reviews** tab lets you **Unpin** individual items or **Unpin all** without moving them.
 
 #### What is the result?
-All cards, outer shapes, edge waypoints, and optional AI PNG background images appear immediately with real person data in Design Studio. Manually pinned items (`📌`) remain untouched, an automatic Undo snapshot lets you revert with `Ctrl+Z`, and newly added descendants continue to be routed live by the built-in edge router. Sharing the full project via `.lgproj` includes the complete finished design for the recipient (with zero AI setup needed and without exporting your local pseudonym map).
+Your chart follows custom silhouettes while hand-positioned (pinned) elements remain locked during auto-placement and newly added persons are flagged for review instead of disappearing silently.
 
-* **Direct Local AI Execution via Ollama (127.0.0.1):** Under **Settings → 🤖 Local AI**, LineageGraph automatically detects your GPU (VRAM), RAM, and free disk space, groups curated European & US model families with origin flags (EU flag for Mistral AI, US flag for Google **Gemma 4** and Microsoft Phi-4) and variant pill selectors (`E2B`, `E4B`, `12B`, `26B`), dynamically lists all locally installed Ollama models including Vision status, supports pulling custom Ollama tags, and allows safe removal with inline confirmation. Whenever Ollama is reachable on `127.0.0.1` (default port `11434`, configurable locally), Design Studio's **✨ Layout & AI** tab unlocks the **🔒 Direct Local AI** prompt card for iterative natural-language adjustments—optionally enhanced with the anonymized wireframe PNG on Vision models (with automatic text-only fallback; powered by a built-in native Rust tree-silhouette optimizer requiring no Python). External internet or LAN hosts are strictly blocked in code.
-* **Modular Building-Block Workflow (Single Branch → Master):** For very large families, you can first optimize individual branches in isolation (Subtree Mode) via file exchange or direct local AI, and then mount them into the master chart—saved subtree edge waypoints automatically shift in sync with the mounted subtree. When subsequently optimizing the master chart, enable **🧱 Treat embedded subtrees as rigid blocks** in the export dialog or direct local AI card so each pre-optimized branch remains untouched inside and is positioned/scaled only as a whole block in the master.
-* **Lossless Vector Print Export Preserved:** Raster PNG is used exclusively for Ollama Vision / external AI exchange and optional backgrounds. For final **large-format printing (e.g., A0 / posters)**, LineageGraph's graphic exporter continues to produce **lossless vector SVGs** for all cards, typography, connector lines, arrows, line bridges, and target contours.
+---
+
+### 2.4.8 Fine-Tuning: Waypoints, Levels, Docking & Harmonization
+
+#### What does it do?
+Provides precision controls over connector lines, generation levels, sibling groups, and card sizing. Every adjustment can be undone with `Ctrl + Z` and redone with `Ctrl + Y` or `Ctrl + Shift + Z` ([Keyboard Shortcuts](#35-keyboard-shortcut-reference)).
+
+#### How do I use it?
+1. **Shape connectors with waypoints:** Click a connector line to see its routing mode (**A\* Routing** global or **Local**).
+   * **Add a waypoint:** Click and drag on the line to insert a bend point; drag to reposition.
+   * **Remove a waypoint:** Select it and press `Delete` or `Backspace`, or double-click / `Alt` + click it.
+   * **Reset:** Click **Reset waypoints** or double-click the line to restore automatic routing.
+   * **Pin:** Use the pin icon to lock the line against automatic re-routing.
+2. **Trunk and bus handles:** Drag horizontal trunk or bus segments up/down and vertical segments left/right. They snap to alignment guides; hold `Alt` to disable snapping. Double-click a handle to reset it.
+3. **Global routing:** Global **A\* Routing** routes all connectors jointly while respecting **Line padding to cards** and **Parallel line spacing** (under **Zones**, see [Section 2.4.2](#242-sibling-groups-track-routing-and-line-bridges)). The status readout lists routing mode, custom waypoints, and detected bridges.
+4. **Level spacing:** Toggle **▤ Levels** to display the generation grid. Drag a level vertically or adjust the gap above it step by step; click reset (showing pixel delta) to return to default. Sub-levels may overlap intentionally. Controls on a group shift the group and its docked cluster forward or backward by one level.
+5. **Dock and undock groups:** Use the dock buttons on a group to attach it to its left or right neighbor, or undock it from the cluster.
+6. **Split tool:** Activate **✂️ Split** to highlight cut points between cards. Split a group before or after a card, isolate a single card, rejoin split siblings, or group children by spouse (**[I]** / **[II]**). Press `Esc` to exit the tool.
+7. **Hide and restore cards:** Hide individual cards from the current design using the hide action on the card; **👁️ Restore … hidden card(s)** brings them all back. The database record stays intact.
+8. **Card harmonization:** In the **Cards** tab (**Scale & card harmonization**), **Uniform card size across subtrees** keeps card width and profile consistent between master and all subtrees; when off, each subtree can be tuned independently. **Min. name font size (px)** guarantees readable labels even in dense layouts.
+
+#### What is the result?
+You obtain a clean, hand-tuned chart whose manual refinements stay preserved across future recalculations when pinned.
 
 ---
 
@@ -638,6 +718,9 @@ Imports family records from other genealogy software (such as Ahnenblatt, Ancest
    * **Create New Project (Separate Tree):** Leaves your active tree untouched and creates a new tree named after the file.
    * **Completely Replace Active Tree:** Clears all records in the active tree and imports the file cleanly.
 4. Confirm your choice.
+
+> [!WARNING] No automatic backup when replacing
+> Before importing in **Completely Replace Active Tree** mode, LineageGraph does **not** create an automatic backup; existing records are permanently lost. Create a manual snapshot first via **⚙️ Settings** → **Create Backup Now** ([Section 1.6](#16-storage-location-network-drives-backups--date-format)). **Create New Project** mode carries no such risk.
 
 #### What is the result?
 All individuals, families (including unmarried partnerships), parent-child links (including pedigree types), alternate names, structured events, negative assertions (`NO`), associations, external IDs, restriction flags (`RESN`), and notes are imported completely.
@@ -669,8 +752,14 @@ In the [3-Way Merge](#glossar-3-wege-merge), you retain full field-by-field cont
 2. In the comparison table, view your current database value on the left and the imported value on the right.
 3. Toggle each field between **DB** and **Import**.
 4. Use bulk actions such as *Adopt All Import Values* to speed up review. *(Note: Records flagged as **Locked (`RESN: LOCKED`)** in your database default all fields to **DB** and are automatically protected from bulk adoption.)*
-5. Deselect any new persons you do not wish to import.
-6. Click **Execute Merge Now**.
+5. **Extra attributes & notes:** Choose how additional fields (e.g. occupation, religion, notes) are handled: **Keep DB** protects your existing data, **Overwrite (Default)** replaces them with the imported values, and **Append** adds the imported values alongside your existing ones. For **Locked** records, this defaults to **Keep DB**.
+6. **Fix a false match:** If the wizard mistakenly matched two different people, click **Unlink match (add as new)** to create the imported person as a new record instead.
+7. Deselect any new persons you do not wish to import. **Select all new persons** re-selects them all.
+8. **Back up first:** The 3-Way Merge does **not** create an automatic backup. Create a manual backup first via **⚙️ Settings** → **Create Backup Now** ([Section 1.6](#16-storage-location-network-drives-backups--date-format)).
+9. Click **Execute Merge Now**.
+
+> [!WARNING] No automatic backup during the 3-Way Merge
+> Unlike merging two individual records ([Section 2.7.6](#276-database-cleanup--selective-person-merge)), LineageGraph does **not** create an automatic safety snapshot before executing a **3-Way Merge**. Back up your tree manually with **Create Backup Now** beforehand.
 
 #### What is the result?
 The merge executes atomically inside a single transaction, and a summary reports updated persons, new records, and protected parent relationships.
@@ -788,7 +877,7 @@ The **2+1 model** strictly separates generated data from your own prose:
 4. Open **⚙️ Appearance & Text Mask** to select a preset or customize layout, name formatting rules, fields, indexes, and optional AST masks—every option in this modal is documented in [Section 2.6.5.1](#2651-appearance--text-mask-latex-in-detail).
 5. **Sync book directory (recommended):** Choose your project folder:
    * LineageGraph automatically detects any existing (even renamed) master `.tex` file. If none exists yet, create one under a custom filename via **Initialize Starter Project (Master `.tex`)…**.
-   * Run **Sync to `export/`**: new or updated files under `export/` are written (with optional cleanup of obsolete `stamm_*.tex` files), while your master `.tex` file and `texte/intros/` remain untouched. Alternatively, export a standalone one-shot bundle.
+   - Run **Sync to `export/`**: new or updated files under `export/` are written (with optional cleanup of obsolete `stamm_*.tex` files), while your master `.tex` file and `texte/intros/` remain untouched. For safety, LineageGraph writes exclusively to valid `.tex` files inside the selected target folder. Alternatively, export a standalone one-shot bundle.
 
 #### What is the result?
 A cleanly structured, endlessly updatable LaTeX book project: after adding new ancestors to your database, simply re-sync `export/` and recompile your PDF.
@@ -954,7 +1043,7 @@ Lets you customize heuristic thresholds and choose which online archives appear 
 2. Adjust thresholds:
    * **Maximum age for presumed death:** Default `110` years.
    * **Minimum interval for child gap:** Default `3.5` years.
-3. Toggle research portals (with transparent access badges: 🟢 *Free / Open Access*, 🟡 *Free Account*, 🔴 *Subscription*, 🔵 *Freemium*) or click **↺ Reset to Default**.
+3. Toggle research portals (with transparent access badges: 🟢 *Free / Open Access*, 🟡 *Free Account*, 🔴 *Subscription*, 🔵 *Freemium*), narrow the list with **Search portals...** and the filter pills (**All**, **Free**, **Account**, **Freemium**, **Subscription**), or click **↺ Reset to Default**.
 
 ---
 
@@ -1037,6 +1126,170 @@ You gain immediate quantitative insight into historical family patterns and can 
 
 ---
 
+## 2.9 AI Integration: AI Layout, MCP Server, Suggestion Basket & Local AI
+
+LineageGraph supports three ways to integrate AI tools. All three share one core rule: **your personal data never leaves your computer unprotected, and no AI can ever modify your core records without your explicit approval.**
+
+| Path | Purpose | Section |
+| :--- | :--- | :--- |
+| **AI Layout Exchange** | Arrange large family trees in Design Studio inside custom outer shapes | [2.9.1](#291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes) |
+| **Local AI (Ollama)** | Run AI models completely locally on your own computer | [2.9.2](#292-setting-up-local-ai-ollama) |
+| **MCP Server** | Let AI assistants analyze gaps, duplicates, and drafts safely | [2.9.3](#293-mcp-server-client-profiles--tools) to [2.9.6](#296-access-log-audit-log--emergency-stop) |
+
+### 2.9.1 AI Layout Exchange (Zero-PII) for Large Trees & Outer Shapes
+
+#### What does it do?
+Enables AI-assisted placement of very large family trees (300–1,000+ persons across multiple branches) into predefined or AI-generated outer shapes (such as one or several differently sized tree silhouettes) using external or local AI tools—**without exposing personal data**. In the default *Strict Zero-PII* mode, LineageGraph exports only locally measured card dimensions, tree topology, outer contours, and opaque pseudonym tokens (`n1`, `g1`, `st1`, `z1`, `e1`) as `.lgai.json` (optionally paired with an anonymized wireframe PNG for Vision models, a wireframe SVG, and an AI instruction prompt). Once optimized, the file is validated and re-imported locally to populate all real person records.
+
+**Prerequisites by usage mode:**
+* **Cloud Coding Agent (`Strict Zero-PII` only):** Account for a coding-capable AI service (e.g., Claude, ChatGPT/Codex, Gemini/Antigravity, Mistral, or Cursor); **Python 3.10+** (`shapely`, `networkx`, `numpy`, `scipy`) is recommended for large trees.
+* **100 % Local Offline AI (direct in LineageGraph):** Locally installed **Ollama** (`http://127.0.0.1:11434`, local port configurable) with a curated European/US model (e.g., Mistral Small 3.1, Devstral, Gemma 4, Phi-4, or Mistral 7B). For Vision-capable models (e.g., Gemma 4, Mistral Small 3.1), LineageGraph optionally attaches a strictly zero-PII wireframe PNG for visual assessment. The decoupled `.lgai.json` file workflow remains engine-independent and works with any external or local tool.
+* **AI Background Images & Contour Masks (optional):** Local **ComfyUI**, image AIs, or vector graphics tools (e.g., Inkscape) using the exported `.lgai.wireframe.png` / `.lgai.wireframe.svg`.
+
+#### How do I use it?
+1. Open the left inspector in Design Studio, switch to the **✨ Layout & AI** tab, and click **📤 Export Bundle…** in the **🤖 AI Layout Exchange (Zero-PII)** card.
+2. Keep **Strict Zero-PII (Default)** for external/online AIs, choose the desired dimension rounding (4 px recommended), and toggle companion files (`.lgai.wireframe.png`, `.lgai.wireframe.svg`, and `.lgai.prompt.md`).
+3. Optionally open **👁️ Show Live Payload Preview** and use the built-in self-check search box (searching a real surname returns `0 matches`). Click **Re-roll tokens** to clear the document's local pseudonym map and generate fresh pseudonyms on the next export.
+4. Save the bundle and optimize it externally or locally (e.g., via a coding agent or `optimize_lgai.py`); you can repeat this roundtrip iteratively as many times as needed.
+5. Click **📥 Import AI Layout…**, select the updated `.lgai.json`, review the dry-run validation report (overlaps, contour containment, crossings, protected pins, optional PNG background image), and click **✨ Apply Layout & Populate Real Data**.
+6. **Import PNG Contour Masks as Vector Target Zones:** Inside *Advanced: Import / Export SVG & PNG Contour Masks* in the **✨ Layout & AI** tab, click **🖼️ Import PNG Contour Mask** to locally vectorize any PNG silhouette (alpha transparency or clear light/dark contrast) into a scalable polygon target zone.
+
+#### What is the result?
+All cards, outer shapes, edge waypoints, and optional AI PNG background images appear immediately with real person data in Design Studio. Manually pinned items (`📌`) remain untouched, an automatic Undo snapshot lets you revert with `Ctrl+Z`, and newly added descendants continue to be routed live by the built-in edge router. Sharing the full project via `.lgproj` includes the complete finished design for the recipient (with zero AI setup needed and without exporting your local pseudonym map).
+
+* **Direct Local AI Execution via Ollama (127.0.0.1):** Setup, hardware detection, and model selection are detailed in [Section 2.9.2](#292-setting-up-local-ai-ollama). Whenever Ollama is reachable locally, Design Studio's **✨ Layout & AI** tab unlocks the **🔒 Direct Local AI** prompt card for iterative natural-language adjustments—optionally enhanced with the anonymized wireframe PNG on Vision models (with automatic text-only fallback; no Python required). External internet or LAN hosts are strictly blocked in code.
+* **Modular Building-Block Workflow (Single Branch → Master):** For very large families, you can first optimize individual branches in isolation (Subtree Mode) via file exchange or direct local AI, and then mount them into the master chart—saved subtree edge waypoints automatically shift in sync with the mounted subtree. When subsequently optimizing the master chart, enable **🧱 Treat embedded subtrees as rigid blocks** in the export dialog or direct local AI card so each pre-optimized branch remains untouched inside and is positioned/scaled only as a whole block in the master.
+* **Lossless Vector Print Export Preserved:** Raster PNG is used exclusively for Ollama Vision / external AI exchange and optional backgrounds. For final **large-format printing (e.g., A0 / posters)**, LineageGraph's graphic exporter continues to produce **lossless vector SVGs** for all cards, typography, connector lines, arrows, line bridges, and target contours.
+
+---
+
+### 2.9.2 Setting Up Local AI (Ollama)
+
+#### What does it do?
+Lets you run AI models completely on your own computer using the free **Ollama** engine. The connection is technically restricted to loopback (`127.0.0.1`): LineageGraph blocks any internet or LAN endpoints. Local AI powers direct layout optimization ([Section 2.9.1](#291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes)) and **Local (Ollama)** MCP client profiles ([Section 2.9.3](#293-mcp-server-client-profiles--tools)).
+
+#### How do I use it?
+1. Open **⚙️ Settings** → **Local AI**.
+2. **Check hardware:** Under **Hardware Detection & Recommendation**, LineageGraph shows your GPU (VRAM), RAM, and free disk space for models. Click **Re-check** to refresh. Under about 6 GB of dedicated VRAM, local models run slower on the CPU.
+3. **Provide Ollama:** Under **Ollama (local on 127.0.0.1)**, click **Check Connection**. If unreachable, click **Start Ollama now**, install via **Install Ollama via winget** (with confirmation), or open the official download page. Use **Default (:11434)** to reset the port.
+4. **Choose & pull a model:** The **Curated Model Catalog (EU & US)** shows models with origin flags, variant selectors, **Fits hardware** / **VRAM tight** hints, and **Recommended** badges. Click **Pull** to download (cancelable via **Cancel download**); if free disk space is insufficient (model size + 2 GB buffer), a notice appears. You can also pull custom tags via **Pull custom Ollama model**; if a tag appears to come from outside Europe/US, a warning is shown.
+5. **Activate a model:** Pick the desired model under **Active Local Model** or click **Use** next to any installed model. Remove unused models with **Delete selected model locally** after confirmation.
+
+#### What is the result?
+The selected model becomes available in Design Studio's **🔒 Direct Local AI** panel ([Section 2.9.1](#291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes)) and for local MCP client profiles. If Ollama is offline, decoupled file exchange remains available.
+
+---
+
+### 2.9.3 MCP Server, Client Profiles & Tools
+
+#### What does it do?
+The **MCP Server** is an optional interface letting an AI assistant (such as Claude Desktop or Antigravity) analyze your family tree: find gaps, check plausibility, spot duplicates, or prepare chronicle drafts. It enforces a strict security model:
+* **Off by default.** No network port is open until you start it manually.
+* **Local only.** The server binds exclusively to your own computer (`127.0.0.1`).
+* **Profile & token required.** Every client gets its own profile and access token. Profiles and tokens are stored outside your family tree database, so they never enter backups, `.lgproj` bundles, or shared network folders.
+* **Core data is never directly writable.** Every AI change proposal lands in the **AI Suggestion Basket** ([Section 2.9.5](#295-ai-suggestion-basket-human-in-the-loop)).
+
+#### How do I use it?
+1. Open **⚙️ Settings** → **MCP Server**.
+2. **Create a profile:** Under **Create New Client Profile**, enter a name (e.g. *Claude Desktop / Antigravity*), pick **Cloud-safe** (online service) or **Local (Ollama)**, and enable only the needed capabilities:
+   * **Write design layout**
+   * **Append research hints**
+   * **Staging proposals (`ai_draft`)**
+   * **Local media/scans (Tier 3 only)**
+   Click **Create Profile**. The data exposure level is governed by the [Privacy Tiers](#294-privacy-tiers-tier-0-to-tier-3).
+3. **Save the token:** The **One-Time Token** is displayed only once and never stored in plaintext. Click **Copy Token** immediately, or use **Copy mcpServers JSON** for your client configuration. If lost, click **Rotate Token** to issue a new token and invalidate the old one.
+4. **Start the server:** Set **Port (127.0.0.1)** (≥ 1024) and click **Start MCP Server** (requires at least one active profile). **Start automatically on app launch** defaults to *off*.
+5. **Monitor status:** While running, the header shows a green **MCP active (:Port)** pill. Clicking it opens MCP Settings; **Stop** shuts the server down.
+6. **Manage profiles:** Profiles can be disabled, edited, or deleted in two steps (**Confirm Delete**).
+
+**What can an AI assistant do?** The summary below groups available tasks by domain. What a client may actually access depends on its profile, capabilities, and privacy tier.
+
+| Domain | Task | Effect on your data |
+| :--- | :--- | :--- |
+| Design Studio | List designs, fetch anonymized layout envelope and wireframe image | read-only |
+| Design Studio | Validate a layout solution (dry run) and apply it | apply requires **Write design layout** |
+| Overview | Anonymized tree summary statistics | read-only |
+| Research | List open gaps and isolated branches without real names | read-only |
+| Research | Append a research hint to an existing task (tagged as AI draft; existing notes remain untouched) | requires **Append research hints** |
+| Quality | Plausibility scan for biological/chronological contradictions; find probable name duplicates | read-only |
+| Kinship | Find the shortest relationship path between two persons | read-only |
+| Staging | Submit extracted records (e.g. church-book transcriptions), field fixes, and duplicate pairs; list own proposals | stored in suggestion basket; requires **Staging proposals** |
+| Chronicle | List branches and branch dossiers for biographies; submit chapter drafts | drafts go to suggestion basket only; existing `.tex` files are never overwritten |
+| Media | List metadata and contents of local scans | **Local (Ollama)** profiles on **Tier 3** with **Local media/scans** only |
+
+#### What is the result?
+Your AI client connects locally and receives only what its profile allows. Every request is recorded in the [Access Log](#296-access-log-audit-log--emergency-stop).
+
+---
+
+### 2.9.4 Privacy Tiers (Tier 0 to Tier 3)
+
+#### What does it do?
+Each client profile is assigned a **privacy tier** controlling how much data an AI assistant may see. Instead of real names, the AI receives stable **pseudonym tokens** (e.g. `p1`, `f1`, `b1`) that can only be mapped back to real persons inside your local database.
+
+| Tier | Contents | Available for |
+| :--- | :--- | :--- |
+| **Tier 0 · Zero-PII** | Layout structure, card sizes, and anonymous tokens only (Design Studio) | Cloud-safe and local profiles |
+| **Tier 1 · Anonymized** | Aggregated metrics without names, places, exact dates, notes, or media | Cloud-safe and local profiles |
+| **Tier 2 · Pseudonymized** | Persons and families with pseudonyms; no real names, day-level dates, or notes; coarse region only | Cloud-safe and local profiles |
+| **Tier 2b · Historical** | Clear data exclusively for long-deceased or very old persons; no notes and no restricted records | Cloud-safe profiles **with explicit opt-in only**, plus local profiles |
+| **Tier 3 · Local Full** | Full read access to your local data, optionally including media and scans | **Local (Ollama)** profiles only |
+
+#### How do I use it?
+1. Choose the tier when creating or editing a profile ([Section 2.9.3](#293-mcp-server-client-profiles--tools)).
+2. For a Cloud-safe profile on **Tier 2b**, confirm the **explicit opt-in**. It releases historical clear data for this profile (birth more than 110 years ago or death more than 30 years ago, with no notes and no `RESN` restriction). The profile cannot be saved without confirmation.
+
+> [!IMPORTANT] Restriction flags always apply
+> Persons marked **Private** or **Confidential** ([Section 2.1.6](#216-audit-proof-change-tracking)) as well as persons for whom legal retention periods have not clearly expired (living, recently deceased, or ambiguously dated individuals) remain hidden from Cloud-safe profiles. Even locally, private/confidential records stay protected by default. Classification is deliberately conservative and does not replace legal advice.
+
+#### What is the result?
+An AI sees at most what the selected tier permits. Every entry in the access log records how many records were returned and how many were held back.
+
+---
+
+### 2.9.5 AI Suggestion Basket (Human-in-the-Loop)
+
+#### What does it do?
+Every change proposal submitted by an AI is initially stored as an **unreviewed draft** in the **AI Suggestion Basket**. Your core records change only after you explicitly approve an item. Every entry carries the **AI draft (unreviewed)** badge.
+
+Four proposal types exist:
+* **Transcription Extract:** person records extracted from sources (e.g. church books).
+* **Field Correction:** proposed change for a single field on a person or family.
+* **Duplicate Candidate:** two entries that likely represent the same person.
+* **Chronicle Draft:** text draft for a chapter of your family book.
+
+#### How do I use it?
+1. Open proposals appear as the **AI Suggestion Basket (n)** badge in the header. Click it to open **AI Suggestion Basket (Human-in-the-Loop)**.
+2. Review each item. For corrections, the diff table shows **Target Field**, **Current**, and **Proposed**.
+3. Decide:
+   * **Accept:** Applies the change and updates the record's last-modified timestamp ([Section 2.1.6](#216-audit-proof-change-tracking)).
+   * **Reject:** Discards the proposal without touching your data.
+   * **Open in Merge Dialog:** For duplicate candidates, opens the merge mask ([Section 2.7.6](#276-database-cleanup--selective-person-merge)) so you can merge selectively.
+
+> [!NOTE] Locked records
+> If the target record carries the **Locked** write-protection flag, the dialog displays a warning and blocks acceptance. Unlock it deliberately first if you wish to apply the change ([Section 2.1.6](#216-audit-proof-change-tracking)).
+
+#### What is the result?
+You keep full control: nothing an AI proposes alters your dataset without explicit approval. Approved chronicle drafts can be copied into your chapter introductions ([Section 2.6.5](#265-generating-print-ready-book-chronicles-with-latex)).
+
+---
+
+### 2.9.6 Access Log (Audit Log) & Emergency Stop
+
+#### What does it do?
+LineageGraph logs every access from an MCP client locally and lets you shut down the server instantly at any time.
+
+#### How do I use it?
+1. **Inspect accesses:** In the **MCP Server** tab, **Local Access Log (Audit Log)** lists **Timestamp**, **Client**, **Tool**, **Tier**, **Returned / Protected**, and **Status**. Click **Refresh** to reload.
+2. **Export:** Save the log to disk as JSON or CSV.
+3. **Clear:** Click **Clear** and then **Confirm Clear** to remove all entries.
+4. **Stop:** **Stop** closes the port. **Stop MCP (Emergency Stop)** terminates the server immediately and disables auto-start.
+
+#### What is the result?
+You can audit exactly which client received which data at any time and revoke access immediately. For the complete end-to-end workflow, see [Section 4.6](#46-ai-assistance-via-mcp-server-and-suggestion-basket).
+
+---
+
 # Chapter 3: Practical Tips, Safeguards & Best Practices
 
 ## 3.1 The Two-Step Safeguard Against Data Loss
@@ -1044,6 +1297,9 @@ Deleting a family tree accidentally could wipe out years of research. LineageGra
 1. **Two separate hurdles:** A family tree is never deleted with a single click—you must explicitly confirm in two consecutive dialogs.
 2. **Cancel takes priority (Autofocus):** In both dialogs, **Cancel** is highlighted and focused by default so pressing `Enter` or `Space` by reflex immediately cancels.
 3. **Isolated storage:** Each family tree lives in its own `.db` file; deleting one never affects any other tree.
+
+> [!WARNING] Limits of automatic backups
+> Automatic safety backups are created only before deleting persons or branches (**Pre-Delete**), before merging individual records (**Pre-Merge**), and before restoring a backup (**Pre-Restore**). **No** automatic backup is created before a **GEDCOM import in "Completely Replace Active Tree" mode** or before a **3-Way Merge**. Always run **Create Backup Now** first ([Section 1.6](#16-storage-location-network-drives-backups--date-format)). Furthermore, a tree currently open on another computer on the network cannot be deleted ([Section 1.6.1](#161-network-drives--multi-user-collaboration)).
 
 ---
 
@@ -1056,7 +1312,7 @@ When entering data manually, a slip of the mouse can happen easily—accidentall
 
 ## 3.3 Safe Handling of Person Matches During a Merge
 When merging new GEDCOM data into an existing tree, follow these best practices:
-* **Back up first:** Export a GEDCOM backup or create a tree backup before running a large merge.
+* **Back up first:** The 3-Way Merge does not create an automatic backup. Create a manual snapshot with **Create Backup Now** and optionally export a GEDCOM backup before running a large merge.
 * **Use the Conflicts filter:** Filter by *Conflicts Only* first and inspect differing dates or places carefully to decide which source is more reliable.
 * **Welcome additions:** Empty fields in your database are filled automatically from the import without risking existing records.
 
@@ -1073,6 +1329,254 @@ When merging new GEDCOM data into an existing tree, follow these best practices:
 3. **Sharing Results:**
    * For effortless family sharing: generate an **Interactive HTML Chronicle**—relatives can browse on any phone or computer without installing anything.
    * For milestone birthdays or reunions: design a crest poster in **Design Studio** and export high-resolution **PNG** or **SVG** artwork for printing.
+
+---
+
+## 3.5 Keyboard Shortcut Reference
+
+All keyboard shortcuts in LineageGraph at a glance. On macOS, `⌘` replaces `Ctrl`. Inside text inputs, Design Studio undo/redo shortcuts are intentionally inactive so normal typing is unaffected.
+
+### Design Studio
+
+| Shortcut | Action | See |
+| :--- | :--- | :--- |
+| `Ctrl + Z` | Undo last edit | [2.4.5](#245-creating-opening-saving-and-sharing-design-states) |
+| `Ctrl + Y` or `Ctrl + Shift + Z` | Redo undone edit | [2.4.5](#245-creating-opening-saving-and-sharing-design-states) |
+| `Esc` | Cancel active zone drawing / exit drawing tool; clear waypoint selection; exit Split tool; otherwise clear selection | [2.4.7](#247-target-zones-auto-placement--reviews), [2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization) |
+| `Enter` | Finish polygon target zone (3+ points) | [2.4.7](#247-target-zones-auto-placement--reviews) |
+| `Delete` or `Backspace` | Delete selected waypoint | [2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization) |
+| `Alt` + click card in subtree container | Select single card instead of container | [2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs) |
+| `Alt` + drag | Move single card inside subtree container; disable snapping while dragging connector handles | [2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs), [2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization) |
+| `Alt` + click waypoint | Remove waypoint | [2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization) |
+| Double-click | Close polygon; reset waypoints/handles; open subtree in isolated studio | [2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs), [2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization) |
+
+### Dialogs (Modals)
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Esc` | Closes or cancels the open dialog (e.g. delete tree/person, merge picker, person merge, Settings, **What's New**). Blocked while an update download is in progress. |
+| `Enter` / `Space` | Triggers the focused button—in delete dialogs this is always **Cancel** ([Section 3.1](#31-the-two-step-safeguard-against-data-loss)). |
+| `Arrow Up` / `Arrow Down`, `Home` / `End` | Navigate the language selector ([Section 2.3.5](#235-switching-languages-german--english--french--portuguese)); `Enter` selects, `Esc` closes. |
+| `Esc` while dragging a table column | Cancels column reordering ([Section 2.3.1](#231-using-the-interactive-data-table)). |
+
+### User Guide Window
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl + F` | Focuses the **Search User Guide** input and selects its text |
+| `Enter` | Next match |
+| `Shift + Enter` | Previous match |
+| `Esc` in search input | Clears the search |
+
+> [!NOTE] Note about `F5`
+> `F5` (*Build & View*) and `Ctrl + Click` are shortcuts of your TeX editor, not LineageGraph ([Section 2.6.5.2](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)). Inside the User Guide window, use the toolbar controls for font size, Table of Contents, guide language, and **Print / PDF**.
+
+---
+
+# Chapter 4: Practical Workflows (End-to-End Procedures)
+
+Chapters 1 through 3 explain each feature individually. This chapter shows how to combine multiple features into complete end-to-end workflows without repeating button-level instructions; links jump straight to the relevant reference sections.
+
+| Workflow | Typical scenario |
+| :--- | :--- |
+| [4.1 Data Cleanup After a GEDCOM Import](#41-data-cleanup-after-a-gedcom-import) | You imported an external or legacy GEDCOM file and want a verified dataset. |
+| [4.2 Modular Multi-Volume Family Book](#42-modular-multi-volume-family-book) | You are planning a printed book spanning several lineages or volumes. |
+| [4.3 Collaborative Research on a Network](#43-collaborative-research-on-a-network) | Multiple people maintain the same tree on a NAS or file server. |
+| [4.4 From Dataset to Wall Poster](#44-from-dataset-to-wall-poster) | You want a print-ready chart with a crest for a family reunion. |
+| [4.5 AI-Assisted Layout for Large Trees (Zero-PII)](#45-ai-assisted-layout-for-large-trees-zero-pii) | A very large dataset should be fitted into an outer shape without exposing personal data. |
+| [4.6 AI Assistance via MCP Server and Suggestion Basket](#46-ai-assistance-via-mcp-server-and-suggestion-basket) | An AI assistant should detect gaps, duplicates, and issues without modifying core records directly. |
+
+---
+
+## 4.1 Data Cleanup After a GEDCOM Import
+
+### Goal & Use Case
+Importing a GEDCOM file from another program or relative often introduces duplicates, disconnected subtrees, inconsistent spellings, implausible links, and missing vital dates. This workflow takes you from safe import through cleanup to a verified, protected, and backed-up dataset.
+
+### Involved Modules & Prerequisites
+- **Import Wizard** and **3-Way Reconciliation** ([Section 2.5](#25-gedcom-import--3-way-data-reconciliation))
+- **Research** with Gap Finder and Island Finder ([Section 2.7](#27-research-assistant--gap-finder))
+- **Table** in Edit Mode and **Details Panel** ([Section 2.1.2](#212-bulk-table-editing-in-edit-mode), [Section 2.3.3](#233-the-entry-details-panel-inspector))
+- **Statistics**, **Quality & Structure** tab ([Section 2.8](#28-statistics--genealogical-analytics))
+- **Settings** for backups and root ancestors ([Section 1.6](#16-storage-location-network-drives-backups--date-format), [Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches))
+- Prerequisite: your `.ged`, `.gedcom`, or `.gdz` file is available locally and you know whether it represents a standalone dataset or an update to an existing tree.
+
+### Step-by-Step Workflow
+1. **Back up the starting state:** Create a snapshot via **⚙️ Settings** → **Storage & Data** → **Create Backup Now** ([Section 1.6](#16-storage-location-network-drives-backups--date-format)), and optionally export a GEDCOM copy ([Section 2.6.1](#261-exporting-gedcom-subsets)).
+   * *Note:* Automatic backups run only for deletions, individual person merges, and restores. Neither **Completely Replace Active Tree** nor **Execute Merge Now** creates an automatic backup.
+2. **Choose import mode:** Click **Import GEDCOM File** ([Section 2.5.1](#251-importing-gedcom-files-new-project-vs-replace)).
+   * For a standalone external dataset, pick **Create New Project (Separate Tree)** so your existing tree remains untouched while you clean up.
+   * For an updated version of an existing tree, pick **Merge into Active Tree (Update / Merge)** and continue with step 3.
+3. **Review differences instead of blindly accepting (merge only):** After **Load Comparison & Preview...**, review **Conflicts Only** and **New Persons** first ([Section 2.5.2](#252-the-smart-reconciliation-wizard-staging--matching), [Section 2.5.3](#253-differential-3-way-merge-with-conflict-resolution)). Decide field by field between **DB** and **Import**, choose how extra attributes and notes are handled (**Keep DB**, **Overwrite**, or **Append**), and unlink false matches with **Unlink match (add as new)**.
+   * *Note:* Records marked **Locked** default to **DB** and are skipped by bulk adoption ([Section 2.1.6](#216-audit-proof-change-tracking)). Lock verified records before merging.
+4. **Set root ancestors:** Define the earliest founding ancestors of the imported dataset as root ancestors so Henry codes, generations, and branch filters are available ([Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches), [Section 2.2.2](#222-understanding--calculating-the-henry-numbering-system)).
+5. **Resolve isolated branches:** Open **🔬 Research** → **🏝️ Isolated Branches & Islands** ([Section 2.7.5](#275-detecting-and-analyzing-isolated-branches-island-finder)) and work through **💡 With Suggestions**:
+   * **🔀 Duplicate:** Merge via **🔀 Merge...** ([Section 2.7.6](#276-database-cleanup--selective-person-merge)).
+   * **🌿 Kinship:** Link the island directly as parent, child, or partner.
+   * **Intentionally separate fragments:** Mark as **Intentionally separate** or **Ignored**.
+   * True junk entries: delete with **🗑️ Delete Branch**.
+   * *Note:* Every merge and deletion automatically creates a **Pre-Merge** or **Pre-Delete** backup in Settings.
+6. **Fix implausible links and IDs:** Correct errors in **Table** Edit Mode ([Section 2.1.2](#212-bulk-table-editing-in-edit-mode)) and the **Details Panel** ([Section 2.1.3](#213-assigning-parents--circular-reference-protection), [Section 2.1.4](#214-maintaining-marriages-partnerships-and-divorces), [Section 2.1.5](#215-assigning-children-and-unlinking-family-connections)).
+   * *Note:* ID validation checks GEDCOM format and uniqueness live; circular parent links, self-links, and duplicate parent/child assignments are rejected.
+7. **Expose gaps:** Open the Gap Finder ([Section 2.7.1](#271-automatic-gap-detection--genealogical-heuristics)), adjust thresholds if needed ([Section 2.7.4](#274-configuring-thresholds--research-portals-settings)), and set statuses (**In Research**, **Completed**, **Ignored**) in each dossier ([Section 2.7.3](#273-person-centered-research-dossier-gap-matrix--batch-actions)).
+8. **Verify quality:** Check completeness and implex analysis under **📊 Statistics** → **Quality & Structure**; use drilldowns to jump directly to weak records.
+9. **Lock verified entries & back up:** Mark verified records as **Locked**, click **Recalculate Henry Codes** if children's birth dates changed, and run **Create Backup Now**.
+
+### Overall Result
+You obtain a deduplicated, connected, and verified family tree with valid IDs and up-to-date Henry codes. Remaining gaps are tracked as prioritized research tasks, verified records are protected, and a backup captures the clean baseline for [4.2](#42-modular-multi-volume-family-book), [4.4](#44-from-dataset-to-wall-poster), and any export in the **Export Center** ([Section 2.6](#26-export-center--chronicle-publishing)).
+
+---
+
+## 4.2 Modular Multi-Volume Family Book
+
+### Goal & Use Case
+For family histories spanning multiple main lines published as printed books: one volume per root ancestor, each organized into branch chapters with custom introductions. The result is an updatable LaTeX project that cleanly separates your prose from generated genealogical data.
+
+### Involved Modules & Prerequisites
+- **Settings**, **Tree & Probands** tab ([Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches))
+- **Research** and **Statistics** to gauge branch readiness ([Section 2.7](#27-research-assistant--gap-finder), [Section 2.8](#28-statistics--genealogical-analytics))
+- **Design Studio** subtree designs, optionally used as book source ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states), [Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs))
+- **Export Center**, **Print Format (LaTeX)** tab ([Section 2.6.5](#265-generating-print-ready-book-chronicles-with-latex))
+- Prerequisite: clean dataset ([4.1](#41-data-cleanup-after-a-gedcom-import)), a TeX distribution, and a TeX editor ([Section 2.6.5.2](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)).
+
+### Step-by-Step Workflow
+1. **Define volumes:** Pick which founding ancestors become separate volumes and register them under **Tree & Probands** via **Set & Calculate** ([Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches)). Assign clear names, short codes, and colors.
+2. **Define chapters as branches:** Create branches and sub-branches beneath each root ancestor using **Quick create by generation** or **Define this branch** in the **Details Panel** ([Section 2.3.3](#233-the-entry-details-panel-inspector)).
+   * *Note:* Removing a root ancestor later offers keeping its branches as **orphaned** (recommended). Branch editing is read-only in **Free View**.
+3. **Verify numbering:** Check [Henry codes](#glossar-henry-system) in the **Table** ([Section 2.2.2](#222-understanding--calculating-the-henry-numbering-system)) and inspect each chapter with the **Branch Filter** ([Section 2.3.1](#231-using-the-interactive-data-table)).
+4. **Assess chapter readiness:** Compare branches in **📊 Statistics** → **Quality & Structure** and close priority gaps per branch in **🔬 Research** ([Section 2.7.1](#271-automatic-gap-detection--genealogical-heuristics)).
+5. **Optional: shape chapters in Design Studio:** Export central branches as subtree designs ([Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs)), save the state ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)), and select it as the LaTeX data source.
+6. **Configure data source per volume:** In **Print Format (LaTeX)** → **Data Source & Lineage**, pick the volume's root ancestor (or saved design), lineage policy, and generation depth ([Section 2.6.5](#265-generating-print-ready-book-chronicles-with-latex)). Settings are stored per root ancestor.
+7. **Standardize appearance:** Create one custom template under **⚙️ Appearance & Text Mask** ([Section 2.6.5.1](#2651-appearance--text-mask-latex-in-detail)) and reuse it across every volume. Enable person/place indexes, **branch continuation references**, and **implex references** so cross-links stay navigable.
+8. **Initialize book folder per volume:** Pick a dedicated **book project folder** per volume, generate a compilable master file via **Initialize Starter Project (Master `.tex`)…**, and create chapter intro files under **Branches & Sub-Branches**.
+9. **Sync:** Run **Sync to `export/`** (or the one-shot bundle).
+   * *Note:* Sync writes exclusively inside `export/`; your master file and `texte/intros/` are never overwritten.
+10. **Typeset PDF:** Open the master file in your TeX editor and compile as described in [Section 2.6.5.2](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio).
+11. **Iterate:** Update the tree database and re-run only steps 9 and 10; prefaces and intros remain intact.
+
+### Overall Result
+Each volume has its own one-click-updatable LaTeX project with branch chapters, introductions, indexes, and cross-references. Central branches supply consistent names, codes, and colors across Table, Canvas, Design Studio, Statistics, Research, HTML, and LaTeX exports. Companion outputs include an [Interactive HTML Chronicle](#263-interactive-html-chronicle-for-web-browsers) and a [wall poster](#44-from-dataset-to-wall-poster).
+
+---
+
+## 4.3 Collaborative Research on a Network
+
+### Goal & Use Case
+Multiple family members or researchers maintain the same tree from different computers (e.g. a NAS or Windows SMB share). This workflow covers setup, task division, conflict handling, backups, and sharing.
+
+### Involved Modules & Prerequisites
+- **Settings**, **Storage & Data** tab ([Section 1.6](#16-storage-location-network-drives-backups--date-format), [Section 1.6.1](#161-network-drives--multi-user-collaboration))
+- **Research**: gap matrix, dossiers, and Island Finder ([Section 2.7](#27-research-assistant--gap-finder))
+- **Table** and **Design Studio** conflict banners ([Section 2.1.2](#212-bulk-table-editing-in-edit-mode), [Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states))
+- **Export Center** for contributors without network access ([Section 2.6](#26-export-center--chronicle-publishing))
+- Prerequisite: a writable shared folder and a reliable LAN or VPN.
+
+### Step-by-Step Workflow
+1. **Provide the share (first computer):** Enter the mapped drive or UNC path in **Storage & Data** and choose **Move data** or **Copy data** ([Section 1.6.1](#161-network-drives--multi-user-collaboration)). Back up first ([Section 1.6](#16-storage-location-network-drives-backups--date-format)).
+   * *Note:* **Move data** is allowed only while no other instance is active in the previous folder.
+2. **Join additional computers:** Select the same path using **Switch directory only**.
+3. **Set display names:** Give every participant a unique **Display Name for Multi-User Sync** so **Parallel active** clearly identifies who is working where.
+4. **Assign responsibilities:** Split work by central branch using the **Branch Filter** in **Table** ([Section 2.3.1](#231-using-the-interactive-data-table)) and **Research** ([Section 2.7.1](#271-automatic-gap-detection--genealogical-heuristics)). Agree that only one person edits a given Design Studio document at a time.
+5. **Track progress:** Set active tasks to **In Research** and record sources in dossier notes ([Section 2.7.3](#273-person-centered-research-dossier-gap-matrix--batch-actions)). External updates reload automatically.
+6. **Protect verified records:** Mark confirmed entries as **Locked** ([Section 2.1.6](#216-audit-proof-change-tracking)) to prevent accidental edits and bulk merge overwrites.
+7. **Resolve conflicts:** Follow the conflict banners from [Section 1.6.1](#161-network-drives--multi-user-collaboration): **Discard & reload** in the table; **Save as copy**, **Load external version**, or **Overwrite anyway** in Design Studio.
+8. **Back up regularly:** Run **Create Backup Now** before major edits and periodically archive everything externally via **Backup All Databases** ([Section 1.6](#16-storage-location-network-drives-backups--date-format), [Section 3.1](#31-the-two-step-safeguard-against-data-loss)).
+   * *Note:* A tree open on another computer cannot be deleted. Computers silent for more than ~25 seconds drop off **Parallel active**.
+9. **Mind offline fallback:** If the share is unreachable on startup, LineageGraph opens local default storage. Avoid large edits offline and click **Reconnect** once the share returns.
+10. **Exchange data externally:**
+    * For relatives without network access, share a [GEDCOM subset](#261-exporting-gedcom-subsets) or an [HTML chronicle](#263-interactive-html-chronicle-for-web-browsers) with feedback form.
+    * To hand off the full working state, export an encrypted **`.lgproj` bundle** ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)) and send the password separately; import creates a new tree.
+    * Reconcile returned updates via the merge wizard ([Section 2.5.2](#252-the-smart-reconciliation-wizard-staging--matching)) and clean up per [4.1](#41-data-cleanup-after-a-gedcom-import).
+
+### Overall Result
+All contributors work safely on a shared archive with visible live activity, conflict protection, and backups feeding directly into books ([4.2](#42-modular-multi-volume-family-book)), posters ([4.4](#44-from-dataset-to-wall-poster)), and chronicles.
+
+---
+
+## 4.4 From Dataset to Wall Poster
+
+### Goal & Use Case
+Turn a maintained family tree into a large-format, print-ready wall chart with a family crest for a reunion or anniversary.
+
+### Involved Modules & Prerequisites
+- **Design Studio** ([Section 2.4](#24-family-tree-design-studio))
+- **Export Center**, **Design Mode Image (PNG / JPG / SVG)** tab ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg))
+- Prerequisite: clean vital data ([4.1](#41-data-cleanup-after-a-gedcom-import)), a defined root ancestor, and a crest/background image (PNG, JPG, or SVG).
+
+### Step-by-Step Workflow
+1. **Verify data:** Check the target line for missing names, dates, and implausible links ([Section 2.7.1](#271-automatic-gap-detection--genealogical-heuristics)).
+2. **Create a new design:** Click **📄 New** in **Design Studio**, select the root ancestor, and name the draft ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
+3. **Structure branches:** Offload large lines into subtree designs ([Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs)), review sibling groups and routing ([Section 2.4.2](#242-sibling-groups-track-routing-and-line-bridges)), and refine connectors, level gaps, and docking with the fine-tuning tools ([Section 2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization)).
+4. **Style cards:** Adjust rows, bold/italic, and years-only display for poster readability ([Section 2.4.3](#243-customizing-cards-and-data-rows)).
+5. **Add a crest:** Upload the background crest at suitable opacity ([Section 2.4.4](#244-embedding-background-images--family-crests)).
+6. **Target zones, auto-placement & reviews:** Draw target zones and fit cards automatically ([Section 2.4.7](#247-target-zones-auto-placement--reviews)) or use AI layout exchange ([4.5](#45-ai-assisted-layout-for-large-trees-zero-pii)). Newly added persons can be fitted with **Place newly added entries** and cleared under **Reviews** (**Mark all done**).
+   * *Note:* Pinned items stay fixed during auto-placement and can be cleared via **Unpin all**.
+7. **Save:** Save via **💾 Save** to the tree database. Use `Ctrl + Z` / `Ctrl + Y` to undo and redo ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
+8. **Export image:** Select the saved state, format, and **2x** resolution ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg)). **SVG** is recommended for large-format printing.
+9. **Print or share:** Send the image to print, or share the layout as `.json` (or full encrypted `.lgproj` bundle).
+
+### Overall Result
+You get a print-ready poster and an updatable saved design that can also feed the LaTeX book export ([4.2](#42-modular-multi-volume-family-book)).
+
+---
+
+## 4.5 AI-Assisted Layout for Large Trees (Zero-PII)
+
+### Goal & Use Case
+Very large datasets (hundreds to over a thousand persons across several branches) are impractical to lay out by hand. This workflow uses AI to pack them into a custom outer shape (e.g. multiple tree crowns) **without names, places, or dates leaving your computer**.
+
+### Involved Modules & Prerequisites
+- **Design Studio**, **✨ Layout & AI** inspector tab ([Section 2.9.1](#291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes))
+- **Subtree designs** per branch ([Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs))
+- **Settings**, **Local AI** tab if running offline ([Section 2.9.2](#292-setting-up-local-ai-ollama))
+- **Export Center** ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg))
+- Prerequisite: clean dataset ([4.1](#41-data-cleanup-after-a-gedcom-import)), defined branches ([Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches)), and either a coding-capable AI or local Ollama.
+
+### Step-by-Step Workflow
+1. **Prepare branches individually:** Style major branches as isolated subtree designs ([Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs)), optionally optimizing each into its own silhouette before mounting into the master.
+2. **Export raw bundle:** In the master design's **✨ Layout & AI** tab, click **📤 Export Bundle…**. Keep **Strict Zero-PII (Default)** and enable **🧱 Treat embedded subtrees as rigid blocks** for pre-optimized branches.
+3. **Self-check payload:** Use **👁️ Show Live Payload Preview** and search a real surname to confirm *0 matches*.
+   * *Note:* Only pseudonym tokens are exported; real identities remain strictly inside your local database.
+4. **Optimize layout:** Choose either:
+   * **File workflow:** Optimize `.lgai.json` (plus optional wireframe PNG/prompt) externally or locally, iterating as needed.
+   * **Direct local AI:** Set up Ollama in **Settings → Local AI** ([Section 2.9.2](#292-setting-up-local-ai-ollama)), enter your prompt in **🔒 Direct Local AI**, and run it locally.
+   * *Note:* Direct execution is locked to `127.0.0.1`; internet and LAN addresses are blocked.
+5. **Apply result:** Click **📥 Import AI Layout…**, review the dry-run validation report (overlaps, containment, crossings, protected pins), and confirm **✨ Apply Layout & Populate Real Data**.
+   * *Note:* Pinned items stay protected, and `Ctrl + Z` reverts the entire import.
+6. **Optional: vectorize a contour mask:** Use **🖼️ Import PNG Contour Mask** to convert a silhouette locally into a polygon target zone.
+7. **Touch up & save:** Fine-tune lines and cards ([Section 2.4.2](#242-sibling-groups-track-routing-and-line-bridges), [Section 2.4.3](#243-customizing-cards-and-data-rows), [Section 2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization)) and save ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
+8. **Print or share:** Export lossless **SVG** for large prints ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg)). Remember that `.lgproj` bundles contain the full tree database ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
+
+### Overall Result
+A shape-fitted chart for large datasets created with zero personal data exposure, ready for poster printing ([4.4](#44-from-dataset-to-wall-poster)) and LaTeX publishing ([4.2](#42-modular-multi-volume-family-book)).
+
+---
+
+## 4.6 AI Assistance via MCP Server and Suggestion Basket
+
+### Goal & Use Case
+Let an AI assistant (e.g. Claude Desktop or Antigravity) inspect your dataset for gaps, duplicates, implausible entries, and chronicle drafts through LineageGraph's local MCP server. The AI sees only what its profile allows and **can never modify core records directly**—every proposal lands in the **AI Suggestion Basket** for your approval.
+
+### Involved Modules & Prerequisites
+- **Settings**, **MCP Server** tab ([Section 2.9.3](#293-mcp-server-client-profiles--tools), [Section 2.9.6](#296-access-log-audit-log--emergency-stop)) and optionally **Local AI** ([Section 2.9.2](#292-setting-up-local-ai-ollama))
+- **AI Suggestion Basket** in the header ([Section 2.9.5](#295-ai-suggestion-basket-human-in-the-loop))
+- **Research** and **Merge Mask** ([Section 2.7](#27-research-assistant--gap-finder), [Section 2.7.6](#276-database-cleanup--selective-person-merge))
+- Prerequisite: an MCP-capable AI client on the same computer and a current backup ([Section 1.6](#16-storage-location-network-drives-backups--date-format)).
+
+### Step-by-Step Workflow
+1. **Back up first:** Run **Create Backup Now**.
+2. **Create a profile:** Open **⚙️ Settings** → **MCP Server**, name the profile, pick **Cloud-safe** or **Local (Ollama)**, enable only needed capabilities, and click **Create Profile** ([Section 2.9.4](#294-privacy-tiers-tier-0-to-tier-3)).
+   * *Note:* Cloud-safe profiles receive at most pseudonymized or opted-in historical data; **Tier 3** and local media/scans are restricted to local Ollama profiles. Restricted (`RESN`) records remain protected.
+3. **Save the token:** Copy the **One-Time Token** immediately or use **Copy mcpServers JSON**. Rotate it anytime with **Rotate Token**.
+4. **Start the server:** Click **Start MCP Server** (local `127.0.0.1` only; auto-start stays off unless needed). The green **MCP active (:Port)** pill shows live status and provides **Stop**.
+5. **Run AI analysis:** Ask your assistant to list gaps ([Section 2.7.1](#271-automatic-gap-detection--genealogical-heuristics)), find name duplicates, run plausibility checks, or draft branch chapters using pseudonyms.
+6. **Review proposals:** Open **AI Suggestion Basket (n)**, inspect each **AI draft (unreviewed)** (**Current** vs. **Proposed**), and click **Accept**, **Reject**, or **Open in Merge Dialog** ([Section 2.7.6](#276-database-cleanup--selective-person-merge)).
+   * *Note:* Acceptance is blocked for **Locked** records ([Section 2.1.6](#216-audit-proof-change-tracking)); accepted changes update the record's timestamp.
+7. **Check the access log:** Inspect, export (JSON/CSV), or clear the **Local Access Log** anytime.
+8. **Stop the server:** Shut it down when finished, or trigger **Stop MCP (Emergency Stop)** to halt it immediately and disable auto-start.
+
+### Overall Result
+You gain AI-assisted analysis and drafting while preserving human approval over every core change. Approved edits flow into research, statistics, and exports; approved chronicle drafts support your family book ([4.2](#42-modular-multi-volume-family-book)). MCP credentials never enter backups, `.lgproj` bundles, or shared network folders.
 
 ---
 
@@ -1190,6 +1694,38 @@ This glossary explains key genealogical concepts alongside specific features and
   Original records created close to the event (church baptism, marriage, and burial registers; civil birth and death certificates; wills). They carry the highest evidential weight.
 * **Secondary sources:**  
   Later compilations, family books, or oral histories (local heritage books, other researchers' trees, forum posts). They offer valuable leads that should always be verified against primary records.
+
+---
+
+### <a id="glossar-mcp"></a>MCP (Model Context Protocol)
+* **Definition:**  
+  An open standard allowing AI assistants to invoke well-defined tools exposed by an application.
+* **In LineageGraph:**  
+  The optional local MCP server bound to `127.0.0.1` is disabled by default and exposes only the operations authorized by client profile, token, and privacy tier ([Section 2.9.3](#293-mcp-server-client-profiles--tools)).
+
+---
+
+### <a id="glossar-pseudonym-token"></a>Pseudonym Token
+* **Definition:**  
+  An opaque placeholder (e.g. `p1`, `f1`, `b1`) replacing a real name or internal identifier during data exchange.
+* **In LineageGraph:**  
+  Both AI Layout Exchange and the MCP server send only stable pseudonym tokens to external services; the mapping back to real persons stays strictly inside your local database.
+
+---
+
+### <a id="glossar-tier"></a>Privacy Tier (Tier)
+* **Definition:**  
+  A binding access level governing how much detail an MCP client profile may see ([Section 2.9.4](#294-privacy-tiers-tier-0-to-tier-3)).
+* **In LineageGraph:**  
+  Spans from **Tier 0 · Zero-PII** (layout structure only) through **Tier 1** (metrics), **Tier 2** (pseudonymized), and **Tier 2b** (historical with opt-in) to **Tier 3 · Local Full** (local Ollama profiles only).
+
+---
+
+### <a id="glossar-staging"></a>Staging / AI Draft
+* **Definition:**  
+  A holding area where proposed changes are collected and reviewed before entering the core dataset.
+* **In LineageGraph:**  
+  All AI-submitted extracts, field fixes, duplicate pairs, and chronicle drafts land tagged as **AI draft (unreviewed)** inside the **AI Suggestion Basket** and take effect only after explicit approval ([Section 2.9.5](#295-ai-suggestion-basket-human-in-the-loop)).
 
 ---
 
