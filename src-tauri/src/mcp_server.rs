@@ -9,7 +9,7 @@
 //! - Lückenloses `mcp_audit_log` für jeden Zugriff und jede Ablehnung.
 //! - Stufe 2: UC-1 Design-Studio-Tools ausschließlich in `Tier 0` (Zero-PII).
 
-use axum::extract::State as AxumState;
+use axum::extract::{DefaultBodyLimit, State as AxumState};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -38,6 +38,19 @@ use crate::mcp_staging;
 use chrono::Datelike;
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
+const MAX_MCP_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024; // 2 MiB harte Obergrenze
+
+#[derive(Debug, Deserialize)]
+struct JsonRpcRequest {
+    #[serde(default)]
+    jsonrpc: Option<String>,
+    #[serde(default)]
+    id: Option<Value>,
+    #[serde(default)]
+    method: String,
+    #[serde(default)]
+    params: Option<Value>,
+}
 
 pub type DesignUpdatedCallback = Arc<dyn Fn(&str) + Send + Sync>;
 pub type StagingUpdatedCallback = Arc<dyn Fn(usize) + Send + Sync>;
@@ -264,6 +277,7 @@ struct McpHttpState {
 fn build_router(state: Arc<McpHttpState>) -> Router {
     Router::new()
         .route("/mcp", post(handle_mcp_post).delete(handle_mcp_delete).get(handle_mcp_get))
+        .layer(DefaultBodyLimit::max(MAX_MCP_REQUEST_BODY_BYTES))
         .with_state(state)
 }
 
@@ -467,8 +481,17 @@ async fn handle_mcp_post(
         let _ = mcp_config::save_mcp_config(&state.default_app_dir, &cfg);
     }
 
-    // 3. JSON-RPC 2.0 Anfrage parsen
-    let req: Value = match serde_json::from_slice(&body) {
+    // 3. Eingabegröße prüfen & JSON-RPC 2.0 Anfrage typisiert parsen
+    if body.is_empty() || body.len() > MAX_MCP_REQUEST_BODY_BYTES {
+        return json_rpc_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Value::Null,
+            -32600,
+            "Anfrage-Body ist leer oder überschreitet das Größenlimit.",
+        );
+    }
+
+    let req: JsonRpcRequest = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => {
             return json_rpc_error(
@@ -480,9 +503,20 @@ async fn handle_mcp_post(
         }
     };
 
-    let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
-    let id = req.get("id").cloned().unwrap_or(Value::Null);
-    let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+    if let Some(ref version) = req.jsonrpc {
+        if version != "2.0" {
+            return json_rpc_error(
+                StatusCode::BAD_REQUEST,
+                req.id.unwrap_or(Value::Null),
+                -32600,
+                "Nicht unterstützte JSON-RPC-Version (erwartet '2.0').",
+            );
+        }
+    }
+
+    let method = req.method.as_str();
+    let id = req.id.unwrap_or(Value::Null);
+    let params = req.params.unwrap_or_else(|| json!({}));
 
     match method {
         "initialize" => {

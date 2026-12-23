@@ -2987,10 +2987,10 @@ mod tests {
             std::env::temp_dir().join(format!("lg_mcp_export_test_{}.lgproj", uuid::Uuid::new_v4().simple()));
         let decrypted_db_path =
             std::env::temp_dir().join(format!("lg_mcp_decrypt_test_{}.db", uuid::Uuid::new_v4().simple()));
-        let password = "TestExportPassword!";
+        let password = format!("pw-{}", uuid::Uuid::new_v4());
 
-        export_encrypted_project(&conn, &export_path, password).unwrap();
-        let decrypted_bytes = decrypt_project_to_temp_db(&export_path, password).unwrap();
+        export_encrypted_project(&conn, &export_path, &password).unwrap();
+        let decrypted_bytes = decrypt_project_to_temp_db(&export_path, &password).unwrap();
         fs::write(&decrypted_db_path, &decrypted_bytes).unwrap();
 
         let dec_conn = Connection::open(&decrypted_db_path).unwrap();

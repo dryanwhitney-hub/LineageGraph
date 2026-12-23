@@ -2414,9 +2414,10 @@ mod tests {
             "lg_ai_share_{}.lgproj",
             uuid::Uuid::new_v4().simple()
         ));
-        design_repo::export_encrypted_project(&conn, &lgproj_path, "secret1234").unwrap();
+        let test_pw = format!("pw-{}", uuid::Uuid::new_v4());
+        design_repo::export_encrypted_project(&conn, &lgproj_path, &test_pw).unwrap();
         let decrypted_bytes =
-            design_repo::decrypt_project_to_temp_db(&lgproj_path, "secret1234").unwrap();
+            design_repo::decrypt_project_to_temp_db(&lgproj_path, &test_pw).unwrap();
         let check_db_path = std::env::temp_dir().join(format!(
             "lg_ai_dec_{}.db",
             uuid::Uuid::new_v4().simple()
