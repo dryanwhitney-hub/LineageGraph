@@ -246,3 +246,110 @@ export function computeSignedDiffYears(
 export function getCentury(year: number): number {
   return Math.floor((year - 1) / 100) + 1;
 }
+
+export type YearBoundKind = 'exact' | 'approx' | 'bef' | 'aft' | 'bet' | 'none';
+
+export interface YearBounds {
+  min: number | null;
+  max: number | null;
+  mid: number | null;
+  kind: YearBoundKind;
+}
+
+const NONE_BOUNDS: YearBounds = { min: null, max: null, mid: null, kind: 'none' };
+
+function extractYearFromFragment(fragment: string): number | null {
+  const cleaned = fragment.trim();
+  if (!cleaned) return null;
+
+  // Try full parser first (handles DD MMM YYYY, YYYY-MM-DD, DD.MM.YYYY, ABT YYYY, dual-year, YYYY)
+  const parsed = parseGedcomDate(cleaned);
+  if (parsed.year !== null) return parsed.year;
+
+  // Fallback for fragments like "1720/21" or trailing 3-4 digit year after month/day
+  const dualMatch = cleaned.match(/\b(\d{4})\/\d{2,4}\b/);
+  if (dualMatch) return parseInt(dualMatch[1], 10);
+
+  const isoMatch = cleaned.match(/^(\d{4})-\d{1,2}(?:-\d{1,2})?$/);
+  if (isoMatch) return parseInt(isoMatch[1], 10);
+
+  const deMatch = cleaned.match(/^\d{1,2}\.\d{1,2}\.(\d{4})$/);
+  if (deMatch) return parseInt(deMatch[1], 10);
+
+  const yearMatch = cleaned.match(/(?:^|\s)(\d{3,4})$/);
+  if (yearMatch) return parseInt(yearMatch[1], 10);
+
+  return null;
+}
+
+/**
+ * Additive GEDCOM year-bound extractor that also understands BEF/VOR, AFT/NACH,
+ * BET..AND / ZWISCHEN..UND and FROM..TO / VON..BIS ranges without altering parseGedcomDate().
+ */
+export function extractYearBounds(raw: string | null | undefined): YearBounds {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return NONE_BOUNDS;
+
+  // 1. BET ... AND ... / ZWISCHEN ... UND ...
+  const betMatch = trimmed.match(/^(?:BET|ZWISCHEN)\s+(.+?)\s+(?:AND|UND)\s+(.+)$/i);
+  if (betMatch) {
+    const y1 = extractYearFromFragment(betMatch[1]);
+    const y2 = extractYearFromFragment(betMatch[2]);
+    if (y1 !== null && y2 !== null) {
+      const min = Math.min(y1, y2);
+      const max = Math.max(y1, y2);
+      return { min, max, mid: Math.round((min + max) / 2), kind: 'bet' };
+    }
+    return NONE_BOUNDS;
+  }
+
+  // 2. FROM ... TO ... / VON ... BIS ...
+  const fromToMatch = trimmed.match(/^(?:FROM|VON)\s+(.+?)\s+(?:TO|BIS)\s+(.+)$/i);
+  if (fromToMatch) {
+    const y1 = extractYearFromFragment(fromToMatch[1]);
+    const y2 = extractYearFromFragment(fromToMatch[2]);
+    if (y1 !== null && y2 !== null) {
+      const min = Math.min(y1, y2);
+      const max = Math.max(y1, y2);
+      return { min, max, mid: Math.round((min + max) / 2), kind: 'bet' };
+    }
+    return NONE_BOUNDS;
+  }
+
+  // 3. BEF / VOR / TO / BIS (upper bound)
+  const befMatch = trimmed.match(/^(?:BEF|VOR|TO|BIS)\.?\s+(.+)$/i);
+  if (befMatch) {
+    const y = extractYearFromFragment(befMatch[1]);
+    if (y !== null) {
+      return { min: null, max: y, mid: null, kind: 'bef' };
+    }
+    return NONE_BOUNDS;
+  }
+
+  // 4. AFT / NACH / FROM / VON (lower bound)
+  const aftMatch = trimmed.match(/^(?:AFT|NACH|FROM|VON)\.?\s+(.+)$/i);
+  if (aftMatch) {
+    const y = extractYearFromFragment(aftMatch[1]);
+    if (y !== null) {
+      return { min: y, max: null, mid: null, kind: 'aft' };
+    }
+    return NONE_BOUNDS;
+  }
+
+  // 5. Standard point dates (exact, month_year, year_only, approx / ABT / CA. / CAL / EST / CIR / UM / dual-year)
+  const parsed = parseGedcomDate(trimmed);
+  if (parsed.year !== null) {
+    if (parsed.precision === 'approx') {
+      return { min: parsed.year, max: parsed.year, mid: parsed.year, kind: 'approx' };
+    }
+    if (
+      parsed.precision === 'exact' ||
+      parsed.precision === 'month_year' ||
+      parsed.precision === 'year_only'
+    ) {
+      return { min: parsed.year, max: parsed.year, mid: parsed.year, kind: 'exact' };
+    }
+  }
+
+  return NONE_BOUNDS;
+}

@@ -809,7 +809,7 @@ pub fn list_resources() -> Value {
         {
             "uri": RESOURCE_URI_USE_CASES,
             "name": "Use-Case Routing Playbooks",
-            "description": "Schlanke Routing-Playbooks für 12 Kern-Use-Cases mit UI-vs.-MCP-Aufteilung (Tier 0, Zero-PII).",
+            "description": "Schlanke Routing-Playbooks für 13 Kern-Use-Cases mit UI-vs.-MCP-Aufteilung (Tier 0, Zero-PII).",
             "mimeType": "application/json"
         },
         {

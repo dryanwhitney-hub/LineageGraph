@@ -55,6 +55,11 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
     - [2.6.5 Druckfertige Buchchroniken mit LaTeX erzeugen](#265-druckfertige-buchchroniken-mit-latex-erzeugen)
       - [2.6.5.1 Erscheinungsbild & Textmaske (LaTeX) im Detail](#2651-erscheinungsbild--textmaske-latex-im-detail)
       - [2.6.5.2 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)
+    - [2.6.6 Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA)](#266-plattformübergreifendes-teilen--mobil-ios--android--pwa)
+      - [2.6.6.1 Der Export-Vorgang Schritt für Schritt (2-Stufen-Workflow)](#2661-der-export-vorgang-schritt-für-schritt-2-stufen-workflow)
+      - [2.6.6.2 Umgang mit der .lgview-Datei (iOS, Android & Desktop)](#2662-umgang-mit-der-lgview-datei-ios-android--desktop)
+      - [2.6.6.3 Umgang mit dem Statischen Web-Paket (.zip) für eigenes Hosting](#2663-umgang-mit-dem-statischen-web-paket-zip-für-eigenes-hosting)
+      - [2.6.6.4 Alle Funktionen im PWA-Viewer (inkl. Mein Einstieg, Verwandtschaft & QR-Scanner)](#2664-alle-funktionen-im-pwa-viewer-inkl-mein-einstieg-verwandtschaft--qr-scanner)
   - [2.7 Forschungsassistent & Lücken-Finder](#27-forschungsassistent--lücken-finder)
     - [2.7.1 Automatische Lückenerkennung & genealogische Heuristiken](#271-automatische-lückenerkennung--genealogische-heuristiken)
     - [2.7.2 Kontextuelle Recherche-Empfehlungen & konfigurierbare Online-Archiv-Suche](#272-kontextuelle-recherche-empfehlungen--konfigurierbare-online-archiv-suche)
@@ -825,31 +830,28 @@ Eine formatierte `.csv`-Datei mit aufgelösten Klarnamen für Eltern und Partner
 
 ### 2.6.3 Interaktive HTML-Chronik für den Webbrowser
 
+> **⚠️ Legacy-Hinweis:** Der Interaktive HTML-Export ist ein veralteter **Legacy-Bestandteil**, wird nicht mehr weiter gepflegt und perspektivisch aus LineageGraph entfernt. Für alle neuen Exporte und das plattformübergreifende Teilen (iOS, Android & Desktop) nutzen Sie bitte **„📱 Teilen & Mobil (iOS / Android)“** ([Abschnitt 2.6.6](#266-plattformübergreifendes-teilen--mobil-ios--android--pwa)).
+
 #### Was macht die Funktion?
-Erzeugt eine vollständig autarke, [interaktive HTML-Chronik](#glossar-html-chronik), die Sie per E-Mail, WhatsApp, AirDrop oder USB-Stick an Ihre Familie weitergeben können. Empfänger benötigen keinerlei Software-Installation oder Internetverbindung – die Datei öffnet sich nativ auf allen Plattformen:
-* **Desktop-Computer:** Unter Windows, macOS und Linux in jedem modernen Webbrowser (Edge, Chrome, Safari, Firefox).
-* **Apple iOS (iPhone & iPad):** Nativ in der iOS-Dateien-App (Quick Look), in Safari sowie direkt innerhalb von WhatsApp-, Signal- oder E-Mail-Vorschauen.
-* **Android-Smartphones & -Tablets:** Im Standard-Browser oder Dateimanager mit voller Gesten- und Touch-Steuerung.
+Erzeugt eine vollständig autarke, [interaktive HTML-Chronik](#glossar-html-chronik) als einzelne `.html`-Datei für die lokale Desktop-Archivierung oder direkte Webbrowser-Nutzung ohne Software-Installation:
+* **Desktop-Computer:** Unter Windows, macOS und Linux in jedem modernen Webbrowser (Edge, Chrome, Safari, Firefox) – auch lokal per Doppelklick ohne Internetverbindung.
 * **Webserver / Intranet:** Kann ohne Modifikationen auf beliebigen Webservern gehostet werden.
+* **Wichtiger Hinweis zu iOS (iPhone & iPad) sowie Mobilgeräten:** Wenn lokale `.html`-Dateien auf iOS aus einem Messenger, per E-Mail oder in der Dateien-App angetippt werden, öffnet Apple sie in **iOS Quick Look mit deaktiviertem JavaScript** (es erscheint nur der leere Rahmen ohne Baum-Inhalt). Für **iPhone, iPad, Android und das Teilen per Messenger/E-Mail** nutzen Sie daher den Reiter **„📱 Teilen & Mobil (iOS / Android)“** ([Kapitel 2.6.6](#266-plattformübergreifendes-teilen--mobil-ios--android--pwa)).
 
 #### Wie bediene ich sie?
 1. Wählen Sie im Export-Modul den Reiter **„Interaktiver HTML-Export“**.
 2. Wählen Sie den gewünschten Stammahn aus.
-3. Vergeben Sie nach Wunsch einen Titel, hinterlegen Sie optional **Erstellername & Kontakt** sowie das **Rückmeldeformular** und wählen Sie die gewünschte **Exportsprache** (`Deutsch`, `English`, `Français`, `Português`).
-4. Testen Sie die interaktive Vorschau direkt im Fenster:
-   * **Desktop-Modus:** Großflächige Ansicht mit Maus-Navigation und ausklappbarer Seitenleiste.
-   * **Mobile-Modus:** Testen Sie die Ansicht im Smartphone-Mockup (umschaltbar zwischen Hoch- und Querformat mit Notch- und Safe-Area-Simulation).
+3. Vergeben Sie nach Wunsch deutsche/englische Titel, laden Sie optional ein **Hintergrundbild** (passt sich proportional bis zur Originalauflösung an) inklusive **Deckkraft-Stufe (Transparenz)**, hinterlegen Sie optional **Erstellername & Kontakt** sowie das **Rückmeldeformular** und wählen Sie die gewünschte **Exportsprache** (`Deutsch`, `English`, `Français`, `Português`).
+4. Testen Sie die interaktive Vorschau direkt im Fenster (Desktop- oder Mobile-Mockup).
 5. Klicken Sie auf **„Als HTML-Datei speichern“**.
 
 #### Was ist das Ergebnis?
 Eine einzige, 100 % in sich geschlossene `.html`-Datei ohne externe Server- oder CDN-Abhängigkeiten. Sie enthält:
-* Einen interaktiven Vektor-Stammbaum mit D3-Zoom, Touch-Gesten und optimierten Touch-Zielen (mindestens 44x44 Pixel).
-* Bei definierten zentralen Stämmen ein interaktives **„🌿 Stämme“**-Menü in der Werkzeugleiste zum direkten Anspringen oder isolierten Fokussieren einzelner Familienzweige (*„Alle Stämme anzeigen“* hebt den Fokus wieder auf) sowie eine durchgängige Farbcodierung über Abstammungslinien, Knotenringe, Stamm-Anker-Badges und die Stamm-Badge im Detail-Drawer (sofern für den Stamm eine Farbe gewählt wurde).
-* Blitzschnelle clientseitige Volltextsuche nach Namen, Geburtsorten und Henry-Codes (auf Smartphones dauerhaft vollflächig sichtbar mit frei schwebender Vorschlagsliste).
-* Ein kompaktes mobiles Kontextmenü (`[☰ Menü]`), das alle Navigationsaktionen (Zentrieren, Äste isolieren, Einklappen, Generationen ausklappen, Ehepartner ein/aus) übersichtlich und ohne horizontales Leistenscrollen bereitstellt.
+* Einen interaktiven Vektor-Stammbaum mit D3-Zoom, `+`/`−`/`⌖`-Zoom-Leiste, optionalem Hintergrundbild und Stamm-Farbcodierung (**„🌿 Stämme“**-Menü, farbige Linien, Knotenringe und Stamm-Badges).
+* Volltextsuche über **Personen und Ehepartner** (inkl. Rollen-Badge und automatischer Einblendung & Hervorhebung des gesuchten Ehepartners) sowie vollständig **locale-abhängige Datumsanzeige** (`DE`, `EN`, `FR`, `PT`).
 * Einen aufklappbaren Detail-Drawer mit biografischen Daten, Ehen (`⚭` / `⚮`), nicht-ehelichen Partnerschaften (`⚯` inkl. Trennungsangaben), Geschlecht `X`, Implex-Sprüngen und anklickbaren Kinder-Listen.
-* Optional ein integriertes **Info- & Rückmeldeformular** (*„Korrektur / Ergänzung melden“*), über das Familienmitglieder Änderungswünsche zu Personendaten, Ehepartnern, Kindern oder allgemeine Hinweise direkt per E-Mail absenden oder in die Zwischenablage kopieren können.
-* Fehlertolerante Zustandsspeicherung (Sprache DE/EN/FR/PT und Ehepartner-Anzeige) mit automatischem Fallback für restriktive Sandbox-Umgebungen.
+* Optional ein integriertes **Info & Feedback**-Formular (*„Korrektur / Ergänzung melden“*) mit `Alt → Neu`-Diff-Übertragung per E-Mail (`mailto:`) oder Zwischenablage.
+* Eingebettetes App-Favicon (`icon_light.png`) sowie saubere Copyright-Signatur.
 
 ---
 
@@ -991,6 +993,103 @@ Um aus Ihrem Export-Ordner ein fertiges, druckbares **PDF-Buch** zu erzeugen, be
 
 ##### Was ist das Ergebnis?
 Im Ordner Ihrer `main.tex` entsteht eine druckfertige **`main.pdf`** mit Buchsatz, Inhaltsverzeichnis, Querverweisen, Personen-/Ortsregister und sauber aufgelösten genealogischen Symbolen – jederzeit per Knopfdruck nach einem Datenbank-Update erneuerbar.
+
+---
+
+### 2.6.6 Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA)
+
+#### Was macht die Funktion?
+Der Reiter **„📱 Teilen & Mobil (iOS / Android)“** ist der empfohlene Hauptweg, um Ihren Stammbaum **plattformübergreifend, datenschutzkonform und interaktiv** auf **iPhone/iPad (iOS Safari), Android (Chrome, Edge, Samsung Internet, Firefox) und Desktop** zu teilen. Im Gegensatz zu einzelnen `.html`-Dateien wird die **iOS-Quick-Look-Skriptblockade** vollständig umgangen.
+
+LineageGraph verschlüsselt Ihren exportierten Stammbaum clientseitig mit **AES-256-GCM** (Schlüsselableitung über **PBKDF2-SHA256** mit 310.000 Iterationen + Gzip-Kompression) in das kompakte Containerformat [`.lgview`](#glossar-lgview) und bietet zwei Verteilungswege mit identischem Funktionsumfang:
+1. **Verschlüsselte `.lgview`-Datei (Zero-Server / Messenger & E-Mail):** Sie verschicken die verschlüsselte Datei über einen beliebigen Kanal (z. B. WhatsApp, Signal, Threema, E-Mail, AirDrop oder Cloud) zusammen mit dem Link zur kostenlosen, **datenlosen Zero-Knowledge-Viewer-PWA** (`https://dryanwhitney-hub.github.io/LineageGraph/viewer/`). Familiendaten liegen zu keinem Zeitpunkt auf einem Server.
+2. **Statisches Web-Paket (`.zip` für eigenes Hosting):** Sie exportieren die komplette Viewer-PWA zusammen mit Ihrer verschlüsselten `tree.lgview` als fertiges `.zip`-Archiv zum Hochladen auf eigenen Webspace, GitHub Pages oder Cloudflare Pages – für ein **1-Klick-Erlebnis** per Link.
+
+---
+
+#### 2.6.6.1 Der Export-Vorgang Schritt für Schritt (2-Stufen-Workflow)
+
+Die Oberfläche trennt bewusst zwischen **Vorschau-Einstellungen** (links auf der Seite, sofort rechts sichtbar) und **Versand-/Sicherheitsparametern** (im kompakten Export-Modal erst beim Speichern):
+
+##### Stufe 1: Inhalt & Vorschau in der Seitenleiste vorbereiten
+1. Öffnen Sie im Export-Center den Reiter **„📱 Teilen & Mobil (iOS / Android)“**.
+2. **Stammahn wählen:** Wählen Sie oben links einen definierten Stammahn (oder klappen Sie *„Andere Person aus Datenbank auswählen“* auf). Alle definierten **Stammfarben** werden automatisch übernommen.
+3. **Datenschutz-Stufe für lebende Personen festlegen (DSGVO-Schutz im Familienkreis):**
+   * Für **alle drei Auswahlmöglichkeiten** zeigt LineageGraph direkt im Auswahlfeld sowie im Statushinweis darunter die exakte Anzahl der **potenziell zu schützenden Personen** an; eine aufklappbare **📖 Legende** erläutert zudem die 100-Jahre-Regel und die Wirkung jeder Stufe:
+   * **Lebende datensparsam *(Empfohlen)*:** Personen ohne Sterbedatum, die jünger als 100 Jahre sind (bzw. geschätzt noch leben), werden nur mit **Vor- und Nachname** angezeigt – exakte Geburts-/Taufdaten, Wohnorte, Berufe und Notizen werden entfernt.
+   * **Lebende anonymisiert:** Lebende Personen erscheinen neutral als *„Lebende Person“* ohne personenbezogene Details.
+   * **Vollständig:** Exportiert alle Daten unverändert (inkl. deutlichem Hinweis auf die Anzahl ungeschützter potenziell lebender Personen — nur für den engsten Familienkreis empfohlen).
+4. **Titel & optionales Hintergrundbild:** Passen Sie den deutschen/englischen Titel an und hinterlegen Sie bei Bedarf ein Hintergrundbild (z. B. Familienwappen) samt Deckkraft-Regler.
+5. **Live-Vorschau prüfen:** Rechts sehen Sie den fertigen PWA-Viewer live im **Desktop-** oder **Mobile-Modus** (Hoch- und Querformat) – inklusive Stammfarben, Klick-Verhalten, Suche, *Mein Einstieg* und *Verwandtschafts-Finder*.
+
+##### Stufe 2: Verschlüsseln & Speichern im Export-Modal
+6. Klicken Sie links auf **„🔒 Verschlüsselte .lgview-Datei speichern“** oder **„🌐 Statisches Web-Paket (.zip) speichern“**. Es öffnet sich das **Export-Modal**:
+   * **Familien-Passwort (AES-256-GCM):** Vergeben Sie ein gemeinsames Familien-Passwort oder erzeugen Sie über den Würfel-Button (**🎲**) eine gut tippbare, **internationale ASCII-Passphrase** ohne Umlaute (z. B. `Amber-River-482`), die auch von internationalen Familienzweigen auf jeder Smartphone-Tastatur problemlos eingegeben werden kann.
+   * **Ersteller, Kontakt & Viewer-Basis-URL *(verschlüsselt im Export)*:** Pflegen Sie optional Ihren Namen, eine Mobil-/Messenger-Nummer, Ihre E-Mail-Adresse, die Viewer-Basis-URL (Standard: `https://dryanwhitney-hub.github.io/LineageGraph/viewer/`) sowie ob das **Rückmeldeformular** angeboten werden soll. Diese Angaben werden lokal in LineageGraph gemerkt und **AES-256-verschlüsselt** in der Datei abgelegt – sie erscheinen niemals als Klartext in URL-Parametern!
+7. Klicken Sie auf **„🔒 Verschlüsseln & speichern“** und wählen Sie den Speicherort.
+8. **Einladungstext (Link & Anleitung) kopieren *(optional)*:** Über **„📋 Einladungstext (Link & Anleitung) kopieren“** erhalten Sie eine neutrale, versandfertige Kurzanleitung mit Viewer-Link für Messenger oder E-Mail. Über das **👁️**-Symbol daneben lässt sich der exakte Text vorab einsehen und bei Bedarf individuell anpassen; nach dem Speichern einer `.lgview`-Datei erinnert zudem ein direkter Hinweis im Erfolgsbanner an diese Option.
+   > **Sicherheitshinweis:** Senden Sie das Familien-Passwort aus Datenschutzgründen idealerweise getrennt (z. B. in einer zweiten Nachricht oder mündlich) – es wird **niemals** als URL-Parameter in den Link eingebettet.
+
+---
+
+#### 2.6.6.2 Umgang mit der `.lgview`-Datei (iOS, Android & Desktop)
+
+Da die zentrale Viewer-PWA **keine Familiendaten speichert**, bringt jeder Empfänger die erhaltene `.lgview`-Datei lokal mit. Alle Daten werden ausschließlich im Arbeitsspeicher des Endgeräts entschlüsselt und auf Wunsch lokal im Browser (`IndexedDB`) zwischengespeichert:
+
+* **Apple iPhone & iPad (iOS Safari):**
+  1. Tippen Sie im Messenger (z. B. WhatsApp, Signal) oder in Ihrer E-Mail-App auf die empfangene **`.lgview`-Datei** und wählen Sie über das Teilen-Symbol **„In Dateien sichern“** (z. B. unter *Downloads*).
+  2. Öffnen Sie den Link zum **LineageGraph Viewer** in **Safari**.
+  3. Tippen Sie auf **„📂 Stammbaum-Datei (.lgview) öffnen“**, wählen Sie die gesicherte Datei aus und geben Sie das Familien-Passwort ein.
+  4. **Komfort & Offline-Modus:** Lassen Sie **„Auf diesem Gerät merken“** aktiviert (speichert einen nicht-exportierbaren WebCrypto-Schlüssel lokal in `IndexedDB`) und fügen Sie die Seite über *Teilen → Zum Home-Bildschirm* hinzu. Ab dem zweiten Öffnen startet der Stammbaum per **1 Tipp** – und funktioniert dank Service Worker danach auch **komplett offline** (z. B. im Flugmodus oder bei Familientreffen ohne Empfang).
+* **Android (Chrome, Edge, Samsung Internet, Firefox):**
+  1. Speichern Sie die empfangene **`.lgview`-Datei** auf dem Gerät (bei Messengern landet sie meist automatisch unter *Downloads* / *Dokumente*).
+  2. Öffnen Sie den Viewer-Link im Browser, tippen Sie auf **„📂 Stammbaum-Datei (.lgview) öffnen“** (der Dateiauswahl-Dialog akzeptiert `.lgview`-Dateien auf allen Android-Versionen ohne MIME-Sperre) und geben Sie das Passwort ein.
+  3. **Android-Pluspunkt (`share_target`):** Tippen Sie im Browser-Menü auf **„App installieren“ / „Zum Startbildschirm hinzufügen“**. Danach können Sie künftige `.lgview`-Dateien direkt aus einem Messenger oder Dateimanager über **Teilen → LineageGraph Viewer** in einem Schritt öffnen!
+* **Desktop (Windows, macOS, Linux):**
+  1. Öffnen Sie den Viewer-Link in Edge, Chrome, Safari oder Firefox.
+  2. Ziehen Sie die `.lgview`-Datei einfach per **Drag & Drop** ins Browserfenster (oder nutzen Sie den Öffnen-Button) und geben Sie das Passwort ein.
+* **Mehrere getrennte Stammbäume gleichzeitig nutzen:**
+  * Die zentrale Viewer-PWA speichert mehrere unterschiedliche `.lgview`-Stammbäume sauber getrennt (jeweils anhand einer eigenen `treeId`, mit eigenem Schlüssel und eigenem *Mein Einstieg*). Über **„Sperren“** bzw. die Liste *„Gespeicherte Stammbäume auf diesem Gerät“* können Empfänger jederzeit zwischen z. B. mütterlicher und väterlicher Linie wechseln oder einzelne Bäume wieder vom Gerät entfernen.
+
+---
+
+#### 2.6.6.3 Umgang mit dem Statischen Web-Paket (`.zip`) für eigenes Hosting
+
+Wenn Sie eigenen Webspace, GitHub Pages, Cloudflare Pages oder Netlify nutzen und Ihrer Familie ein **1-Klick-Erlebnis ohne Dateiauswahl** bieten möchten:
+
+1. **Entpacken:** Entpacken Sie die aus LineageGraph gespeicherte `.zip`-Datei. Sie enthält alle notwendigen statischen Dateien (`index.html`, `tree.lgview`, `manifest.webmanifest`, `sw.js`, `assets/`, `icons/`) – **kein PHP, keine Datenbank und kein Backend-Server erforderlich**.
+2. **Hochladen (HTTPS erforderlich):** Laden Sie den entpackten Inhalt in ein HTTPS-Verzeichnis Ihres Webspaces hoch (z. B. per FTP/SFTP oder per Drag & Drop in Cloudflare Pages / Netlify).
+   * *Hinweis zu HTTPS:* Für Offline-PWA (`Service Worker`), `WebCrypto` und den Kamera-QR-Scanner ist eine verschlüsselte **`https://`**-Adresse zwingend erforderlich.
+   * *Getrennte Stammbäume hosten:* Da alle Pfade relativ sind (`./tree.lgview`), können Sie beliebig viele getrennte Stammbäume in eigenen Unterordnern bereitstellen (z. B. `https://ihre-domain.de/familie-a/` und `https://ihre-domain.de/familie-b/`).
+3. **Teilen:** Schicken Sie Ihrer Familie einfach die HTTPS-URL und separat das Passwort. Beim Öffnen der URL lädt der Viewer automatisch `./tree.lgview` und zeigt direkt die Passwort-Eingabe an.
+4. **Spätere Aktualisierungen:** Erzeugen Sie nach neuen Forschungsergebnissen einfach ein neues `.zip` und überschreiben Sie `tree.lgview` (bzw. das Verzeichnis) auf Ihrem Webspace. Der Link in der Familie bleibt unverändert; alle Empfänger erhalten beim nächsten Online-Öffnen automatisch den neuen Stand.
+
+---
+
+#### 2.6.6.4 Alle Funktionen im PWA-Viewer (inkl. Mein Einstieg, Verwandtschaft & QR-Scanner)
+
+* **Übersichtliche Start-Ansicht & intuitive Navigation:**
+  * Beim Öffnen sind zunächst nur der **Stammahn und die erste Nachkommengeneration** aufgeklappt, sodass auch sehr große Bäume sofort übersichtlich bleiben.
+  * **Klick auf den Namen / Eintrag:** Markiert die Person **rot** als aktuellen Eintrag und klappt ihre nächste Generation **aus** (falls eingeklappt). Auf Mobilgeräten bleibt die Baumansicht frei – das Detail-Panel öffnet sich gezielt über den Button **„ℹ️ Personen-Details“**.
+  * **Klick auf den linksstehenden Punkt:** Schaltet zwischen Aus- und Einklappen um (nur der Punkt klappt einen Ast wieder ein).
+  * **Stammfarben & saubere Linienführung:** Verbindungslinien starten rechtsseitig hinter dem Namen und übernehmen ebenso wie Knotenringe und Stamm-Anker die in LineageGraph definierten Stammfarben.
+  * Über die Zoom-Leiste (**`+`**, **`−`**, **`⌖` Zentrieren**) sowie die aufgeräumte Desktop-Werkzeugleiste (**`🌳 Ansicht ▾`** mit *Ehepartner Ein/Aus*, *Ast isolieren*, *+1 Gen.*, *Einklappen*; dazu **`🧭 Mein Einstieg`**, **`🔗 Verwandtschaft`** und **`💬 Info & Hilfe`**) lässt sich der Baum per Maus und Touch präzise steuern.
+  * **Mobile-Ansicht & schneller QR-Zugriff:** Auf Smartphones (und in der mobilen Vorschau) sind die Steuerelemente standardmäßig über **☰ Menü** eingeklappt (kompakte 6-Button-Auswahl inkl. *Zentrieren* + *Info & Hilfe*, ohne redundante Zoom-Buttons wegen nativem Pinch-to-Zoom), damit maximal viel Fläche für den Stammbaum frei bleibt. Der Button **📷 QR** bleibt oben rechts jederzeit mit einem Tipp direkt erreichbar.
+  * **💬 Info & Hilfe (inkl. 📖 Legende, Export-Infos, Feedback & Sperren):** In einem gemeinsamen Tab-Dialog finden Sie sowohl alle Knoten-Symbole (roter Ring = gewählte Person, gefüllter vs. weißer Punkt, grüner `★`-Punkt für *Mein Einstieg*, goldener Verwandtschaftspfad, Implex-Verweis), die konfigurierten **Stammfarben** sowie Bedienung und Kürzel (`*`, `†`, `⚭`, `⚯`, `[12]`), als auch Export-Datum, Ersteller, Feedback-Formular und (im Standalone-Modus) **🔒 Sperren / Stammbaum wechseln**.
+* **Personen- & Ehepartner-Suche + Mehrsprachigkeit:**
+  * Durchsucht Personen (Name, Henry-Code, Geburtsort) **und** Ehepartner/Partner (inkl. Rollen-Badge und automatischer Einblendung der Partnerschaften beim Klick).
+  * Sprachumschalter (`DE`, `EN`, `FR`, `PT`) passt alle Beschriftungen sowie sämtliche genealogischen Datumsangaben automatisch an die gewählte Locale an.
+* **🧭 „Mein Einstieg“-Modus:**
+  * Jeder Empfänger kann sich einmalig über **„🧭 Mein Einstieg“** selbst im Stammbaum auswählen (lokal pro Stammbaum gespeichert).
+  * Die eigene Person wird mit einem Stern (`★`) markiert. Beim Start der Ansicht wird der Stammbaum automatisch mit Fokus auf diesen Eintrag sowie – sofern vorhanden – **einer (1) Vorgängergeneration und einer (1) Nachfolgegeneration** geöffnet; zudem erscheint beim Auswählen beliebiger anderer Personen sofort ein **Verwandtschafts-Banner** in der Detail-Seitenleiste.
+* **🔗 Verwandtschafts-Finder:**
+  * Berechnet den kürzesten Verwandtschaftspfad zwischen zwei beliebigen Personen (Standard: *„Ich“* ↔ ausgewählte Person): Beide Personen werden komfortabel jeweils in **einem kombinierten Such- und Anzeigefeld** (mit Live-Vorschlagsliste, `✕`-Leeren und `⇅`-Tauschen) gewählt. Der Finder benennt den **gemeinsamen Vorfahren** sowie die genaue Beziehung in der aktiven Sprache (z. B. *„Cousin 2. Grades“*, *„Großtante“*) und kann den gesamten Pfad per Klick **im Stammbaum farblich hervorheben**.
+* **📷 2D-QR-Code-Scanner & offenes QR-Format (Familientreffen):**
+  * Über **„📷 QR scannen“** (oder direkt über die native iPhone-/Android-Kamera) können 2D-QR-Codes (z. B. auf Namensschildern) gescannt werden, um direkt den **Verwandtschafts-Finder** zur gescannten Person zu starten. Auf Android greift der hardwarebeschleunigte native `BarcodeDetector`, auf iOS Safari & Firefox der eingebaute `jsQR`-Scanner – beides auch **offline**.
+  * **Offenes, deterministisches Format:** Jeder QR-Code setzt sich strikt aus der statischen Basis-URL und dem Henry-Code zusammen: **`<Basis-URL>#rel=<Henry-Code>`** (z. B. `https://dryanwhitney-hub.github.io/LineageGraph/viewer/#rel=123`). Damit können auch externe Programme (Serienbrief, Excel, LaTeX, Etikettendrucker) durch einfaches Verketten kompatible QR-Codes erzeugen.
+  * *Ausblick:* Der direkte Export druckfertiger **Namensschilder & QR-Bögen** aus LineageGraph heraus ist für eine zukünftige Version geplant (entsprechender Hinweis im Export-Modul).
+* **💬 Serverloses Hybrid-Feedback (*„Korrektur / Ergänzung melden“*):**
+  * Über das 4-Tab-Formular (*Personendaten* mit automatischem `Alt → Neu`-Diff, *Partner*, *Kind ergänzen*, *Allgemein*) können Verwandte Korrekturen oder Ergänzungen strukturiert übermitteln – wahlweise per **WhatsApp-Antwort (`wa.me`)**, **E-Mail (`mailto:`)** oder **„Text kopieren“** für beliebige Messenger und Webmail.
 
 ---
 
@@ -1149,12 +1248,15 @@ Die Ansicht **„📊 Statistik“** wertet Ihren aktiven Stammbaum quantitativ 
 1. Wechseln Sie in der oberen Menüleiste auf **„📊 Statistik“**.
 2. Nutzen Sie die **Filterleiste** am oberen Rand, um die Auswertung gezielt einzugrenzen:
    * **Proband & Stamm:** Gesamter Stammbaum oder nur Nachkommen eines bestimmten Stammahnen; bei gewähltem Stammahn erscheint bei definierten Stämmen zusätzlich ein hierarchischer **Stamm-Filter** (*„Alle Stämme“*, *„inkl. Unterstämme“*, *„Nur Vorlauf“*).
-   * **Geschlecht:** Alle, Männlich oder Weiblich.
+   * **Geschlecht:** Alle, Männlich, Weiblich oder Divers (`X`).
    * **Zeitraum (`Von` – `Bis`):** Eingrenzung auf bestimmte Geburtsjahre.
    * **Nur exakte Daten:** Schließt ungefähre Datumsangaben (`ABT`, `BEF`, `AFT` etc.) aus.
    * **Familiengruppierung:** Gruppierung nach Elternpaaren oder Einzelpersonen.
 3. Wechseln Sie zwischen den fünf Analyse-Tabs:
-   * **Demografie:** Lebenserwartung, Altersverteilung, Geburten/Sterbefälle nach Jahrhunderten, Sterbespitzen und Geschlechterverteilung (mit Querverweis zur Saisonalitäts-Windrose).
+   * **Demografie:** Lebenserwartung, Altersverteilung, Geburten/Sterbefälle nach Jahrhunderten, Sterbespitzen, Geschlechterverteilung (inkl. Querverweis zur Saisonalitäts-Windrose) sowie **Lebende Verwandtschaft im Zeitverlauf**:
+     * **Stichtags-Verlauf & Schrittweite:** Zeigt den Bestand gleichzeitig lebender Verwandter je Stichtag (Schrittweite `1`, `5` oder `10` Jahre) mit KPI-Kacheln für *Gleichzeitiger Höchststand*, *Gesichert* (inkl. vermutet Lebender `< 100 Jahre`), *Geschätzt* und *Ausgeschlossen* (klickbar zur Prüfung fehlender Daten).
+     * **Modus Strikt vs. Schätzwerte:** *Strikt* zählt nur Personen mit gesicherten Lebensdaten (bzw. Geburt innerhalb der letzten 100 Jahre); *Schätzwerte* ergänzt fehlende Daten transparent über jahrhundertspezifische Erwachsenen-Durchschnitte, Ereignisklammern und GEDCOM-Grenzen (`BEF`/`AFT`/`BET`).
+     * **Stapelung & Fokusperson:** Stapelung nach *Gesamt* (Gesichert vs. Geschätzt), *Geschlecht*, *Altersgruppe* (Kinder `< 15`, Erwachsene `15–64`, Senioren `65+`) oder *Stamm*. Optional lässt sich eine **Fokusperson** auswählen, um ausschließlich deren Zeitgenossen bis zum wählbaren **Verwandtschaftsgrad 1–5** (optional inkl. Ehepartner) auszuwerten. Ein Klick auf ein Stichtagsjahr oder eine KPI-Kachel öffnet die Personenliste inklusive Alter und Schätzkontext.
    * **Familien:** Kinderzahl pro Familie, Heiratsalter, Altersunterschiede, Ehedauer und Generationenabstände (mit Querverweis zur Saisonalitäts-Windrose).
    * **Namen & Orte:** Häufigste Vor- und Nachnamen, Geburts-, Sterbe- und Heiratsorte, Berufe sowie Ortsmobilität (mit Direktlink zu Streamgraph und Migrations-Sankey).
    * **Qualität & Struktur:** Vollständigkeit von Lebensdaten und Orten, eine detaillierte **Implex-/Ahnenschwund-Analyse** nach Generationen sowie bei gewähltem Stammahn eine **Stamm-Vergleichstabelle** (Personenzahl direkt vs. gesamt, Daten-Vollständigkeit und Ø-Lebensspanne je definiertem Stamm).
@@ -1794,7 +1896,15 @@ Dieses Glossar erläutert die wichtigsten Fachbegriffe der Genealogie sowie spez
 * **Definition:**  
   Eine autarke Webanwendung, die als einzelne, in sich geschlossene HTML-Datei ohne externe Abhängigkeiten oder Serveranbindung gespeichert wird.
 * **In LineageGraph:**  
-  Mit der HTML-Chronik exportieren Sie Ihren Stammbaum für Verwandte und Interessierte. Die Datei läuft auf jedem Computer, Tablet und Smartphone in jedem Standardbrowser und bietet interaktiven D3-Zoom, Volltextsuche, Detail-Drawers und responsive Layouts ohne jede Softwareinstallation.
+  Eignet sich für die lokale Desktop-Archivierung und das Hosting auf eigenen Webservern mit interaktivem D3-Zoom, Personen-/Ehepartner-Suche, Stammfarben, Detail-Drawer und Rückmeldeformular. Da iOS Quick Look bei lokal geöffneten `.html`-Dateien JavaScript blockiert, empfiehlt sich für iPhone, iPad, Android und Messenger das Format [`.lgview` / PWA-Viewer](#glossar-lgview).
+
+---
+
+### <a id="glossar-lgview"></a>Verschlüsselter Stammbaum-Container (`.lgview`) & Zero-Knowledge-PWA
+* **Definition:**  
+  Ein clientseitig mit **AES-256-GCM** (PBKDF2-SHA256 + Gzip) verschlüsseltes Datenpaket, das ausschließlich lokal im Browser des Empfängers (iOS Safari, Android Chrome/Edge/Firefox, Desktop) über eine statische, datenlose Progressive Web App (PWA) entschlüsselt wird.
+* **In LineageGraph:**  
+  Ermöglicht datenschutzkonformes, plattformübergreifendes Teilen über Messenger, E-Mail oder eigenes Web-Hosting (`.zip`) inklusive 3 Datenschutz-Stufen für lebende Personen, Offline-Nutzung (`Service Worker` + `IndexedDB`), Multi-Stammbaum-Speicher, *Mein Einstieg*, *Verwandtschafts-Finder*, *2D-QR-Code-Scanner* (`<Basis-URL>#rel=<Henry-Code>`) und serverlosem Hybrid-Feedback.
 
 ---
 

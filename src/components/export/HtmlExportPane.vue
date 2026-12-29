@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { useI18n } from 'vue-i18n';
@@ -212,6 +212,53 @@ const generatedHtml = computed<string>(() => {
   });
 });
 
+// CSP-sichere Vorschau für Tauri-Release-Builds:
+// In Release-Builds injiziert Tauri v2 SHA-256-Hashes in script-src, wodurch 'unsafe-inline'
+// in <iframe srcdoc> ignoriert wird. Durch Auslagern der Inline-<script>-Blöcke in blob:-URLs
+// (in script-src erlaubt) bleibt die Vorschau ohne CSP-Abschwächung funktionsfähig,
+// während die gespeicherte HTML-Datei weiterhin 100 % autark mit Inline-Skripten bleibt.
+const previewHtml = ref<string>('');
+let activePreviewBlobUrls: string[] = [];
+
+function buildCspSafePreviewHtml(rawHtml: string): string {
+  const prevUrls = activePreviewBlobUrls;
+  const nextUrls: string[] = [];
+
+  const transformed = rawHtml
+    ? rawHtml.replace(/<script>([\s\S]*?)<\/script>/g, (_match, scriptBody: string) => {
+        const blob = new Blob([scriptBody], { type: 'text/javascript;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        nextUrls.push(url);
+        return `<script src="${url}"><\/script>`;
+      })
+    : '';
+
+  activePreviewBlobUrls = nextUrls;
+  if (prevUrls.length > 0) {
+    window.setTimeout(() => {
+      for (const u of prevUrls) {
+        URL.revokeObjectURL(u);
+      }
+    }, 5000);
+  }
+  return transformed;
+}
+
+watch(
+  generatedHtml,
+  html => {
+    previewHtml.value = buildCspSafePreviewHtml(html);
+  },
+  { immediate: true }
+);
+
+onBeforeUnmount(() => {
+  for (const u of activePreviewBlobUrls) {
+    URL.revokeObjectURL(u);
+  }
+  activePreviewBlobUrls = [];
+});
+
 function triggerBgImageSelect() {
   bgImageInputRef.value?.click();
 }
@@ -306,6 +353,11 @@ async function saveHtmlFile() {
         <div class="export-panel-header">
           <h2>{{ t('export_panel_title') }}</h2>
           <p class="export-panel-subtitle">{{ t('export_panel_subtitle') }}</p>
+        </div>
+
+        <div class="export-legacy-notice">
+          <strong>⚠️ {{ t('export_html_legacy_notice_title') }}</strong>
+          <p>{{ t('export_html_legacy_notice_desc') }}</p>
         </div>
 
         <!-- 1. Stammahnen-Auswahl über Drop Down Menü -->
@@ -616,7 +668,7 @@ async function saveHtmlFile() {
         <div v-if="previewViewport === 'desktop'" class="desktop-frame">
           <iframe
             :key="'desk-' + previewKey"
-            :srcdoc="generatedHtml"
+            :srcdoc="previewHtml"
             class="export-preview-iframe"
             sandbox="allow-scripts allow-same-origin"
             :title="t('export_preview_badge')"
@@ -633,7 +685,7 @@ async function saveHtmlFile() {
             <div class="phone-speaker-notch"></div>
             <iframe
               :key="'mob-' + previewKey + '-' + mobileOrientation"
-              :srcdoc="generatedHtml"
+              :srcdoc="previewHtml"
               class="export-preview-iframe mobile-iframe"
               sandbox="allow-scripts allow-same-origin"
               :title="t('export_preview_badge')"
@@ -1447,5 +1499,20 @@ async function saveHtmlFile() {
   margin-top: 2px;
   accent-color: #3b82f6;
   cursor: pointer;
+}
+
+.export-legacy-notice {
+  padding: 10px 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-left: 4px solid #dc2626;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  color: #7f1d1d;
+  line-height: 1.45;
+}
+
+.export-legacy-notice p {
+  margin: 4px 0 0 0;
 }
 </style>

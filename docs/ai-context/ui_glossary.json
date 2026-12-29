@@ -34,13 +34,13 @@
     {
       "id": "statistics",
       "label": { "de": "Statistik", "en": "Statistics" },
-      "purpose": { "de": "Genealogische Auswertungen und Diagramme", "en": "Genealogical analytics and charts" },
+      "purpose": { "de": "5-Tab-Auswertungen & D3-Diagramme: Demografie inkl. Lebende Verwandtschaft im Zeitverlauf, Familien, Namen & Orte, Qualität/Implex & Stamm-Vergleich sowie 8 Visuelle Analysen", "en": "5-tab analytics & D3 charts: Demographics incl. Living Relatives Over Time, Families, Names & Places, Quality/Implex & Branch Comparison, plus 8 Visual Analytics charts" },
       "guide_section": { "de": "28-statistik--genealogische-auswertungen", "en": "28-statistics--genealogical-analytics" }
     },
     {
       "id": "export_center",
       "label": { "de": "Export-Center", "en": "Export Center" },
-      "purpose": { "de": "Scoped GEDCOM/GEDZIP, CSV, HTML-Chronik, PNG/JPG/SVG-Poster und LaTeX-Familienbuch", "en": "Scoped GEDCOM/GEDZIP, CSV, HTML chronicle, PNG/JPG/SVG posters, and LaTeX family book" },
+      "purpose": { "de": "Teilen & Mobil (verschlüsselte .lgview & statisches PWA-Web-Paket .zip für iOS/Android/Desktop), Scoped GEDCOM/GEDZIP, CSV, HTML-Chronik, PNG/JPG/SVG-Poster und LaTeX-Familienbuch", "en": "Share & Mobile (encrypted .lgview & static PWA web package .zip for iOS/Android/Desktop), Scoped GEDCOM/GEDZIP, CSV, HTML chronicle, PNG/JPG/SVG posters, and LaTeX family book" },
       "guide_section": { "de": "26-export-center--chronik-erstellung", "en": "26-export-center--chronicle-publishing" }
     },
     {
@@ -163,8 +163,8 @@
       "min_tier": null,
       "flag": null,
       "summary": {
-        "de": "GEDCOM/CSV/HTML/Bild/LaTeX-Exporte, MCP-Profile/Tokens, Audit-Log-Verwaltung und Not-Aus",
-        "en": "GEDCOM/CSV/HTML/image/LaTeX exports, MCP profiles/tokens, audit log management, and Emergency Stop"
+        "de": "GEDCOM/CSV/HTML/.lgview/.zip/Bild/LaTeX-Exporte, MCP-Profile/Tokens, Audit-Log-Verwaltung und Not-Aus",
+        "en": "GEDCOM/CSV/HTML/.lgview/.zip/image/LaTeX exports, MCP profiles/tokens, audit log management, and Emergency Stop"
       }
     }
   ],
@@ -193,6 +193,11 @@
       "term": "% lg-anchor:",
       "de": "Marker in LaTeX-Chroniken zur eindeutigen Zuordnung von Kapitel-Entwürfen, ohne bestehende .tex-Dateien zu überschreiben.",
       "en": "Marker inside LaTeX chronicles to associate chapter drafts without overwriting existing .tex files."
+    },
+    {
+      "term": ".lgview (Zero-Knowledge PWA-Export)",
+      "de": "AES-256-GCM-verschlüsselte, Gzip-komprimierte Stammbaum-Austauschdatei (Magic-Header LGVIEW1) für den plattformübergreifenden Offline-PWA-Viewer auf iOS, Android und Desktop.",
+      "en": "AES-256-GCM encrypted, Gzip-compressed family tree exchange file (LGVIEW1 magic header) for the cross-platform offline PWA viewer on iOS, Android, and Desktop."
     }
   ]
 }

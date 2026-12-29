@@ -55,6 +55,11 @@ This guide walks you step by step through every feature of the application. Line
     - [2.6.5 Generating Print-Ready Book Chronicles with LaTeX](#265-generating-print-ready-book-chronicles-with-latex)
       - [2.6.5.1 Appearance & Text Mask (LaTeX) in Detail](#2651-appearance--text-mask-latex-in-detail)
       - [2.6.5.2 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)
+    - [2.6.6 Cross-Platform Sharing & Mobile (iOS / Android / PWA)](#266-cross-platform-sharing--mobile-ios--android--pwa)
+      - [2.6.6.1 Step-by-Step Export Process (2-Stage Workflow)](#2661-step-by-step-export-process-2-stage-workflow)
+      - [2.6.6.2 Using the .lgview File (iOS, Android & Desktop)](#2662-using-the-lgview-file-ios-android--desktop)
+      - [2.6.6.3 Using the Static Web Package (.zip) for Self-Hosting](#2663-using-the-static-web-package-zip-for-self-hosting)
+      - [2.6.6.4 All PWA Viewer Features (My Start, Relationship Finder & QR Scanner)](#2664-all-pwa-viewer-features-my-start-relationship-finder--qr-scanner)
   - [2.7 Research Assistant & Gap Finder](#27-research-assistant--gap-finder)
     - [2.7.1 Automatic Gap Detection & Genealogical Heuristics](#271-automatic-gap-detection--genealogical-heuristics)
     - [2.7.2 Contextual Research Recommendations & Configurable Online Archive Search](#272-contextual-research-recommendations--configurable-online-archive-search)
@@ -808,31 +813,28 @@ A formatted `.csv` file with resolved plain-text names for parents and spouses i
 
 ### 2.6.3 Interactive HTML Chronicle for Web Browsers
 
+> **⚠️ Legacy Notice:** Interactive HTML Export is a **legacy feature** that is no longer actively maintained and will be removed in a future version of LineageGraph. For all new exports and cross-platform sharing (iOS, Android & Desktop), please use **📱 Share & Mobile (iOS / Android)** ([Section 2.6.6](#266-cross-platform-sharing--mobile-ios--android--pwa)).
+
 #### What does it do?
-Generates a completely self-contained, [interactive HTML chronicle](#glossar-html-chronik) you can share with family via email, WhatsApp, AirDrop, or USB stick. Recipients need no software installation or internet connection—the file runs natively everywhere:
-* **Desktop computers:** Windows, macOS, and Linux in any modern browser.
-* **Apple iOS (iPhone & iPad):** Natively in the iOS Files app (Quick Look), Safari, or inside WhatsApp/Signal/mail previews.
-* **Android smartphones & tablets:** Standard browser or file manager with full touch gestures.
+Generates a completely self-contained, [interactive HTML chronicle](#glossar-html-chronik) as a single `.html` file for local desktop archiving or web-server publishing without software installation:
+* **Desktop computers:** Windows, macOS, and Linux in any modern browser (Edge, Chrome, Safari, Firefox)—including offline via double-click.
 * **Web servers / intranets:** Hostable as-is without external dependencies.
+* **Important note for iOS (iPhone & iPad) and mobile devices:** When local `.html` files are opened on iOS from messengers, email, or the Files app, Apple opens them in **iOS Quick Look with JavaScript disabled** (only the static frame renders without tree content). For **iPhone, iPad, Android, and messenger/email sharing**, use the **📱 Share & Mobile (iOS / Android)** tab ([Section 2.6.6](#266-cross-platform-sharing--mobile-ios--android--pwa)).
 
 #### How do I use it?
 1. Open the **Interactive HTML Export** tab.
 2. Select the desired root ancestor.
-3. Optionally enter a page title, **Creator Name & Contact**, enable the **Feedback Form**, and choose the **Export Language** (`Deutsch`, `English`, `Français`, `Português`).
-4. Test the interactive live preview right in the pane:
-   * **Desktop mode:** Full-width preview with mouse navigation and collapsible sidebar.
-   * **Mobile mode:** Smartphone preview (switchable between portrait and landscape with safe-area simulation).
+3. Optionally enter German/English page titles, add a **background image** (fitted proportionally up to its original resolution) with an **opacity slider**, provide **Creator Name & Contact**, enable the **Feedback Form**, and choose the **Export Language** (`Deutsch`, `English`, `Français`, `Português`).
+4. Test the interactive live preview right in the pane (Desktop or Mobile mockup).
 5. Click **Save as HTML File**.
 
 #### What is the result?
 A single, 100% self-contained `.html` file with zero external CDN requests. It includes:
-* An interactive D3 vector tree with touch zoom/pan and at least 44×44 px touch targets.
-* When central branches are defined, an interactive **🌿 Branches** menu in the toolbar to jump to or isolate individual family branches (*Show all branches* restores the full view), along with consistent color coding across lineage lines, node rings, anchor pill-badges, and the branch badge in the details drawer (whenever a color is assigned to the branch).
-* Instant client-side full-text search by name, birthplace, and Henry code.
-* A compact mobile context menu (`[☰ Menu]`) grouping navigation actions cleanly on small screens.
+* An interactive D3 vector tree with zoom/pan, `+`/`−`/`⌖` zoom controls, optional background image, and central branch color coding (**🌿 Branches** menu, colored connectors, node rings, and branch badges).
+* Instant full-text search across **persons and spouses** (with a spouse role badge and automatic spouse display/highlighting on click) and **locale-adapted date formatting** (`DE`, `EN`, `FR`, `PT`).
 * A collapsible details drawer with vital dates, marriages (`⚭` / `⚮`), unmarried partnerships (`⚯` with separation info), Sex `X`, implex jumps, and clickable child lists.
-* An optional embedded **Info & Feedback** form (*Report Correction / Addition*) allowing relatives to send proposed updates to person data, spouses, children, or general notes via email or clipboard copy.
-* Sandbox-resilient state storage (`DE`/`EN`/`FR`/`PT` language and spouse toggle) with in-memory fallback for restricted `file://` or iOS Quick Look viewers.
+* An optional embedded **Info & Feedback** form (*Report Correction / Addition*) generating an `Old → New` diff via `mailto:` or clipboard copy.
+* Embedded app favicon (`icon_light.png`) and copyright signature.
 
 ---
 
@@ -977,6 +979,103 @@ A print-ready **`main.pdf`** is produced alongside `main.tex`, complete with boo
 
 ---
 
+### 2.6.6 Cross-Platform Sharing & Mobile (iOS / Android / PWA)
+
+#### What does it do?
+The **📱 Share & Mobile (iOS / Android)** tab is the recommended primary workflow for sharing your family tree **cross-platform, privacy-compliant, and fully interactive** on **iPhone/iPad (iOS Safari), Android (Chrome, Edge, Samsung Internet, Firefox), and Desktop**—completely avoiding the **iOS Quick Look JavaScript restriction** of local `.html` files.
+
+LineageGraph encrypts your exported tree client-side using **AES-256-GCM** (**PBKDF2-SHA256** with 310,000 iterations + Gzip compression) into the compact [`.lgview`](#glossar-lgview) container format and supports two distribution channels with identical features:
+1. **Encrypted `.lgview` File (Zero-Server / Messenger & Email):** Share the encrypted file over any channel (e.g., WhatsApp, Signal, Threema, email, AirDrop, or cloud folder) along with the link to the free, **stateless Zero-Knowledge Viewer PWA** (`https://dryanwhitney-hub.github.io/LineageGraph/viewer/`). No family data is ever stored on any server.
+2. **Static Web Package (`.zip` for Self-Hosting):** Export the complete Viewer PWA bundled with your encrypted `tree.lgview` as a ready-to-upload `.zip` archive for your own webspace, GitHub Pages, or Cloudflare Pages—delivering a **1-click link experience**.
+
+---
+
+#### 2.6.6.1 Step-by-Step Export Process (2-Stage Workflow)
+
+The UI separates **preview-relevant settings** (left sidebar, live WYSIWYG preview on the right) from **security & sharing details** (compact Export Modal opened on save):
+
+##### Stage 1: Configure Content & Live Preview in the Sidebar
+1. Open the **📱 Share & Mobile (iOS / Android)** tab in the Export Center.
+2. **Select Root Ancestor:** Pick a defined root ancestor (or expand *Select other person from database*). All central **branch colors** are applied automatically.
+3. **Choose Privacy Level for Living Persons (GDPR protection for large family circles):**
+   * For **all three options**, LineageGraph displays the exact count of **potentially living persons** directly inside the selector and in the live status hint below; an expandable **📖 Legend** explains the 100-year heuristic and the exact effect of each level:
+   * **Living minimal *(Recommended)*:** Individuals without a death entry who are under 100 years old (or estimated living) appear with **given name and surname only**—exact birth/baptism dates, places, occupations, and notes are stripped.
+   * **Living anonymized:** Living persons appear as *"Living Person"* without personal details.
+   * **Full:** Exports all data unchanged (with an explicit warning showing how many potentially living persons remain unprotected — recommended only for immediate family).
+4. **Titles & Optional Background Image:** Adjust German/English titles and optionally add a background image (e.g., family crest) with an opacity slider.
+5. **Inspect Live Preview:** Test the interactive PWA Viewer live on the right in **Desktop** or **Mobile** mode (portrait & landscape)—including branch colors, click behavior, search, *My Start*, and *Relationship Finder*.
+
+##### Stage 2: Encrypt & Save in the Export Modal
+6. Click **🔒 Save Encrypted `.lgview` File** or **🌐 Save Static Web Package (`.zip`)** to open the **Export Modal**:
+   * **Family Password (AES-256-GCM):** Enter a shared family password or click **🎲** to generate an **international pure-ASCII passphrase** without umlauts or diacritics (e.g., `Amber-River-482`), easy to type on any international smartphone keyboard.
+   * **Creator, Contact & Viewer Base URL *(encrypted in export)*:** Optionally enter your name, mobile/messenger number, email address, the Viewer Base URL (default: `https://dryanwhitney-hub.github.io/LineageGraph/viewer/`), and whether to enable the **Feedback Form**. These values are remembered locally in LineageGraph and stored **AES-256-encrypted** inside the export—never exposed in plaintext URL parameters!
+7. Click **🔒 Encrypt & Save** and choose the target path.
+8. **Copy Invitation Text (Link & Guide) *(optional)*:** Click **📋 Copy Invitation Text (Link & Guide)** to copy a channel-neutral short guide with the Viewer link for any messenger or email. Use the **👁️** preview button next to it to inspect or customize the exact text beforehand; after saving a `.lgview` file, the success banner also offers a direct one-click shortcut.
+   > **Security tip:** Share the family password separately (e.g., in a second message or verbally)—it is **never** embedded into the URL.
+
+---
+
+#### 2.6.6.2 Using the `.lgview` File (iOS, Android & Desktop)
+
+Because the central Viewer PWA **stores zero family data on any server**, each recipient opens their `.lgview` file locally. Decryption happens solely in the device's browser memory and can optionally be cached locally (`IndexedDB`):
+
+* **Apple iPhone & iPad (iOS Safari):**
+  1. Tap the received **`.lgview` file** in your messenger or email app and choose **Share → Save to Files** (e.g., in *Downloads*).
+  2. Open the **LineageGraph Viewer** link in **Safari**.
+  3. Tap **📂 Open Family Tree File (`.lgview`)**, pick the saved file, and enter the family password.
+  4. **Convenience & Offline Mode:** Keep **Remember on this device** checked (stores a non-extractable WebCrypto `CryptoKey` locally in `IndexedDB`) and add the page via *Share → Add to Home Screen*. From the second visit onward, the tree opens with **1 tap**—and works **100% offline** via Service Worker (e.g., in airplane mode or at family reunions without signal).
+* **Android (Chrome, Edge, Samsung Internet, Firefox):**
+  1. Save the received **`.lgview` file** to your device (messengers usually save it under *Downloads* / *Documents*).
+  2. Open the Viewer link in your browser, tap **📂 Open Family Tree File (`.lgview`)** (the file picker avoids restrictive MIME filters across Android versions and validates the `LGVIEW1` header), and enter the password.
+  3. **Android Bonus (`share_target`):** Tap **Install App / Add to Home Screen** in the browser menu. Afterwards, Android lets you open future `.lgview` files directly from any messenger or file manager via **Share → LineageGraph Viewer** in one step!
+* **Desktop (Windows, macOS, Linux):**
+  1. Open the Viewer link in Edge, Chrome, Safari, or Firefox.
+  2. Simply **drag & drop** the `.lgview` file onto the browser window (or click the open button) and enter the password.
+* **Managing Multiple Separate Family Trees:**
+  * The central Viewer PWA stores multiple distinct `.lgview` trees in parallel (`IndexedDB`, isolated by `treeId`, each with its own key and *My Start* selection). Via **Lock** or the *Saved Family Trees on This Device* list, recipients can switch cleanly between e.g. maternal and paternal trees or remove trees from the device.
+
+---
+
+#### 2.6.6.3 Using the Static Web Package (`.zip`) for Self-Hosting
+
+If you have webspace, GitHub Pages, Cloudflare Pages, or Netlify and want a **1-click link without file picking**:
+
+1. **Unzip:** Extract the `.zip` archive created by LineageGraph. It contains only static files (`index.html`, `tree.lgview`, `manifest.webmanifest`, `sw.js`, `assets/`, `icons/`)—**no PHP, no database, and no backend server required**.
+2. **Upload (HTTPS required):** Upload the extracted files to an HTTPS folder on your host (e.g., FTP/SFTP, Cloudflare Pages, Netlify, or GitHub Pages).
+   * *HTTPS note:* Offline PWA (`Service Worker`), `WebCrypto`, and camera QR scanning require an **`https://`** origin.
+   * *Hosting multiple separate trees:* All paths are relative (`./tree.lgview`), so you can host any number of separate trees in dedicated subfolders (e.g., `https://your-domain.com/family-a/` and `https://your-domain.com/family-b/`).
+3. **Share:** Send your family the HTTPS link and share the password separately. Opening the link automatically loads `./tree.lgview` and prompts directly for the family password.
+4. **Updating Later:** After adding new research in LineageGraph, generate a fresh `.zip` and overwrite `tree.lgview` (or the folder) at the same URL. The link stays unchanged and everyone automatically sees the latest update on their next online visit.
+
+---
+
+#### 2.6.6.4 All PWA Viewer Features (My Start, Relationship Finder & QR Scanner)
+
+* **Clean Default View & Intuitive Navigation:**
+  * On initial load, only the **root ancestor and the first descendant generation** are expanded so even large trees stay readable.
+  * **Click on a Name / Entry:** Highlights the person in **red** as the active entry and **expands** the next generation if collapsed (never collapses an open branch). On mobile devices, the tree stays unobstructed—the details drawer opens intentionally via **ℹ️ Personal Details**.
+  * **Click on the Left Dot:** Toggles expand/collapse (only the dot collapses an open branch).
+  * **Branch Colors & Right-Side Outgoing Anchors:** Connector lines originate cleanly to the right of each parent's name and inherit the branch colors defined in LineageGraph across lines, dots, and branch anchors.
+  * Zoom controls (**`+`**, **`−`**, **`⌖` Center**) and the streamlined Desktop toolbar (**`🌳 View ▾`** bundling *Spouses On/Off*, *Isolate*, *+1 Gen.*, *Collapse*; plus **`🧭 My Start`**, **`🔗 Relationship`**, and **`💬 Info & Help`**) work smoothly via mouse and touch.
+  * **Mobile View & Fast QR Access:** On smartphones (and in the mobile preview), most controls start collapsed behind **☰ Menu** (a compact 6-action grid plus *Info & Help*, without redundant zoom buttons thanks to native pinch-to-zoom) to maximize tree visibility, while the **📷 QR** button remains prominently accessible with one tap in the top-right corner.
+  * **💬 Info & Help (Legend, Export Info, Feedback & Lock):** One unified tabbed dialog houses node symbols (red ring = selected person, filled vs. white dot, green `★` dot for *My Start*, gold relationship path, implex reference), configured **branch colors**, controls & genealogical symbols (`*`, `†`, `⚭`, `⚯`, `[12]`), as well as export date, creator contact, feedback form, and (in standalone mode) **🔒 Lock / Switch Tree**.
+* **Person & Spouse Search + Multilingualism:**
+  * Searches both persons (name, Henry code, birthplace) and spouses/partners (with role badge and automatic spouse reveal on click).
+  * Language selector (`DE`, `EN`, `FR`, `PT`) updates all UI labels and formats all genealogical dates according to the selected locale.
+* **🧭 "My Start" Mode:**
+  * Each recipient can select themselves once via **🧭 My Start** (persisted locally per tree).
+  * Marks your own node with a star (`★`). Whenever the viewer opens, it automatically focuses on this entry showing **one (1) parent generation and one (1) descendant generation** (where available), and displays an instant **relationship banner** in the details drawer when selecting any other person.
+* **🔗 Relationship Finder:**
+  * Computes the shortest relationship path between any two persons (default: *Me* ↔ selected person), each selected via a **single combined search-and-display combobox** (live suggestions, `✕` clear, and `⇅` swap), identifies the **common ancestor** and localized kinship label (e.g., *2nd cousin*, *Great-aunt*), and can **highlight the full path in the tree**.
+* **📷 2D QR Code Scanner & Open QR Format (Family Reunions):**
+  * Tap **📷 Scan QR** (or use the native iPhone/Android camera app) to scan a 2D QR code (e.g., on a name badge) and immediately launch the **Relationship Finder** to that person. Uses native hardware-accelerated `BarcodeDetector` on Android Chrome/Edge and built-in `jsQR` on iOS Safari/Firefox—fully functional **offline**.
+  * **Open Deterministic Format:** Every QR code is strictly concatenated from the static base URL and the Henry code: **`<Base-URL>#rel=<Henry-Code>`** (e.g., `https://dryanwhitney-hub.github.io/LineageGraph/viewer/#rel=123`). Any external tool (mail merge, Excel, LaTeX, label printer) can generate compatible QR codes simply by concatenating those two parts.
+  * *Roadmap note:* Direct export of print-ready **Name Badges & QR Sheets** from within LineageGraph is planned for a future release (indicated in the Export module).
+* **💬 Serverless Hybrid Feedback (*Report Correction / Addition*):**
+  * A 4-tab modal (*Personal Data* with automatic `Old → New` diff, *Partner*, *Add Child*, *General*) lets relatives submit updates via **WhatsApp (`wa.me`)**, **Email (`mailto:`)**, or **Copy Text** for any messenger or webmail client.
+
+---
+
 ## 2.7 Research Assistant & Gap Finder
 
 ### 2.7.1 Automatic Gap Detection & Genealogical Heuristics
@@ -1101,12 +1200,15 @@ The **📊 Statistics** view analyzes your active family tree quantitatively and
 1. Switch to **📊 Statistics** in the top navigation bar.
 2. Use the top **filter bar** to focus your analysis:
    * **Proband & Branch:** Entire tree or descendants of a selected root ancestor; when branches are defined, a hierarchical **Branch Filter** (*All Branches*, *Include Sub-Branches*, *Pre-Branch Only*) appears.
-   * **Sex:** All, Male, or Female.
+   * **Sex:** All, Male, Female, or Other (`X`).
    * **Period (`From` – `To`):** Filter by birth years.
    * **Exact dates only:** Excludes approximate dates (`ABT`, `BEF`, `AFT`, etc.).
    * **Family grouping:** Group by parent couples or individuals.
 3. Switch across the five analysis tabs:
-   * **Demographics & Lifespan:** Life expectancy, age distribution, births/deaths by century, mortality spikes, and sex ratio (with cross-link to the Seasonality Polar Rose).
+   * **Demographics & Lifespan:** Life expectancy, age distribution, births/deaths by century, mortality spikes, sex ratio (with cross-link to the Seasonality Polar Rose), and **Living Relatives Over Time**:
+     * **Timeline & Sampling Step:** Displays simultaneously living relatives per reference year (`1`, `5`, or `10`-year steps) with KPI cards for *Simultaneous Peak*, *Verified* (plus assumed alive `< 100 yrs`), *Estimated*, and *Excluded* (clickable to review missing dates).
+     * **Strict vs. Estimated Mode:** *Strict* counts only persons with verified vital dates (or born within the last 100 years); *Estimated* transparently supplements missing dates using century adult lifespan averages, event brackets, and GEDCOM bounds (`BEF`/`AFT`/`BET`).
+     * **Stacking & Focus Person:** Stack by *Total* (Verified vs. Estimated), *Sex*, *Age* (Children `< 15`, Adults `15–64`, Seniors `65+`), or *Branch*. Optionally pick a **Focus Person** to analyze only their contemporaries within configurable **kinship degrees 1–5** (optionally *incl. spouses*). Clicking any year or KPI card opens the drilldown person list complete with age and estimation context.
    * **Families:** Children per family, marriage ages, spouse age differences, marriage durations, and generational spans (with cross-link to the Seasonality Polar Rose).
    * **Names, Places & Occupations:** Most frequent given names, surnames, birth/death/marriage places, occupations, and place mobility (with direct links to the Streamgraph and Migration Sankey).
    * **Structure & Data Quality:** Completeness of vital dates and places, a **pedigree collapse (implex) table** by generation, and—when a root ancestor is selected—a **Branch Comparison Table** (direct vs. total persons, completeness, average lifespan per branch).
@@ -1744,7 +1846,15 @@ This glossary explains key genealogical concepts alongside specific features and
 * **Definition:**  
   A self-contained web application saved as a single HTML file without external servers or CDN dependencies.
 * **In LineageGraph:**  
-  Exports your tree for relatives as a single file running on any computer, tablet, or smartphone browser with interactive D3 zoom, full-text search, branch filtering, details drawer, and optional feedback form.
+  Ideal for local desktop archiving and static web hosting with interactive D3 zoom, person/spouse search, branch colors, details drawer, and feedback form. Because iOS Quick Look disables JavaScript for local `.html` files, use [`.lgview` / PWA Viewer](#glossar-lgview) for iPhone, iPad, Android, and messenger sharing.
+
+---
+
+### <a id="glossar-lgview"></a>Encrypted Tree Container (`.lgview`) & Zero-Knowledge PWA
+* **Definition:**  
+  A client-side **AES-256-GCM** encrypted data package (PBKDF2-SHA256 + Gzip) decrypted exclusively inside the recipient's local browser (iOS Safari, Android Chrome/Edge/Firefox, Desktop) via a stateless Progressive Web App (PWA).
+* **In LineageGraph:**  
+  Enables privacy-compliant cross-platform sharing over messengers, email, or self-hosted `.zip` web packages—complete with 3 privacy levels for living persons, offline support (`Service Worker` + `IndexedDB`), multi-tree storage, *My Start*, *Relationship Finder*, *2D QR Code Scanner* (`<Base-URL>#rel=<Henry-Code>`), and serverless hybrid feedback.
 
 ---
 

@@ -27,7 +27,8 @@ The full documentation suite is modularly structured and accessible via the cent
 - `npm run check:locales` verifies full key parity across all UI locale files (`de`, `en`, `fr`, `pt`).
 - `npm run check:guide` verifies section parity, glossary anchors, and internal links across all user guide translations (`docs/user-guide/USER_GUIDE.<locale>.md`).
 - `npm run licenses:generate` regenerates [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) from installed dependencies.
-- `npm run build` runs `check:locales`, `check:guide`, TypeScript verification (`vue-tsc`), and the frontend production build.
+- `npm run build:viewer` builds the standalone Zero-Knowledge PWA Viewer (`dist-viewer/`) and syncs its bundle to `public/viewer-bundle/`.
+- `npm run build` runs `check:locales`, `check:guide`, `build:viewer`, TypeScript verification (`vue-tsc`), and the frontend production build.
 - `npm run tauri dev` launches the full desktop application in development mode.
 - `cargo test --manifest-path src-tauri/Cargo.toml` executes all Rust backend tests.
 

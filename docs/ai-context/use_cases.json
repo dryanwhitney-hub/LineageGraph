@@ -449,11 +449,71 @@
       "pitfalls": {
         "de": [
           "Vor der Weitergabe von Exporten an Dritte Datenschutzanforderungen beachten (aktuelle Rechtslage ggf. online prüfen)",
+          "Lokale .html-Dateien funktionieren auf iOS (Quick Look) nicht interaktiv — für iOS/Android stattdessen den Tab 'Teilen & Mobil' (.lgview / statisches Web-Paket .zip) nutzen",
           "Dateiexporte werden aus Sicherheitsgründen nur über die UI ausgeführt"
         ],
         "en": [
           "Verify privacy/legal requirements before sharing exports with third parties (check current legal guidance online)",
+          "Local .html files do not execute JavaScript in iOS Quick Look — use the 'Share & Mobile' tab (.lgview / static web package .zip) for iOS/Android instead",
           "File exports are intentionally restricted to the UI for safety"
+        ]
+      }
+    },
+    {
+      "id": "share_mobile_pwa_lgview",
+      "category": "export_and_chronicle",
+      "execution_mode": "ui_only",
+      "title": {
+        "de": "Stammbaum verschlüsselt für iOS, Android & Desktop teilen (.lgview & PWA Web-Paket)",
+        "en": "Share family tree encrypted for iOS, Android & Desktop (.lgview & PWA web package)"
+      },
+      "summary": {
+        "de": "AES-256-GCM-verschlüsselte .lgview-Dateien oder ein selbst hostbares statisches PWA-Web-Paket (.zip) mit Datenschutzstufen, Mein Einstieg, Verwandtschafts-Finder, 2D-QR-Scanner und Offline-Modus erzeugen.",
+        "en": "Create AES-256-GCM encrypted .lgview files or a self-hostable static PWA web package (.zip) with privacy levels, My Start, Relationship Finder, 2D QR scanner, and offline support."
+      },
+      "preconditions": {
+        "de": [
+          "Aktiver Stammbaum geöffnet",
+          "Passphrase vereinbart (über separaten Kanal an Empfänger weitergeben)"
+        ],
+        "en": [
+          "Active family tree is open",
+          "Passphrase chosen (share with recipients via a separate channel)"
+        ]
+      },
+      "mcp_tools_applicable": [],
+      "ui_only_steps": {
+        "de": [
+          "Export-Center -> Tab 'Teilen & Mobil (iOS / Android)' öffnen; in der linken Vorschau-Leiste Stammahn, Zweig, Datenschutzstufe für Lebende (living_minimal / living_redacted / full), Sprache und Hintergrundbild einstellen",
+          "Auf 'Exportieren …' klicken und im Export-Modal die internationale ASCII-Passphrase sowie optionale verschlüsselte Angaben (Erstellername, Kontakt/E-Mail/Telefon, Standard-Viewer-URL) pflegen",
+          "Entweder 'Verschlüsselte .lgview-Datei speichern' (zum Teilen über Messenger, E-Mail oder Cloud + neutralen Begleittext kopieren) oder 'Statisches Web-Paket (.zip) speichern' (entpacken und auf eigenen HTTPS-Webspace/GitHub Pages/Cloudflare Pages hochladen) wählen"
+        ],
+        "en": [
+          "Open Export Center -> 'Share & Mobile (iOS / Android)' tab; configure root person, branch, living-person privacy level (living_minimal / living_redacted / full), language, and optional background image in the left preview sidebar",
+          "Click 'Export …' and configure the international ASCII passphrase plus optional encrypted metadata (creator name, contact/email/phone, default viewer URL) inside the Export Modal",
+          "Choose either 'Save encrypted .lgview file' (share via messenger, email, or cloud + copy channel-neutral instructions) or 'Save static web package (.zip)' (unzip and deploy to HTTPS hosting such as GitHub Pages or Cloudflare Pages)"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "266-plattformübergreifendes-teilen--mobil-ios--android--pwa",
+          "263-interaktive-html-chronik-für-den-webbrowser"
+        ],
+        "en": [
+          "266-cross-platform-sharing--mobile-ios--android--pwa",
+          "263-interactive-html-chronicle-for-web-browsers"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "Die .lgview-Datei und die Passphrase stets über zwei getrennte Kanäle weitergeben (Zero-Knowledge: ohne Passphrase ist keine Entschlüsselung möglich)",
+          "Selbst gehostete .zip-Web-Pakete müssen über HTTPS ausgeliefert werden, damit Service Worker (Offline-Nutzung) und Kamera-/QR-Scanner auf iOS/Android funktionieren",
+          "Eine einzelne gehostete Viewer-URL kann dauerhaft beliebig viele getrennte Stammbäume im lokalen IndexedDB-Speicher verwalten"
+        ],
+        "en": [
+          "Always send the .lgview file and the passphrase via two separate channels (Zero-Knowledge: recovery without the passphrase is impossible)",
+          "Self-hosted .zip web packages must be served over HTTPS so the Service Worker (offline mode) and camera/QR scanner work on iOS/Android",
+          "A single hosted viewer URL can permanently store and switch between multiple separate family trees in local IndexedDB storage"
         ]
       }
     },

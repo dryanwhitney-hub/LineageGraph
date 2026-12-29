@@ -1,7 +1,7 @@
 {
   "name": "lineagegraph",
   "private": true,
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "LineageGraph - Genealogie & Familienbuch-Suite",
   "author": "David Whitney <lineagegraph@gmail.com>",
   "license": "LicenseRef-Proprietary",
@@ -11,7 +11,8 @@
     "check:locales": "node scripts/check-locales.mjs",
     "check:guide": "node scripts/check-user-guide.mjs",
     "licenses:generate": "node scripts/generate-third-party-licenses.mjs",
-    "build": "npm run check:locales && npm run check:guide && vue-tsc --noEmit && vite build",
+    "build:viewer": "vite build -c vite.config.viewer.ts && node scripts/sync-viewer-bundle.mjs",
+    "build": "npm run check:locales && npm run check:guide && npm run build:viewer && vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri"
   },
@@ -21,6 +22,7 @@
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "d3": "^7.9.2",
+    "jsqr": "^1.4.0",
     "vue": "^3.5.13",
     "vue-i18n": "^11.4.18"
   },

@@ -487,37 +487,46 @@ export function writeGedcomSub(person: Person, tag: string, subKey: string, valu
 
 export function parseBirthSortKey(dateStr: string | null | undefined): [number, number, number] {
   if (!dateStr) return [9999, 99, 99];
-  const s = dateStr.trim().toUpperCase();
-  if (!s) return [9999, 99, 99];
+  const raw = dateStr.trim().toUpperCase();
+  if (!raw) return [9999, 99, 99];
 
-  // 1. ISO-Format: YYYY-MM-DD oder YYYY/MM/DD
+  // Bei Zeiträumen (z. B. "BET 1880 AND 5 JUN 1890") nur das Startdatum auswerten
+  const rangeMatch = raw.match(
+    /^(?:BET|BETWEEN|ZWISCHEN|ZW\.?|FROM|VON)\s+(.+?)\s+(?:AND|UND|TO|BIS)\s+/
+  );
+  const s = rangeMatch ? rangeMatch[1].trim() : raw;
+
+  // 1. ISO-Format: YYYY-MM-DD oder YYYY/MM/DD (ohne Dual-Dating wie 1720/21)
   const isoMatch = s.match(/\b(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?\b/);
   if (isoMatch) {
-    return [
-      parseInt(isoMatch[1], 10),
-      parseInt(isoMatch[2], 10),
-      isoMatch[3] ? parseInt(isoMatch[3], 10) : 99,
-    ];
+    const year = parseInt(isoMatch[1], 10);
+    const month = parseInt(isoMatch[2], 10);
+    const day = isoMatch[3] ? parseInt(isoMatch[3], 10) : 99;
+    if (month >= 1 && month <= 12 && (day === 99 || (day >= 1 && day <= 31))) {
+      return [year, month, day];
+    }
   }
 
   // 2. Deutsches Format: DD.MM.YYYY
-  const deMatch = s.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);
+  const deMatch = s.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{3,4})\b/);
   if (deMatch) {
-    return [
-      parseInt(deMatch[3], 10),
-      parseInt(deMatch[2], 10),
-      parseInt(deMatch[1], 10),
-    ];
+    const day = parseInt(deMatch[1], 10);
+    const month = parseInt(deMatch[2], 10);
+    const year = parseInt(deMatch[3], 10);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return [year, month, day];
+    }
   }
 
-  // 3. GEDCOM-Format (z.B. "20 MAY 1950", "ABT 1890")
-  const yearMatch = s.match(/\b(\d{4})\b/);
+  // 3. GEDCOM-Format (z.B. "20 MAY 1950", "ABT 1890", "1720/21")
+  const yearMatch = s.match(/\b(\d{4})\b/) || s.match(/\b(\d{3})\b/);
   const year = yearMatch ? parseInt(yearMatch[1], 10) : 9999;
 
   const monthMap: Record<string, number> = {
     JAN: 1,
     FEB: 2,
     MAR: 3,
+    MRZ: 3,
     MÄR: 3,
     MAER: 3,
     APR: 4,
@@ -542,14 +551,28 @@ export function parseBirthSortKey(dateStr: string | null | undefined): [number, 
   }
 
   let day = 99;
-  const withoutYear = yearMatch ? s.replace(yearMatch[0], ' ') : s;
-  const dayMatch = withoutYear.match(/\b([0-2]?\d|3[01])\b/);
+  const withoutYear = yearMatch
+    ? s.replace(/\b\d{4}\/\d{2,4}\b/, ' ').replace(yearMatch[0], ' ')
+    : s;
+  const withoutYearAndTime = withoutYear.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ');
+  const dayMatch = withoutYearAndTime.match(/\b([0-2]?\d|3[01])\b/);
   if (dayMatch) {
     const d = parseInt(dayMatch[1], 10);
     if (d >= 1 && d <= 31) day = d;
   }
 
   return [year, month, day];
+}
+
+function extractTimeSeconds(val: string | null | undefined): number {
+  if (!val) return -1;
+  const m = val.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b/);
+  if (!m) return -1;
+  const hours = parseInt(m[1], 10);
+  const minutes = parseInt(m[2], 10);
+  const seconds = m[3] ? parseInt(m[3], 10) : 0;
+  if (hours > 23 || minutes > 59 || seconds > 59) return -1;
+  return hours * 3600 + minutes * 60 + seconds;
 }
 
 /**
@@ -1313,6 +1336,34 @@ export function usePersons(
       (sortKey.value === 'henry_code' || sortKey.value === 'branch') && !activeProbandTab.value
         ? 'surname'
         : sortKey.value;
+    const sortCol = columns.value.find(c => c.key === effectiveSortKey);
+    const isChanSort =
+      effectiveSortKey === 'chan' || effectiveSortKey.toLowerCase() === 'ged_chan';
+    const isDateSort = Boolean(
+      sortCol?.isDate || effectiveSortKey.includes('date') || isChanSort
+    );
+
+    if (isDateSort) {
+      const mapped = filtered.map((p, idx) => {
+        const raw = getPersonAttr(p, effectiveSortKey);
+        const rawStr = raw !== null && raw !== undefined ? String(raw) : '';
+        const [year, month, day] = parseBirthSortKey(rawStr);
+        const time = isChanSort ? extractTimeSeconds(rawStr) : -1;
+        return { idx, year, month, day, time, empty: year === 9999 };
+      });
+      mapped.sort((a, b) => {
+        if (a.empty !== b.empty) return a.empty ? 1 : -1;
+        if (a.empty && b.empty) return a.idx - b.idx;
+        let cmp = a.year - b.year;
+        if (cmp === 0) cmp = a.month - b.month;
+        if (cmp === 0) cmp = a.day - b.day;
+        if (cmp === 0 && isChanSort) cmp = a.time - b.time;
+        if (cmp === 0) return a.idx - b.idx;
+        return sortAsc.value ? cmp : -cmp;
+      });
+      return mapped.map(item => filtered[item.idx]);
+    }
+
     const mapped = filtered.map((p, idx) => ({ idx, val: getPersonAttr(p, effectiveSortKey) ?? '' }));
     mapped.sort((a, b) => {
       if (a.val < b.val) return sortAsc.value ? -1 : 1;

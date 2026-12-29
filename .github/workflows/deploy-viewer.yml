@@ -1,0 +1,61 @@
+name: Deploy Zero-Knowledge PWA Viewer to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'viewer/**'
+      - 'src/viewer/**'
+      - 'vite.config.viewer.ts'
+      - 'package.json'
+      - '.github/workflows/deploy-viewer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages-viewer'
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build PWA Viewer
+        run: npm run build:viewer
+
+      - name: Assemble GitHub Pages site under /viewer/
+        run: |
+          mkdir -p _site/viewer
+          cp -r dist-viewer/* _site/viewer/
+          printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./viewer/"><title>LineageGraph Viewer</title>' > _site/index.html
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

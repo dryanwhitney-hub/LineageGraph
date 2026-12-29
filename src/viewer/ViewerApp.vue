@@ -1,0 +1,4168 @@
+<script setup lang="ts">
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, toRaw } from 'vue';
+import * as d3 from 'd3';
+import type { ExportTreeNode, ExportSpouseNode } from '../utils/htmlExport';
+import { ICON_LIGHT_FAVICON_DATA_URL } from '../assets/faviconIconLight';
+import {
+  type LgviewEnvelope,
+  type LgviewPayload,
+  parseLgviewEnvelope,
+  decryptLgviewEnvelope,
+  decryptLgviewWithKey,
+} from './shared/lgviewFormat';
+import { localizeViewerDate, formatIsoDateForLocale } from './shared/dateFormat';
+import { findRelationship, type RelationshipResult } from './shared/relationshipFinder';
+import { VIEWER_LOCALES, viewerT, type ViewerLocale } from './shared/viewerI18n';
+import {
+  listStoredTrees,
+  saveStoredTree,
+  updateStoredTreeMeta,
+  deleteStoredTree,
+  consumePendingSharedFile,
+  type StoredTreeRecord,
+} from './storage';
+import { readDeepLinkHenryCode, startQrCameraScan } from './qrScanner';
+
+const props = defineProps<{
+  previewPayload?: LgviewPayload | null;
+  isEmbeddedPreview?: boolean;
+  compactMode?: boolean;
+}>();
+
+// --- Responsive Container Width ---
+const rootRef = ref<HTMLDivElement | null>(null);
+const containerWidth = ref<number>(typeof window !== 'undefined' ? window.innerWidth : 1200);
+const isCompactViewport = computed<boolean>(() =>
+  props.isEmbeddedPreview
+    ? Boolean(props.compactMode)
+    : containerWidth.value <= 900
+);
+let resizeObserver: ResizeObserver | null = null;
+
+// --- Language ---
+const currentLang = ref<ViewerLocale>('de');
+const t = (key: string, params?: Record<string, string>) =>
+  viewerT(currentLang.value, key, params);
+
+// --- Stored trees & Unlock state ---
+const storedTrees = shallowRef<StoredTreeRecord[]>([]);
+const pendingEnvelope = shallowRef<LgviewEnvelope | null>(null);
+const passwordInput = ref<string>('');
+const rememberDevice = ref<boolean>(true);
+const unlockError = ref<string>('');
+const isDecrypting = ref<boolean>(false);
+const isDragOver = ref<boolean>(false);
+const fileInputRef = ref<HTMLInputElement | null>(null);
+const deferredInstallPrompt = ref<any>(null);
+const isPwaInstalled = ref<boolean>(false);
+
+function detectStandaloneInstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    Boolean((window.navigator as any)?.standalone)
+  );
+}
+
+const onBeforeInstallPrompt = (e: Event) => {
+  e.preventDefault();
+  deferredInstallPrompt.value = e;
+};
+
+const onAppInstalled = () => {
+  isPwaInstalled.value = true;
+  deferredInstallPrompt.value = null;
+};
+
+async function triggerPwaInstall() {
+  const promptEvt = deferredInstallPrompt.value;
+  if (!promptEvt || typeof promptEvt.prompt !== 'function') return;
+  try {
+    await promptEvt.prompt();
+    const choice = await promptEvt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      isPwaInstalled.value = true;
+      deferredInstallPrompt.value = null;
+    }
+  } catch {
+    // ignore cancelled install prompt
+  }
+}
+
+const activePayload = ref<LgviewPayload | null>(null);
+const activeTreeId = ref<string>('');
+const myHenryCode = ref<string>('');
+const pendingDeepLinkCode = ref<string | null>(null);
+
+// --- Tree / UI State ---
+const svgContainerRef = ref<HTMLDivElement | null>(null);
+const bgImgRef = ref<HTMLImageElement | null>(null);
+const searchQuery = ref<string>('');
+const showSearchDropdown = ref<boolean>(false);
+const showSpouses = ref<boolean>(true);
+const isViewMenuOpen = ref<boolean>(false);
+const isMobileMenuOpen = ref<boolean>(false);
+const isSidebarOpen = ref<boolean>(true);
+const isMobileDrawerOpen = ref<boolean>(false);
+const selectedNodeData = ref<ExportTreeNode | null>(null);
+const highlightedSpouseIdx = ref<number | null>(null);
+const highlightedPathCodes = ref<Set<string>>(new Set());
+
+// --- Modals ---
+const showMyStartModal = ref<boolean>(false);
+const myStartQuery = ref<string>('');
+const showRelModal = ref<boolean>(false);
+const relFromCode = ref<string>('');
+const relToCode = ref<string>('');
+const relSearchFrom = ref<string>('');
+const relSearchTo = ref<string>('');
+const relFromOpen = ref<boolean>(false);
+const relToOpen = ref<boolean>(false);
+const relFromActiveIdx = ref<number>(0);
+const relToActiveIdx = ref<number>(0);
+const relFromInputRef = ref<HTMLInputElement | null>(null);
+const relToInputRef = ref<HTMLInputElement | null>(null);
+const relResult = ref<RelationshipResult | null>(null);
+
+const showQrModal = ref<boolean>(false);
+const qrVideoRef = ref<HTMLVideoElement | null>(null);
+const qrErrorMsg = ref<string>('');
+let stopQrScanFn: (() => void) | null = null;
+
+const showInfoModal = ref<boolean>(false);
+const infoModalTab = ref<'legend' | 'info'>('legend');
+
+function openInfoHelpModal(tab: 'legend' | 'info' = 'legend') {
+  isViewMenuOpen.value = false;
+  isMobileMenuOpen.value = false;
+  infoModalTab.value = tab;
+  showInfoModal.value = true;
+}
+const showFeedbackModal = ref<boolean>(false);
+const fbTab = ref<'person' | 'spouse' | 'child' | 'note'>('person');
+const fbSenderName = ref<string>('');
+const fbSenderContact = ref<string>('');
+const fbStatusType = ref<'' | 'success' | 'error'>('');
+const fbStatusMsg = ref<string>('');
+const fbPerson = ref({
+  first_name: '', last_name: '', sex: 'U',
+  birth_date: '', birth_place: '',
+  baptism_date: '', baptism_place: '',
+  death_date: '', death_place: '',
+  occupation: '', residence: '', notes: '',
+});
+const fbSpouseIdx = ref<number>(-1);
+const fbSpouse = ref({
+  name: '', marriage_date: '', marriage_place: '', divorce_date: '',
+  birth_date: '', birth_place: '', death_date: '', death_place: '', note: '',
+});
+const fbChild = ref({
+  first_name: '', last_name: '', sex: 'U', birth_date: '', birth_place: '', parentsNote: '', note: '',
+});
+const fbGeneralNote = ref<string>('');
+
+// --- D3 Internals ---
+interface D3TreeNode extends d3.HierarchyNode<ExportTreeNode> {
+  _children?: D3TreeNode[] | null;
+  posX?: number;
+  posY?: number;
+  x0?: number;
+  y0?: number;
+  _selfHeight?: number;
+  _subtreeHeight?: number;
+  _measuredWidth?: number;
+  _lastSpouseState?: boolean;
+}
+
+let d3Root: D3TreeNode | null = null;
+let d3Selected: D3TreeNode | null = null;
+let d3Svg: d3.Selection<SVGSVGElement, unknown, null, undefined> | null = null;
+let d3G: d3.Selection<SVGGElement, unknown, null, undefined> | null = null;
+let d3Zoom: d3.ZoomBehavior<SVGSVGElement, unknown> | null = null;
+let allFlatNodes: D3TreeNode[] = [];
+const nodeByHenry = new Map<string, D3TreeNode>();
+
+const activeTitle = computed<string>(() => {
+  const meta = activePayload.value?.meta;
+  if (!meta) return t('appName');
+  if (currentLang.value === 'de' && meta.titleDe) return meta.titleDe;
+  if (currentLang.value === 'en' && meta.titleEn) return meta.titleEn;
+  return meta.titleDe || meta.titleEn || activePayload.value?.rootNode.name || t('appName');
+});
+
+const allFlatData = computed<ExportTreeNode[]>(() => {
+  const res: ExportTreeNode[] = [];
+  const root = activePayload.value?.rootNode;
+  if (!root) return res;
+  const walk = (n: ExportTreeNode) => {
+    res.push(n);
+    for (const c of n.children || []) walk(c);
+  };
+  walk(root);
+  return res;
+});
+
+const myPersonNode = computed<ExportTreeNode | null>(() => {
+  if (!myHenryCode.value) return null;
+  return allFlatData.value.find(n => n.henry_code === myHenryCode.value) || null;
+});
+
+const quickRelToSelected = computed<RelationshipResult | null>(() => {
+  const root = activePayload.value?.rootNode;
+  if (!root || !myHenryCode.value || !selectedNodeData.value?.henry_code) return null;
+  if (myHenryCode.value === selectedNodeData.value.henry_code) return null;
+  return findRelationship(root, myHenryCode.value, selectedNodeData.value.henry_code, currentLang.value);
+});
+
+const searchMatches = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const personHits: Array<{ kind: 'person'; node: ExportTreeNode }> = [];
+  const spouseHits: Array<{ kind: 'spouse'; node: ExportTreeNode; spouse: ExportSpouseNode; spouseIdx: number }> = [];
+  for (const n of allFlatData.value) {
+    if (
+      n.name.toLowerCase().includes(q) ||
+      n.henry_code.toLowerCase().includes(q) ||
+      (n.birth_place && n.birth_place.toLowerCase().includes(q))
+    ) {
+      personHits.push({ kind: 'person', node: n });
+    }
+    (n.spouses || []).forEach((sp, idx) => {
+      if (
+        (sp.name && sp.name.toLowerCase().includes(q)) ||
+        (sp.birth_place && sp.birth_place.toLowerCase().includes(q)) ||
+        (sp.marriage_place && sp.marriage_place.toLowerCase().includes(q))
+      ) {
+        spouseHits.push({ kind: 'spouse', node: n, spouse: sp, spouseIdx: idx });
+      }
+    });
+  }
+  return [...personHits, ...spouseHits].slice(0, 25);
+});
+
+function formatPersonChoice(n: ExportTreeNode): string {
+  return `[${n.henry_code}] ${n.name}`;
+}
+
+function filterPersonsByQuery(qRaw: string, currentSelectedLabel?: string): ExportTreeNode[] {
+  const q = qRaw.trim().toLowerCase();
+  if (!q || (currentSelectedLabel && q === currentSelectedLabel.trim().toLowerCase())) {
+    return allFlatData.value.slice(0, 40);
+  }
+  return allFlatData.value
+    .filter(
+      n =>
+        n.name.toLowerCase().includes(q) ||
+        n.henry_code.toLowerCase().includes(q) ||
+        formatPersonChoice(n).toLowerCase().includes(q) ||
+        (n.birth_date && n.birth_date.toLowerCase().includes(q)) ||
+        (n.birth_place && n.birth_place.toLowerCase().includes(q))
+    )
+    .slice(0, 40);
+}
+
+const relFromSelectedNode = computed<ExportTreeNode | null>(
+  () => allFlatData.value.find(n => n.henry_code === relFromCode.value) || null
+);
+const relToSelectedNode = computed<ExportTreeNode | null>(
+  () => allFlatData.value.find(n => n.henry_code === relToCode.value) || null
+);
+
+const myStartFiltered = computed(() => filterPersonsByQuery(myStartQuery.value));
+const relFromFiltered = computed(() =>
+  filterPersonsByQuery(
+    relSearchFrom.value,
+    relFromSelectedNode.value ? formatPersonChoice(relFromSelectedNode.value) : undefined
+  )
+);
+const relToFiltered = computed(() =>
+  filterPersonsByQuery(
+    relSearchTo.value,
+    relToSelectedNode.value ? formatPersonChoice(relToSelectedNode.value) : undefined
+  )
+);
+
+const isCreatorEmailValid = computed(() => {
+  const e = (activePayload.value?.meta.creatorEmail || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+});
+
+const cleanCreatorPhoneDigits = computed(() => {
+  const p = (activePayload.value?.meta.creatorPhone || '').trim();
+  return p.replace(/[^0-9]/g, '');
+});
+
+// --- Unlock / File Handling ---
+async function refreshStoredTrees() {
+  if (props.isEmbeddedPreview) return;
+  storedTrees.value = await listStoredTrees();
+}
+
+async function handleRawLgviewText(rawText: string) {
+  unlockError.value = '';
+  try {
+    const env = parseLgviewEnvelope(rawText);
+    pendingEnvelope.value = env;
+    const existing = storedTrees.value.find(r => r.treeId === env.treeId);
+    if (existing?.cryptoKey) {
+      try {
+        const rawKey = toRaw(existing.cryptoKey);
+        const payload = await decryptLgviewWithKey(env, rawKey);
+        await activatePayload(payload, env, rawKey, existing.myHenryCode || '');
+        return;
+      } catch {
+        // Key changed (new password), fall back to password prompt
+      }
+    }
+  } catch {
+    unlockError.value = t('invalidFile');
+  }
+}
+
+async function onFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const text = await file.text();
+  await handleRawLgviewText(text);
+}
+
+async function onFileDrop(event: DragEvent) {
+  isDragOver.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  await handleRawLgviewText(text);
+}
+
+async function selectStoredTree(rec: StoredTreeRecord) {
+  unlockError.value = '';
+  const rawEnvelope = toRaw(rec.envelope);
+  pendingEnvelope.value = rawEnvelope;
+  if (rec.cryptoKey) {
+    isDecrypting.value = true;
+    try {
+      const rawKey = toRaw(rec.cryptoKey);
+      const payload = await decryptLgviewWithKey(rawEnvelope, rawKey);
+      await activatePayload(payload, rawEnvelope, rawKey, rec.myHenryCode || '');
+      return;
+    } catch {
+      // prompt for password
+    } finally {
+      isDecrypting.value = false;
+    }
+  }
+}
+
+async function removeStoredTree(treeId: string) {
+  await deleteStoredTree(treeId);
+  if (pendingEnvelope.value?.treeId === treeId) {
+    pendingEnvelope.value = null;
+  }
+  await refreshStoredTrees();
+}
+
+async function submitUnlock() {
+  if (!pendingEnvelope.value) return;
+  unlockError.value = '';
+  isDecrypting.value = true;
+  try {
+    const { payload, key } = await decryptLgviewEnvelope(
+      pendingEnvelope.value,
+      passwordInput.value
+    );
+    const existing = storedTrees.value.find(r => r.treeId === pendingEnvelope.value!.treeId);
+    await activatePayload(
+      payload,
+      pendingEnvelope.value,
+      rememberDevice.value ? key : undefined,
+      existing?.myHenryCode || ''
+    );
+    passwordInput.value = '';
+  } catch {
+    unlockError.value = t('wrongPassword');
+  } finally {
+    isDecrypting.value = false;
+  }
+}
+
+async function activatePayload(
+  payload: LgviewPayload,
+  envelope?: LgviewEnvelope,
+  rememberedKey?: CryptoKey,
+  savedMyCode?: string
+) {
+  const preservePreviewMyStart =
+    Boolean(props.isEmbeddedPreview) &&
+    savedMyCode === undefined &&
+    activeTreeId.value === payload.meta.treeId &&
+    Boolean(myHenryCode.value);
+  activePayload.value = payload;
+  activeTreeId.value = payload.meta.treeId;
+  myHenryCode.value = preservePreviewMyStart ? myHenryCode.value : (savedMyCode || '');
+  if (payload.meta.defaultLang && !props.isEmbeddedPreview) {
+    currentLang.value = payload.meta.defaultLang;
+  }
+  if (envelope && !props.isEmbeddedPreview) {
+    const rawEnvelope: LgviewEnvelope = { ...toRaw(envelope) };
+    const rawKey = rememberedKey ? toRaw(rememberedKey) : undefined;
+    await saveStoredTree({
+      treeId: rawEnvelope.treeId,
+      treeLabel: rawEnvelope.treeLabel,
+      createdAt: rawEnvelope.createdAt,
+      updatedAt: Date.now(),
+      envelope: rawEnvelope,
+      cryptoKey: rawKey,
+      myHenryCode: savedMyCode || undefined,
+    });
+    await refreshStoredTrees();
+  }
+  await nextTick();
+  initD3Tree();
+  fitBackgroundImage();
+  if (pendingDeepLinkCode.value) {
+    const code = pendingDeepLinkCode.value;
+    pendingDeepLinkCode.value = null;
+    handleIncomingQrOrDeepLink(code);
+  } else if (!props.isEmbeddedPreview && !myHenryCode.value) {
+    myStartQuery.value = '';
+    showMyStartModal.value = true;
+  }
+}
+
+async function switchTreeView() {
+  if (!props.isEmbeddedPreview) {
+    await refreshStoredTrees();
+  }
+  pendingEnvelope.value = null;
+  unlockError.value = '';
+  activePayload.value = null;
+  selectedNodeData.value = null;
+  highlightedPathCodes.value = new Set();
+  d3Root = null;
+  d3Selected = null;
+}
+
+async function onTreeSelectChange(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const targetId = select.value;
+  if (!targetId || targetId === activeTreeId.value) return;
+  isMobileMenuOpen.value = false;
+  if (targetId === '__open_other__') {
+    await switchTreeView();
+    return;
+  }
+  const rec = storedTrees.value.find(r => r.treeId === targetId);
+  if (!rec) return;
+  await selectStoredTree(rec);
+  if (activeTreeId.value !== targetId) {
+    activePayload.value = null;
+    selectedNodeData.value = null;
+    highlightedPathCodes.value = new Set();
+    d3Root = null;
+    d3Selected = null;
+  }
+}
+
+async function lockViewer() {
+  if (activeTreeId.value && !props.isEmbeddedPreview) {
+    await updateStoredTreeMeta(activeTreeId.value, { cryptoKey: undefined });
+    await refreshStoredTrees();
+  }
+  pendingEnvelope.value = null;
+  unlockError.value = '';
+  activePayload.value = null;
+  selectedNodeData.value = null;
+  highlightedPathCodes.value = new Set();
+  d3Root = null;
+  d3Selected = null;
+}
+
+// --- Background Image Fit ---
+function fitBackgroundImage() {
+  const img = bgImgRef.value;
+  const host = svgContainerRef.value;
+  if (!img || !host || !img.naturalWidth || !img.naturalHeight) return;
+  const vw = host.clientWidth || window.innerWidth;
+  const vh = host.clientHeight || window.innerHeight;
+  const scale = Math.min(1, vw / img.naturalWidth, vh / img.naturalHeight);
+  img.style.width = `${Math.floor(img.naturalWidth * scale)}px`;
+  img.style.height = `${Math.floor(img.naturalHeight * scale)}px`;
+}
+
+// --- D3 Tree Rendering ---
+function extractDatesLine(data: ExportTreeNode): string {
+  const b = data.birth_date ? `* ${localizeViewerDate(data.birth_date, currentLang.value)}` : '';
+  const d = data.death_date ? `† ${localizeViewerDate(data.death_date, currentLang.value)}` : '';
+  if (b && d) return `${b}, ${d}`;
+  return b || d;
+}
+
+function getSpouseLines(data: ExportTreeNode): string[] {
+  if (!showSpouses.value || !data.spouses || data.spouses.length === 0) return [];
+  return data.spouses.map((sp, idx) => {
+    const prefix = data.spouses.length > 1 ? `(${idx + 1}) ` : '';
+    const symbol = sp.is_unmarried ? '⚯' : (sp.divorce_date ? '⚮' : '⚭');
+    const parts: string[] = [];
+    if (sp.marriage_date) {
+      parts.push(`${symbol} ${localizeViewerDate(sp.marriage_date, currentLang.value)}`);
+    }
+    if (sp.death_date) {
+      parts.push(`† ${localizeViewerDate(sp.death_date, currentLang.value)}`);
+    }
+    return `${prefix}${symbol} ${sp.name}${parts.length ? ` (${parts.join(', ')})` : ''}`;
+  });
+}
+
+function collapseNode(d: D3TreeNode) {
+  if (d.children) {
+    d._children = d.children;
+    d._children.forEach(collapseNode);
+    d.children = undefined;
+  }
+}
+
+function expandPathTo(target: D3TreeNode) {
+  let curr = target.parent as D3TreeNode | null;
+  const ancs: D3TreeNode[] = [];
+  while (curr) {
+    ancs.unshift(curr);
+    curr = curr.parent as D3TreeNode | null;
+  }
+  for (const a of ancs) {
+    if (a._children) {
+      a.children = a._children;
+      a._children = null;
+    }
+  }
+}
+
+function hexToRgba(hex: string | undefined, alpha: number): string {
+  if (!hex) return '';
+  const clean = hex.trim().replace(/^#/, '');
+  let full = clean;
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    full = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return '';
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getBranchAnchorLabel(data: ExportTreeNode): string {
+  if (!data.is_branch_anchor) return '';
+  return (data.lineage_branch_short_code || data.lineage_branch_name || '').trim();
+}
+
+function getNodeTextWidth(d: D3TreeNode): number {
+  if (d._measuredWidth && d._measuredWidth > 0 && d._lastSpouseState === showSpouses.value) {
+    return d._measuredWidth;
+  }
+  const anchorTag = getBranchAnchorLabel(d.data);
+  const pillExtra = anchorTag ? Math.max(22, anchorTag.length * 6.5 + 12) + 8 : 0;
+  const nameLen = (`[${d.data.henry_code}] ${d.data.name}`).length;
+  const dateLen = extractDatesLine(d.data).length;
+  const spMax = getSpouseLines(d.data).reduce((m, s) => Math.max(m, s.length), 0);
+  return Math.max(140, Math.max(nameLen * 7.2 + pillExtra, Math.max(dateLen, spMax) * 7.2) + 24);
+}
+
+function computeGenerationOffsets(nodes: D3TreeNode[]) {
+  const depthMaxW = new Map<number, number>();
+  for (const n of nodes) {
+    const w = getNodeTextWidth(n);
+    depthMaxW.set(n.depth, Math.max(depthMaxW.get(n.depth) || 160, w));
+  }
+  const depthX = new Map<number, number>();
+  let curX = 0;
+  const maxDepth = Math.max(0, ...Array.from(depthMaxW.keys()));
+  for (let depth = 0; depth <= maxDepth; depth++) {
+    depthX.set(depth, curX);
+    curX += 12 + (depthMaxW.get(depth) || 160) + 74;
+  }
+  for (const n of nodes) {
+    n.posX = depthX.get(n.depth) || 0;
+  }
+}
+
+function computeTreeLayout(rootNode: D3TreeNode) {
+  const calcH = (n: D3TreeNode): number => {
+    const hasDates = !!extractDatesLine(n.data);
+    const spCount = showSpouses.value ? (n.data.spouses?.length || 0) : 0;
+    const selfH = 30 + (hasDates ? 15 : 0) + spCount * 14 + 10;
+    n._selfHeight = selfH;
+    const kids = (n.children as D3TreeNode[] | undefined) || [];
+    if (kids.length === 0) {
+      n._subtreeHeight = selfH;
+      return selfH;
+    }
+    let total = 0;
+    kids.forEach((k, i) => {
+      total += calcH(k);
+      if (i > 0) total += 12;
+    });
+    n._subtreeHeight = Math.max(selfH, total);
+    return n._subtreeHeight;
+  };
+  calcH(rootNode);
+
+  const assignY = (n: D3TreeNode, topY: number) => {
+    const kids = (n.children as D3TreeNode[] | undefined) || [];
+    if (kids.length === 0) {
+      n.posY = topY + (n._subtreeHeight || 40) / 2;
+      return;
+    }
+    let kidsTotal = 0;
+    kids.forEach((k, i) => {
+      kidsTotal += k._subtreeHeight || 40;
+      if (i > 0) kidsTotal += 12;
+    });
+    let yCursor = topY + Math.max(0, ((n._subtreeHeight || 40) - kidsTotal) / 2);
+    for (const k of kids) {
+      assignY(k, yCursor);
+      yCursor += (k._subtreeHeight || 40) + 12;
+    }
+    n.posY = ((kids[0].posY || 0) + (kids[kids.length - 1].posY || 0)) / 2;
+  };
+  assignY(rootNode, 0);
+  computeGenerationOffsets(rootNode.descendants() as D3TreeNode[]);
+}
+
+function renderLinkPath(s: D3TreeNode, d: D3TreeNode): string {
+  const sWidth = getNodeTextWidth(s);
+  let sX = (s.posX ?? 0) + 12 + sWidth + 10;
+  const sY = s.posY ?? 0;
+  const tX = d.posX ?? 0;
+  const tY = d.posY ?? 0;
+  if (sX >= tX - 25) {
+    sX = tX - 25;
+  }
+  const midX = (sX + tX) / 2;
+  return `M ${sX} ${sY} C ${midX} ${sY}, ${midX} ${tY}, ${tX} ${tY}`;
+}
+
+function centerOnNode(target: D3TreeNode | null) {
+  if (!target || !d3Svg || !d3Zoom || !svgContainerRef.value) return;
+  const w = svgContainerRef.value.clientWidth || 800;
+  const h = svgContainerRef.value.clientHeight || 600;
+  const sidebarOffset = !isCompactViewport.value && isSidebarOpen.value ? 360 : 0;
+  const availW = Math.max(240, w - sidebarOffset);
+  const scale = isCompactViewport.value ? 0.85 : 1;
+  const nodeMidX = (target.posX || 0) + (12 + getNodeTextWidth(target)) * 0.5;
+  const tx = availW * 0.5 - nodeMidX * scale;
+  const ty = h * 0.5 - (target.posY || 0) * scale;
+  d3Svg.transition().duration(350).call(d3Zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+}
+
+function centerOnNodeWithNeighbors(target: D3TreeNode | null) {
+  if (!target || !d3Svg || !d3Zoom || !svgContainerRef.value) return;
+  const w = svgContainerRef.value.clientWidth || 800;
+  const h = svgContainerRef.value.clientHeight || 600;
+  const sidebarOffset = !isCompactViewport.value && isSidebarOpen.value ? 360 : 0;
+  const availW = Math.max(240, w - sidebarOffset);
+
+  const parent = target.parent as D3TreeNode | null;
+  const children = (target.children as D3TreeNode[] | undefined) || [];
+  const focusNodes: D3TreeNode[] = [target];
+  if (parent) focusNodes.push(parent);
+  for (const ch of children) focusNodes.push(ch);
+
+  const padX = isCompactViewport.value ? 20 : 36;
+  const minX = Math.min(...focusNodes.map(n => n.posX ?? 0)) - padX;
+  const maxX = Math.max(...focusNodes.map(n => (n.posX ?? 0) + 12 + getNodeTextWidth(n))) + padX;
+  const spanX = Math.max(180, maxX - minX);
+
+  const maxScale = isCompactViewport.value ? 0.9 : 1;
+  const minScale = isCompactViewport.value ? 0.42 : 0.6;
+  const scale = Math.max(minScale, Math.min(maxScale, availW / spanX));
+
+  const midX = (minX + maxX) / 2;
+  const tx = availW * 0.5 - midX * scale;
+  const ty = h * 0.5 - (target.posY ?? 0) * scale;
+  d3Svg.transition().duration(350).call(d3Zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+}
+
+function applyMyStartView(target: D3TreeNode) {
+  if (!d3Root) return;
+  // Reset tree to collapsed state so only the path to 1 predecessor generation + target + 1 descendant generation opens
+  collapseNode(d3Root);
+  if (target !== d3Root) {
+    expandPathTo(target);
+  }
+  if (target._children) {
+    target.children = target._children;
+    target._children = null;
+    for (const ch of target.children as D3TreeNode[]) {
+      collapseNode(ch);
+    }
+  }
+  d3Selected = target;
+  selectedNodeData.value = target.data;
+  highlightedSpouseIdx.value = null;
+  updateD3Tree(d3Root);
+  centerOnNodeWithNeighbors(target);
+}
+
+function updateD3Tree(source?: D3TreeNode) {
+  if (!d3Root || !d3G) return;
+  computeTreeLayout(d3Root);
+  const nodes = d3Root.descendants() as D3TreeNode[];
+  const links = d3Root.links() as Array<d3.HierarchyLink<ExportTreeNode>>;
+  const src = source || d3Root;
+  const pathSet = highlightedPathCodes.value;
+
+  const nodeSel = d3G
+    .selectAll<SVGGElement, D3TreeNode>('g.viewer-node')
+    .data(nodes, d => d.data.henry_code);
+
+  const nodeEnter = nodeSel
+    .enter()
+    .append('g')
+    .attr('class', 'viewer-node')
+    .attr('transform', () => `translate(${src.posX || 0}, ${src.posY || 0})`);
+
+  nodeEnter
+    .append('circle')
+    .attr('class', 'viewer-dot')
+    .attr('r', 6.5)
+    .on('click', (event, d) => {
+      event.stopPropagation();
+      if (d.children) {
+        d._children = d.children;
+        d.children = undefined;
+      } else if (d._children) {
+        d.children = d._children;
+        d._children = null;
+      }
+      selectNode(d);
+    });
+
+  const textGroup = nodeEnter
+    .append('g')
+    .attr('class', 'viewer-text-group')
+    .on('click', (event, d) => {
+      event.stopPropagation();
+      // Clicking the name/entry selects it and expands the next generation if collapsed (never collapses, never auto-opens mobile drawer)
+      if (d._children) {
+        d.children = d._children;
+        d._children = null;
+      }
+      selectNode(d);
+    });
+
+  textGroup.append('text').attr('class', 'viewer-node-name').attr('x', 12).attr('y', -4);
+
+  const branchPillEnter = textGroup
+    .append('g')
+    .attr('class', 'viewer-branch-pill')
+    .style('display', 'none');
+  branchPillEnter
+    .append('rect')
+    .attr('class', 'viewer-branch-pill-bg')
+    .attr('y', -15.5)
+    .attr('height', 16)
+    .attr('rx', 7)
+    .attr('stroke-width', 1);
+  branchPillEnter
+    .append('text')
+    .attr('class', 'viewer-branch-pill-text')
+    .attr('y', -4)
+    .attr('text-anchor', 'middle');
+
+  textGroup.append('text').attr('class', 'viewer-node-dates').attr('x', 12).attr('y', 10);
+  textGroup.append('g').attr('class', 'viewer-spouses-g');
+
+  const nodeMerge = nodeEnter.merge(nodeSel);
+
+  nodeMerge.each(function (d) {
+    const g = d3.select(this);
+    const isMe = d.data.henry_code === myHenryCode.value;
+    const isSel = d === d3Selected;
+    const branchColor = d.data.lineage_branch_color || '';
+    const nameEl = g.select<SVGTextElement>('text.viewer-node-name');
+    nameEl
+      .text(`${isMe ? '★ ' : ''}[${d.data.henry_code}] ${d.data.name}`)
+      .attr('font-weight', isSel || isMe || pathSet.has(d.data.henry_code) ? '700' : '600')
+      .attr(
+        'fill',
+        isSel
+          ? '#dc2626'
+          : pathSet.has(d.data.henry_code)
+            ? '#92400e'
+            : d.data.is_branch_anchor && branchColor
+              ? branchColor
+              : '#0f172a'
+      );
+
+    const dateStr = extractDatesLine(d.data);
+    g.select<SVGTextElement>('text.viewer-node-dates')
+      .text(dateStr)
+      .style('display', dateStr ? 'block' : 'none');
+
+    const spLines = getSpouseLines(d.data);
+    const startY = dateStr ? 23 : 10;
+    const spG = g.select<SVGGElement>('g.viewer-spouses-g');
+    const spSel = spG.selectAll<SVGTextElement, string>('text.viewer-node-spouse').data(spLines);
+    spSel
+      .enter()
+      .append('text')
+      .attr('class', 'viewer-node-spouse')
+      .merge(spSel)
+      .attr('x', 12)
+      .attr('y', (_s, idx) => startY + idx * 14)
+      .text(s => s);
+    spSel.exit().remove();
+
+    // Branch name chip on branch anchor nodes (matching HTML Export .branch-pill)
+    const pillGroup = g.select<SVGGElement>('g.viewer-branch-pill');
+    const anchorTag = getBranchAnchorLabel(d.data);
+    if (anchorTag) {
+      const pillColor = branchColor || '#0f766e';
+      let nameWidth = 0;
+      const nameNode = nameEl.node();
+      if (nameNode && typeof nameNode.getComputedTextLength === 'function') {
+        try {
+          const len = nameNode.getComputedTextLength();
+          if (len > 0) nameWidth = Math.ceil(len);
+        } catch {
+          // ignore measurement error
+        }
+      }
+      if (nameWidth === 0) {
+        const fallbackName = `${isMe ? '★ ' : ''}[${d.data.henry_code}] ${d.data.name}`;
+        nameWidth = Math.ceil(fallbackName.length * 7.2);
+      }
+
+      pillGroup.style('display', 'block');
+      const pillTextSel = pillGroup
+        .select<SVGTextElement>('text.viewer-branch-pill-text')
+        .text(anchorTag)
+        .attr('fill', pillColor);
+      let pillTextWidth = 0;
+      const pillTextNode = pillTextSel.node();
+      if (pillTextNode && typeof pillTextNode.getComputedTextLength === 'function') {
+        try {
+          const len = pillTextNode.getComputedTextLength();
+          if (len > 0) pillTextWidth = Math.ceil(len);
+        } catch {
+          // ignore measurement error
+        }
+      }
+      if (pillTextWidth === 0) {
+        pillTextWidth = Math.ceil(anchorTag.length * 6.5);
+      }
+      const pillW = Math.max(22, pillTextWidth + 12);
+      pillGroup.attr('transform', `translate(${12 + nameWidth + 7}, 0)`);
+      pillGroup
+        .select<SVGRectElement>('rect.viewer-branch-pill-bg')
+        .attr('x', 0)
+        .attr('width', pillW)
+        .attr('fill', hexToRgba(pillColor, 0.13) || '#f0fdfa')
+        .attr('stroke', hexToRgba(pillColor, 0.42) || pillColor);
+      pillTextSel.attr('x', pillW / 2);
+    } else {
+      pillGroup.style('display', 'none');
+    }
+
+    try {
+      const tg = this.querySelector<SVGGElement>('.viewer-text-group');
+      const bbox = tg?.getBBox();
+      if (bbox && bbox.width > 0) {
+        d._measuredWidth = Math.max(140, Math.ceil(bbox.width));
+        d._lastSpouseState = showSpouses.value;
+      }
+    } catch {
+      // ignore getBBox error when hidden
+    }
+  });
+
+  // Recompute horizontal generation offsets with exact measured text widths so outgoing links start cleanly to the right of names
+  computeGenerationOffsets(nodes);
+
+  nodeMerge
+    .transition()
+    .duration(260)
+    .attr('transform', d => `translate(${d.posX || 0}, ${d.posY || 0})`);
+
+  nodeMerge
+    .select<SVGCircleElement>('circle.viewer-dot')
+    .attr('fill', d => {
+      if (pathSet.has(d.data.henry_code)) return '#f59e0b';
+      if (d.data.henry_code === myHenryCode.value) return '#10b981';
+      if (d.data.path_stopped) return '#fde68a';
+      return d._children ? (d.data.lineage_branch_color || '#3b82f6') : '#ffffff';
+    })
+    .attr('stroke', d => {
+      if (d === d3Selected) return '#dc2626';
+      if (pathSet.has(d.data.henry_code)) return '#b45309';
+      if (d.data.henry_code === myHenryCode.value) return '#047857';
+      return d.data.lineage_branch_color || '#2563eb';
+    })
+    .attr('stroke-width', d => (d === d3Selected ? 3.5 : pathSet.has(d.data.henry_code) ? 3.2 : 2.2));
+
+  nodeSel.exit().remove();
+
+  const linkSel = d3G
+    .selectAll<SVGPathElement, d3.HierarchyLink<ExportTreeNode>>('path.viewer-link')
+    .data(links, d => (d.target as D3TreeNode).data.henry_code);
+
+  linkSel
+    .enter()
+    .insert('path', 'g')
+    .attr('class', 'viewer-link')
+    .attr('d', () => renderLinkPath(src, src))
+    .merge(linkSel)
+    .transition()
+    .duration(260)
+    .attr('d', d => renderLinkPath(d.source as D3TreeNode, d.target as D3TreeNode))
+    .attr('stroke', d => {
+      const sCode = (d.source as D3TreeNode).data.henry_code;
+      const tCode = (d.target as D3TreeNode).data.henry_code;
+      if (pathSet.size > 0 && pathSet.has(sCode) && pathSet.has(tCode)) return '#f59e0b';
+      return (d.target as D3TreeNode).data.lineage_branch_color || '#94a3b8';
+    })
+    .attr('stroke-width', d => {
+      const sCode = (d.source as D3TreeNode).data.henry_code;
+      const tCode = (d.target as D3TreeNode).data.henry_code;
+      if (pathSet.size > 0 && pathSet.has(sCode) && pathSet.has(tCode)) return 3.5;
+      return (d.target as D3TreeNode).data.lineage_branch_color ? 2.2 : 1.8;
+    });
+
+  linkSel.exit().remove();
+}
+
+function selectNode(node: D3TreeNode) {
+  d3Selected = node;
+  selectedNodeData.value = node.data;
+  highlightedSpouseIdx.value = null;
+  updateD3Tree(node);
+}
+
+function jumpToHenry(code: string, spouseIdx?: number) {
+  const target = nodeByHenry.get(code);
+  if (!target || !d3Root) return;
+  if (typeof spouseIdx === 'number' && !showSpouses.value) {
+    showSpouses.value = true;
+  }
+  expandPathTo(target);
+  d3Selected = target;
+  selectedNodeData.value = target.data;
+  highlightedSpouseIdx.value = typeof spouseIdx === 'number' ? spouseIdx : null;
+  updateD3Tree(d3Root);
+  centerOnNode(target);
+  showSearchDropdown.value = false;
+  if (typeof spouseIdx === 'number') {
+    window.setTimeout(() => {
+      highlightedSpouseIdx.value = null;
+    }, 2600);
+  }
+}
+
+function initD3Tree() {
+  const host = svgContainerRef.value;
+  const payload = activePayload.value;
+  if (!host || !payload) return;
+  host.innerHTML = '';
+
+  d3Svg = d3.select(host).append('svg').attr('width', '100%').attr('height', '100%');
+  d3G = d3Svg.append('g');
+  d3Zoom = d3
+    .zoom<SVGSVGElement, unknown>()
+    .scaleExtent([0.15, 3.5])
+    .on('zoom', event => {
+      d3G?.attr('transform', event.transform);
+    });
+  d3Svg.call(d3Zoom);
+
+  d3Root = d3.hierarchy<ExportTreeNode>(payload.rootNode) as D3TreeNode;
+  nodeByHenry.clear();
+  allFlatNodes = [];
+  d3Root.each(n => {
+    allFlatNodes.push(n);
+    if (n.data.henry_code) nodeByHenry.set(n.data.henry_code, n);
+  });
+
+  const myTarget = myHenryCode.value ? nodeByHenry.get(myHenryCode.value) : undefined;
+  if (myTarget) {
+    // My Start configured: always start focused on Me with 1 predecessor generation + 1 descendant generation (if available)
+    applyMyStartView(myTarget);
+  } else {
+    // Default: only root ancestor (depth 0) + first descendant generation (depth 1) expanded
+    d3Root.each(n => {
+      if (n.depth >= 1 && n.children) {
+        collapseNode(n);
+      }
+    });
+    d3Selected = d3Root;
+    selectedNodeData.value = d3Root.data;
+    updateD3Tree(d3Root);
+    centerOnNode(d3Root);
+  }
+}
+
+// --- Toolbar Actions ---
+function zoomBy(factor: number) {
+  if (!d3Svg || !d3Zoom) return;
+  d3Svg.transition().duration(200).call(d3Zoom.scaleBy, factor);
+}
+
+function isolateBranch() {
+  if (!d3Root) return;
+  const target = d3Selected || d3Root;
+  const keep = new Set<D3TreeNode>();
+  let c: D3TreeNode | null = target;
+  while (c) {
+    keep.add(c);
+    c = c.parent as D3TreeNode | null;
+  }
+  const walk = (n: D3TreeNode) => {
+    if (!keep.has(n) && n !== target) {
+      collapseNode(n);
+    } else {
+      if (n._children && keep.has(n)) {
+        n.children = n._children;
+        n._children = null;
+      }
+      for (const ch of (n.children as D3TreeNode[] | undefined) || []) walk(ch);
+    }
+  };
+  walk(d3Root);
+  updateD3Tree(d3Root);
+  centerOnNode(target);
+}
+
+function collapseAll() {
+  if (!d3Root) return;
+  for (const ch of (d3Root.children as D3TreeNode[] | undefined) || []) collapseNode(ch);
+  d3Selected = d3Root;
+  selectedNodeData.value = d3Root.data;
+  updateD3Tree(d3Root);
+  centerOnNode(d3Root);
+}
+
+function expandOneGeneration() {
+  if (!d3Root) return;
+  const start = d3Selected || d3Root;
+  const queue: D3TreeNode[] = [start];
+  let expandedAny = false;
+  while (queue.length > 0 && !expandedAny) {
+    const levelSize = queue.length;
+    for (let i = 0; i < levelSize; i++) {
+      const curr = queue.shift()!;
+      if (curr._children) {
+        curr.children = curr._children;
+        curr._children = null;
+        expandedAny = true;
+      } else if (curr.children) {
+        for (const ch of curr.children as D3TreeNode[]) queue.push(ch);
+      }
+    }
+  }
+  updateD3Tree(start);
+}
+
+function toggleSpouses() {
+  showSpouses.value = !showSpouses.value;
+  updateD3Tree(d3Selected || d3Root || undefined);
+}
+
+// --- Mein Einstieg ---
+async function setMyStart(code: string) {
+  myHenryCode.value = code;
+  if (activeTreeId.value && !props.isEmbeddedPreview) {
+    await updateStoredTreeMeta(activeTreeId.value, { myHenryCode: code || undefined });
+  }
+  showMyStartModal.value = false;
+  if (code) {
+    const target = nodeByHenry.get(code);
+    if (target) {
+      applyMyStartView(target);
+      return;
+    }
+  }
+  if (d3Root) {
+    // Reset to default view (root + 1 descendant generation)
+    collapseNode(d3Root);
+    if (d3Root._children) {
+      d3Root.children = d3Root._children;
+      d3Root._children = null;
+      for (const ch of d3Root.children as D3TreeNode[]) collapseNode(ch);
+    }
+    d3Selected = d3Root;
+    selectedNodeData.value = d3Root.data;
+    updateD3Tree(d3Root);
+    centerOnNode(d3Root);
+  }
+}
+
+// --- Relationship Finder ---
+function recomputeRelationship() {
+  const root = activePayload.value?.rootNode;
+  if (!root || !relFromCode.value || !relToCode.value) {
+    relResult.value = null;
+    return;
+  }
+  relResult.value = findRelationship(root, relFromCode.value, relToCode.value, currentLang.value);
+}
+
+function openRelationshipModal(presetToCode?: string) {
+  isMobileMenuOpen.value = false;
+  const fromCode = myHenryCode.value || activePayload.value?.rootNode.henry_code || '';
+  const toCode = presetToCode || selectedNodeData.value?.henry_code || '';
+  relFromCode.value = fromCode;
+  relToCode.value = toCode;
+  const fromNode = allFlatData.value.find(n => n.henry_code === fromCode) || null;
+  const toNode = allFlatData.value.find(n => n.henry_code === toCode) || null;
+  relSearchFrom.value = fromNode ? formatPersonChoice(fromNode) : '';
+  relSearchTo.value = toNode ? formatPersonChoice(toNode) : '';
+  relFromOpen.value = false;
+  relToOpen.value = false;
+  relFromActiveIdx.value = 0;
+  relToActiveIdx.value = 0;
+  recomputeRelationship();
+  showRelModal.value = true;
+}
+
+function pickRelPerson(which: 'from' | 'to', node: ExportTreeNode) {
+  if (which === 'from') {
+    relFromCode.value = node.henry_code;
+    relSearchFrom.value = formatPersonChoice(node);
+    relFromOpen.value = false;
+  } else {
+    relToCode.value = node.henry_code;
+    relSearchTo.value = formatPersonChoice(node);
+    relToOpen.value = false;
+  }
+  recomputeRelationship();
+}
+
+function clearRelField(which: 'from' | 'to') {
+  if (which === 'from') {
+    relFromCode.value = '';
+    relSearchFrom.value = '';
+    relFromOpen.value = true;
+    relFromActiveIdx.value = 0;
+    nextTick(() => relFromInputRef.value?.focus());
+  } else {
+    relToCode.value = '';
+    relSearchTo.value = '';
+    relToOpen.value = true;
+    relToActiveIdx.value = 0;
+    nextTick(() => relToInputRef.value?.focus());
+  }
+  recomputeRelationship();
+}
+
+function onRelInputFocus(which: 'from' | 'to', event: FocusEvent) {
+  const input = event.target as HTMLInputElement | null;
+  if (which === 'from') {
+    relFromOpen.value = true;
+    relToOpen.value = false;
+    relFromActiveIdx.value = 0;
+  } else {
+    relToOpen.value = true;
+    relFromOpen.value = false;
+    relToActiveIdx.value = 0;
+  }
+  input?.select();
+}
+
+function onRelInputBlur(which: 'from' | 'to') {
+  if (which === 'from') {
+    relFromOpen.value = false;
+    if (!relSearchFrom.value.trim()) {
+      relFromCode.value = '';
+      recomputeRelationship();
+    } else if (relFromSelectedNode.value) {
+      relSearchFrom.value = formatPersonChoice(relFromSelectedNode.value);
+    }
+  } else {
+    relToOpen.value = false;
+    if (!relSearchTo.value.trim()) {
+      relToCode.value = '';
+      recomputeRelationship();
+    } else if (relToSelectedNode.value) {
+      relSearchTo.value = formatPersonChoice(relToSelectedNode.value);
+    }
+  }
+}
+
+function onRelInputKeydown(which: 'from' | 'to', event: KeyboardEvent) {
+  const list = which === 'from' ? relFromFiltered.value : relToFiltered.value;
+  const activeIdx = which === 'from' ? relFromActiveIdx : relToActiveIdx;
+  const isOpen = which === 'from' ? relFromOpen : relToOpen;
+
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    isOpen.value = true;
+    if (list.length > 0) activeIdx.value = (activeIdx.value + 1) % list.length;
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    isOpen.value = true;
+    if (list.length > 0) activeIdx.value = (activeIdx.value - 1 + list.length) % list.length;
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (list.length > 0) {
+      const target = list[Math.min(activeIdx.value, list.length - 1)] || list[0];
+      pickRelPerson(which, target);
+    }
+  } else if (event.key === 'Escape') {
+    isOpen.value = false;
+    onRelInputBlur(which);
+  }
+}
+
+function swapRelPersons() {
+  const tmpCode = relFromCode.value;
+  const tmpText = relSearchFrom.value;
+  relFromCode.value = relToCode.value;
+  relSearchFrom.value = relSearchTo.value;
+  relToCode.value = tmpCode;
+  relSearchTo.value = tmpText;
+  recomputeRelationship();
+}
+
+function highlightRelationshipPath() {
+  if (!relResult.value || !d3Root) return;
+  highlightedPathCodes.value = new Set(relResult.value.pathCodes);
+  for (const code of relResult.value.pathCodes) {
+    const n = nodeByHenry.get(code);
+    if (n) expandPathTo(n);
+  }
+  showRelModal.value = false;
+  updateD3Tree(d3Root);
+  const toNode = nodeByHenry.get(relResult.value.toCode);
+  if (toNode) centerOnNode(toNode);
+}
+
+function clearPathHighlight() {
+  highlightedPathCodes.value = new Set();
+  updateD3Tree(d3Root || undefined);
+}
+
+// --- QR Scanner & Deep-Link ---
+function handleIncomingQrOrDeepLink(code: string) {
+  const found = nodeByHenry.get(code);
+  if (!found) {
+    qrErrorMsg.value = t('qrUnknownCode', { code });
+    showQrModal.value = true;
+    return;
+  }
+  if (myHenryCode.value && myHenryCode.value !== code) {
+    openRelationshipModal(code);
+  } else {
+    jumpToHenry(code);
+    if (isCompactViewport.value) isMobileDrawerOpen.value = true;
+  }
+}
+
+async function openQrScanner() {
+  isMobileMenuOpen.value = false;
+  showRelModal.value = false;
+  qrErrorMsg.value = '';
+  showQrModal.value = true;
+  await nextTick();
+  if (!qrVideoRef.value) return;
+  try {
+    stopQrScanFn = await startQrCameraScan(qrVideoRef.value, detectedCode => {
+      closeQrScanner();
+      handleIncomingQrOrDeepLink(detectedCode);
+    });
+  } catch {
+    qrErrorMsg.value = t('qrCameraError');
+  }
+}
+
+function closeQrScanner() {
+  if (stopQrScanFn) {
+    stopQrScanFn();
+    stopQrScanFn = null;
+  }
+  showQrModal.value = false;
+}
+
+// --- Hybrid Feedback Modal ---
+function openFeedbackModal() {
+  showInfoModal.value = false;
+  const p = selectedNodeData.value;
+  fbTab.value = p ? 'person' : 'note';
+  fbStatusType.value = '';
+  fbStatusMsg.value = '';
+  if (p) {
+    fbPerson.value = {
+      first_name: p.first_name || '',
+      last_name: p.last_name || '',
+      sex: ['M', 'F'].includes((p.sex || '').toUpperCase()) ? (p.sex || '').toUpperCase() : 'U',
+      birth_date: p.birth_date || '',
+      birth_place: p.birth_place || '',
+      baptism_date: p.baptism_date || '',
+      baptism_place: p.baptism_place || '',
+      death_date: p.death_date || '',
+      death_place: p.death_place || '',
+      occupation: p.occupation || '',
+      residence: p.residence || '',
+      notes: p.notes || '',
+    };
+    if (p.spouses && p.spouses.length > 0) {
+      loadSpouseIntoForm(0);
+    } else {
+      loadSpouseIntoForm(-1);
+    }
+    fbChild.value = {
+      first_name: '', last_name: p.last_name || '', sex: 'U',
+      birth_date: '', birth_place: '', parentsNote: '', note: '',
+    };
+  }
+  fbGeneralNote.value = '';
+  showFeedbackModal.value = true;
+}
+
+function loadSpouseIntoForm(idx: number) {
+  fbSpouseIdx.value = idx;
+  const sp = idx >= 0 ? selectedNodeData.value?.spouses?.[idx] : null;
+  fbSpouse.value = {
+    name: sp?.name || '',
+    marriage_date: sp?.marriage_date || '',
+    marriage_place: sp?.marriage_place || '',
+    divorce_date: sp?.divorce_date || '',
+    birth_date: sp?.birth_date || '',
+    birth_place: sp?.birth_place || '',
+    death_date: sp?.death_date || '',
+    death_place: sp?.death_place || '',
+    note: '',
+  };
+}
+
+function buildFeedbackReport(): { subject: string; body: string } | null {
+  const p = selectedNodeData.value;
+  const meta = activePayload.value?.meta;
+  const refText = p ? `[${p.henry_code}] ${p.name}` : t('feedbackGeneral');
+  const lines: string[] = [
+    `${activeTitle.value} — ${t('feedbackTitle')}`,
+    `${t('exportDateLabel')}: ${formatIsoDateForLocale(meta?.exportDateIso || '', currentLang.value)}`,
+    `${t('feedbackRef')}: ${refText}`,
+    '',
+  ];
+  let hasContent = false;
+  const pushDiff = (label: string, oldVal: string | undefined, newVal: string) => {
+    const o = (oldVal || '').trim();
+    const n = (newVal || '').trim();
+    if (o !== n) {
+      hasContent = true;
+      lines.push(`- ${label}: "${o || '—'}" → "${n || '—'}"`);
+    }
+  };
+  const pushVal = (label: string, val: string) => {
+    const v = (val || '').trim();
+    if (v) {
+      hasContent = true;
+      lines.push(`- ${label}: ${v}`);
+    }
+  };
+
+  if (fbTab.value === 'person' && p) {
+    lines.push(`[${t('feedbackTabPerson')}]`);
+    pushDiff(t('firstName'), p.first_name, fbPerson.value.first_name);
+    pushDiff(t('lastName'), p.last_name, fbPerson.value.last_name);
+    const origSex = ['M', 'F'].includes((p.sex || '').toUpperCase()) ? (p.sex || '').toUpperCase() : 'U';
+    pushDiff(t('sexLabel'), origSex, fbPerson.value.sex);
+    pushDiff(`${t('birth')} (${t('dateLabel')})`, p.birth_date, fbPerson.value.birth_date);
+    pushDiff(`${t('birth')} (${t('placeLabel')})`, p.birth_place, fbPerson.value.birth_place);
+    pushDiff(`${t('baptism')} (${t('dateLabel')})`, p.baptism_date, fbPerson.value.baptism_date);
+    pushDiff(`${t('baptism')} (${t('placeLabel')})`, p.baptism_place, fbPerson.value.baptism_place);
+    pushDiff(`${t('death')} (${t('dateLabel')})`, p.death_date, fbPerson.value.death_date);
+    pushDiff(`${t('death')} (${t('placeLabel')})`, p.death_place, fbPerson.value.death_place);
+    pushDiff(t('occupation'), p.occupation, fbPerson.value.occupation);
+    pushDiff(t('residence'), p.residence, fbPerson.value.residence);
+    pushDiff(t('noteLabel'), p.notes, fbPerson.value.notes);
+  } else if (fbTab.value === 'spouse' && p) {
+    const sp = fbSpouseIdx.value >= 0 ? p.spouses?.[fbSpouseIdx.value] : null;
+    lines.push(`[${t('feedbackTabSpouse')}: ${sp ? sp.name : '+'}]`);
+    if (sp) {
+      pushDiff(t('partner'), sp.name, fbSpouse.value.name);
+      pushDiff(`${t('marriage')} (${t('dateLabel')})`, sp.marriage_date, fbSpouse.value.marriage_date);
+      pushDiff(`${t('marriage')} (${t('placeLabel')})`, sp.marriage_place, fbSpouse.value.marriage_place);
+      pushDiff(t('divorce'), sp.divorce_date, fbSpouse.value.divorce_date);
+      pushDiff(`${t('birth')} (${t('dateLabel')})`, sp.birth_date, fbSpouse.value.birth_date);
+      pushDiff(`${t('birth')} (${t('placeLabel')})`, sp.birth_place, fbSpouse.value.birth_place);
+      pushDiff(`${t('death')} (${t('dateLabel')})`, sp.death_date, fbSpouse.value.death_date);
+      pushDiff(`${t('death')} (${t('placeLabel')})`, sp.death_place, fbSpouse.value.death_place);
+    } else {
+      pushVal(t('partner'), fbSpouse.value.name);
+      pushVal(`${t('marriage')} (${t('dateLabel')})`, fbSpouse.value.marriage_date);
+      pushVal(`${t('marriage')} (${t('placeLabel')})`, fbSpouse.value.marriage_place);
+      pushVal(t('divorce'), fbSpouse.value.divorce_date);
+      pushVal(`${t('birth')} (${t('dateLabel')})`, fbSpouse.value.birth_date);
+      pushVal(`${t('birth')} (${t('placeLabel')})`, fbSpouse.value.birth_place);
+      pushVal(`${t('death')} (${t('dateLabel')})`, fbSpouse.value.death_date);
+      pushVal(`${t('death')} (${t('placeLabel')})`, fbSpouse.value.death_place);
+    }
+    pushVal(t('noteLabel'), fbSpouse.value.note);
+  } else if (fbTab.value === 'child' && p) {
+    lines.push(`[${t('feedbackTabChild')}]`);
+    pushVal(t('firstName'), fbChild.value.first_name);
+    if (fbChild.value.last_name.trim() && fbChild.value.last_name.trim() !== (p.last_name || '').trim()) {
+      pushVal(t('lastName'), fbChild.value.last_name);
+    }
+    if (fbChild.value.sex !== 'U') pushVal(t('sexLabel'), fbChild.value.sex);
+    pushVal(`${t('birth')} (${t('dateLabel')})`, fbChild.value.birth_date);
+    pushVal(`${t('birth')} (${t('placeLabel')})`, fbChild.value.birth_place);
+    pushVal(t('noteLabel'), fbChild.value.note);
+  } else {
+    lines.push(`[${t('feedbackTabNote')}]`);
+    pushVal(t('noteLabel'), fbGeneralNote.value);
+  }
+
+  if (!hasContent) return null;
+
+  if (fbSenderName.value.trim() || fbSenderContact.value.trim()) {
+    lines.push('');
+    if (fbSenderName.value.trim()) lines.push(`${t('senderName')}: ${fbSenderName.value.trim()}`);
+    if (fbSenderContact.value.trim()) lines.push(`${t('senderContact')}: ${fbSenderContact.value.trim()}`);
+  }
+
+  return {
+    subject: `${activeTitle.value}: ${t('feedbackTitle')} (${refText})`,
+    body: lines.join('\n'),
+  };
+}
+
+function sendFeedbackWhatsApp() {
+  const rep = buildFeedbackReport();
+  if (!rep) {
+    fbStatusType.value = 'error';
+    fbStatusMsg.value = t('noChangesError');
+    return;
+  }
+  const fullText = `${rep.subject}\n\n${rep.body}`;
+  const digits = cleanCreatorPhoneDigits.value;
+  const waUrl = digits
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(fullText)}`
+    : `https://wa.me/?text=${encodeURIComponent(fullText)}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+}
+
+function sendFeedbackEmail() {
+  const rep = buildFeedbackReport();
+  if (!rep) {
+    fbStatusType.value = 'error';
+    fbStatusMsg.value = t('noChangesError');
+    return;
+  }
+  const email = (activePayload.value?.meta.creatorEmail || '').trim();
+  if (!email) return;
+  window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(rep.subject)}&body=${encodeURIComponent(rep.body)}`;
+}
+
+async function copyFeedbackText() {
+  const rep = buildFeedbackReport();
+  if (!rep) {
+    fbStatusType.value = 'error';
+    fbStatusMsg.value = t('noChangesError');
+    return;
+  }
+  const fullText = `${rep.subject}\n\n${rep.body}`;
+  try {
+    await navigator.clipboard.writeText(fullText);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = fullText;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+  fbStatusType.value = 'success';
+  fbStatusMsg.value = t('copiedOk');
+}
+
+// --- Lifecycle & Watchers ---
+watch(
+  () => props.previewPayload,
+  async val => {
+    if (val) {
+      currentLang.value = val.meta.defaultLang || 'de';
+      await activatePayload(val);
+    } else if (props.isEmbeddedPreview) {
+      activePayload.value = null;
+    }
+  },
+  { immediate: true }
+);
+
+watch(currentLang, () => {
+  if (d3Root) updateD3Tree(d3Root);
+  if (showRelModal.value) recomputeRelationship();
+});
+
+const onHashChange = () => {
+  const code = readDeepLinkHenryCode();
+  if (!code) return;
+  if (activePayload.value) {
+    handleIncomingQrOrDeepLink(code);
+  } else {
+    pendingDeepLinkCode.value = code;
+  }
+};
+
+const onResize = () => {
+  if (rootRef.value) {
+    containerWidth.value = rootRef.value.clientWidth || window.innerWidth;
+  } else {
+    containerWidth.value = window.innerWidth;
+  }
+  fitBackgroundImage();
+};
+
+watch(isCompactViewport, compact => {
+  if (compact) {
+    isMobileMenuOpen.value = false;
+    isMobileDrawerOpen.value = false;
+  }
+});
+
+onMounted(async () => {
+  window.addEventListener('resize', onResize);
+  window.addEventListener('hashchange', onHashChange);
+  isPwaInstalled.value = detectStandaloneInstalled();
+  if (!props.isEmbeddedPreview) {
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', onAppInstalled);
+  }
+  if (rootRef.value && typeof ResizeObserver !== 'undefined') {
+    containerWidth.value = rootRef.value.clientWidth || window.innerWidth;
+    resizeObserver = new ResizeObserver(entries => {
+      const w = entries[0]?.contentRect?.width;
+      if (typeof w === 'number' && w > 0) {
+        containerWidth.value = w;
+      }
+      fitBackgroundImage();
+    });
+    resizeObserver.observe(rootRef.value);
+  }
+
+  if (props.isEmbeddedPreview) return;
+
+  pendingDeepLinkCode.value = readDeepLinkHenryCode();
+  await refreshStoredTrees();
+
+  // 1. Check Android PWA Share Target handoff
+  const sharedText = await consumePendingSharedFile();
+  if (sharedText) {
+    await handleRawLgviewText(sharedText);
+    return;
+  }
+
+  // 2. Check hosted `./tree.lgview` (1-click Web-Package mode)
+  try {
+    const resp = await fetch('./tree.lgview', { cache: 'no-cache' });
+    if (resp.ok) {
+      const text = await resp.text();
+      if (text.includes('"LGVIEW1"')) {
+        await handleRawLgviewText(text);
+        return;
+      }
+    }
+  } catch {
+    // Not a hosted web-package; continue in central zero-knowledge viewer mode
+  }
+
+  // 3. Auto-open most recent stored tree if remembered key exists
+  if (storedTrees.value.length > 0) {
+    await selectStoredTree(storedTrees.value[0]);
+  }
+});
+
+onBeforeUnmount(() => {
+  closeQrScanner();
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  window.removeEventListener('resize', onResize);
+  window.removeEventListener('hashchange', onHashChange);
+  window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+  window.removeEventListener('appinstalled', onAppInstalled);
+});
+</script>
+
+<template>
+  <div ref="rootRef" class="lgv-root" :class="{ 'is-compact': isCompactViewport, 'is-standalone': !isEmbeddedPreview }">
+    <!-- ========================================================= -->
+    <!-- 1. UNLOCK / FILE PICKER SCREEN (Zero-Knowledge PWA)       -->
+    <!-- ========================================================= -->
+    <div
+      v-if="!activePayload"
+      class="lgv-unlock-screen"
+      :class="{ 'drag-over': isDragOver }"
+      @dragover.prevent="isDragOver = true"
+      @dragleave.prevent="isDragOver = false"
+      @drop.prevent="onFileDrop"
+    >
+      <div class="lgv-unlock-card">
+        <div class="lgv-unlock-header">
+          <img :src="ICON_LIGHT_FAVICON_DATA_URL" alt="LineageGraph" class="lgv-logo" />
+          <div>
+            <h1>{{ t('appName') }}</h1>
+            <p class="lgv-subtitle">{{ t('unlockTitle') }}</p>
+          </div>
+          <select v-model="currentLang" class="lgv-lang-select" aria-label="Language">
+            <option v-for="l in VIEWER_LOCALES" :key="l.code" :value="l.code">
+              {{ l.code.toUpperCase() }}
+            </option>
+          </select>
+        </div>
+
+        <p class="lgv-privacy-note">🔒 {{ t('unlockSubtitle') }}</p>
+
+        <!-- Password form when an envelope is loaded -->
+        <form v-if="pendingEnvelope" class="lgv-pwd-box" @submit.prevent="submitUnlock">
+          <div class="lgv-pending-banner">
+            <strong>🌳 {{ pendingEnvelope.treeLabel }}</strong>
+            <span>{{ formatIsoDateForLocale(pendingEnvelope.createdAt, currentLang) }}</span>
+          </div>
+
+          <label class="lgv-field-label" for="lgv-pwd-input">{{ t('passwordLabel') }}</label>
+          <input
+            id="lgv-pwd-input"
+            v-model="passwordInput"
+            type="password"
+            autocomplete="current-password"
+            :placeholder="t('passwordPlaceholder')"
+            class="lgv-input"
+            required
+          />
+
+          <label class="lgv-check-row">
+            <input type="checkbox" v-model="rememberDevice" />
+            <span>{{ t('rememberDevice') }}</span>
+          </label>
+
+          <div v-if="unlockError" class="lgv-error">{{ unlockError }}</div>
+
+          <div class="lgv-btn-row">
+            <button type="submit" class="lgv-btn-primary" :disabled="isDecrypting">
+              {{ isDecrypting ? '⏳ …' : '🔓 ' + t('unlockBtn') }}
+            </button>
+            <button type="button" class="lgv-btn-secondary" @click="pendingEnvelope = null; unlockError = ''">
+              {{ t('switchTree') }}
+            </button>
+          </div>
+        </form>
+
+        <!-- File Picker + Saved Trees -->
+        <div v-else class="lgv-picker-area">
+          <!-- Intentionally no restrictive accept filter for Android file picker compatibility -->
+          <input
+            ref="fileInputRef"
+            type="file"
+            class="lgv-hidden-file"
+            @change="onFileSelected"
+          />
+          <button type="button" class="lgv-open-file-btn" @click="fileInputRef?.click()">
+            📂 {{ t('openFileBtn') }}
+          </button>
+          <p class="lgv-drop-hint">{{ t('dropHint') }}</p>
+
+          <div v-if="unlockError" class="lgv-error">{{ unlockError }}</div>
+
+          <div v-if="storedTrees.length > 0" class="lgv-saved-section">
+            <h3>{{ t('savedTreesTitle') }}</h3>
+            <div class="lgv-saved-list">
+              <div v-for="rec in storedTrees" :key="rec.treeId" class="lgv-saved-item">
+                <button type="button" class="lgv-saved-open" @click="selectStoredTree(rec)">
+                  <strong>🌳 {{ rec.treeLabel }}</strong>
+                  <span>{{ formatIsoDateForLocale(rec.createdAt, currentLang) }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="lgv-saved-del"
+                  :title="t('deleteSavedTree')"
+                  @click="removeStoredTree(rec.treeId)"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="lgv-howto-box">
+          <strong>📱 {{ t('howToTitle') }}</strong>
+          <template v-if="pendingEnvelope">
+            <p>{{ t('howToHostedStep1') }}</p>
+            <p>{{ t('howToHostedStep2') }}</p>
+          </template>
+          <template v-else>
+            <p>{{ t('howToStep1') }}</p>
+            <p>{{ t('howToStep2') }}</p>
+            <p>{{ t('howToStep3') }}</p>
+          </template>
+
+          <div class="lgv-install-subbox">
+            <strong>📲 {{ t('installSectionTitle') }}</strong>
+            <div v-if="isPwaInstalled" class="lgv-install-done">{{ t('installInstalledMsg') }}</div>
+            <template v-else>
+              <button
+                v-if="deferredInstallPrompt"
+                type="button"
+                class="lgv-btn-install"
+                @click="triggerPwaInstall"
+              >
+                📲 {{ t('installNowBtn') }}
+              </button>
+              <p>• {{ t('installIos') }}</p>
+              <p>• {{ t('installAndroid') }}</p>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 2. INTERACTIVE TREE VIEWER WORKSPACE                      -->
+    <!-- ========================================================= -->
+    <div v-else class="lgv-workspace">
+      <!-- Background Image Layer (fitted up to natural resolution) -->
+      <div
+        v-if="activePayload.meta.backgroundImageDataUrl"
+        class="lgv-bg-layer"
+        aria-hidden="true"
+      >
+        <img
+          ref="bgImgRef"
+          :src="activePayload.meta.backgroundImageDataUrl"
+          alt=""
+          :style="{ opacity: (activePayload.meta.backgroundImageOpacity ?? 100) / 100 }"
+          @load="fitBackgroundImage"
+        />
+      </div>
+
+      <!-- Top Toolbar (Desktop) -->
+      <header v-if="!isCompactViewport" class="lgv-toolbar">
+        <select v-model="currentLang" class="lgv-lang-select" aria-label="Language">
+          <option v-for="l in VIEWER_LOCALES" :key="l.code" :value="l.code">
+            {{ l.code.toUpperCase() }}
+          </option>
+        </select>
+
+        <select
+          v-if="!isEmbeddedPreview && storedTrees.length > 1"
+          class="lgv-tree-select"
+          :value="activeTreeId"
+          :title="t('switchTree')"
+          :aria-label="t('switchTree')"
+          @change="onTreeSelectChange"
+        >
+          <option v-for="rec in storedTrees" :key="rec.treeId" :value="rec.treeId">
+            {{ rec.cryptoKey ? '🔓 ' : '🔒 ' }}{{ rec.treeLabel }}
+          </option>
+          <option value="__open_other__">📂 {{ t('openFileBtn') }}</option>
+        </select>
+        <h1 v-else class="lgv-tree-title" :title="activeTitle">{{ activeTitle }}</h1>
+
+        <!-- Search Box (Persons + Spouses) -->
+        <div class="lgv-search-wrap">
+          <input
+            v-model="searchQuery"
+            type="text"
+            class="lgv-search-input"
+            :placeholder="t('searchPlaceholder')"
+            @focus="showSearchDropdown = true"
+            @input="showSearchDropdown = true"
+          />
+          <div v-if="showSearchDropdown && searchQuery.trim().length >= 2" class="lgv-search-dropdown">
+            <div v-if="searchMatches.length === 0" class="lgv-search-empty">
+              {{ t('noResults') }}
+            </div>
+            <button
+              v-for="(m, idx) in searchMatches"
+              :key="idx"
+              type="button"
+              class="lgv-search-item"
+              @click="jumpToHenry(m.node.henry_code, m.kind === 'spouse' ? m.spouseIdx : undefined)"
+            >
+              <template v-if="m.kind === 'spouse'">
+                <div class="lgv-search-row">
+                  <span class="lgv-spouse-pill">💍 {{ m.spouse.is_unmarried ? t('partner') : t('spouse') }}</span>
+                  <strong>{{ m.spouse.name }}</strong>
+                </div>
+                <span class="lgv-search-sub">
+                  ↳ {{ t('spouseOf') }} [{{ m.node.henry_code }}] {{ m.node.name }}
+                </span>
+              </template>
+              <template v-else>
+                <div class="lgv-search-row">
+                  <span class="lgv-code-pill">{{ m.node.henry_code }}</span>
+                  <strong>{{ m.node.name }}</strong>
+                </div>
+                <span v-if="m.node.birth_date || m.node.birth_place" class="lgv-search-sub">
+                  {{ [m.node.birth_date ? '* ' + localizeViewerDate(m.node.birth_date, currentLang) : '', m.node.birth_place].filter(Boolean).join(' ' + t('inPlace') + ' ') }}
+                </span>
+              </template>
+            </button>
+          </div>
+        </div>
+
+        <!-- Desktop Action Buttons (Streamlined: 4 primary controls) -->
+        <div class="lgv-desktop-actions">
+          <div class="lgv-view-menu-wrap">
+            <button
+              type="button"
+              class="lgv-tb-btn"
+              :class="{ active: isViewMenuOpen || showSpouses }"
+              :aria-expanded="isViewMenuOpen"
+              @click.stop="isViewMenuOpen = !isViewMenuOpen"
+            >
+              🌳 {{ t('viewMenuBtn') }} ▾
+            </button>
+            <div v-if="isViewMenuOpen" class="lgv-view-dropdown" @click.stop>
+              <button type="button" :class="{ active: showSpouses }" @click="toggleSpouses()">
+                <span>👥 {{ showSpouses ? t('spousesOn') : t('spousesOff') }}</span>
+                <span v-if="showSpouses" class="lgv-menu-check">✓</span>
+              </button>
+              <button type="button" @click="isViewMenuOpen = false; isolateBranch()">
+                <span>🔍 {{ t('isolate') }}</span>
+              </button>
+              <button type="button" @click="isViewMenuOpen = false; expandOneGeneration()">
+                <span>➕ {{ t('expandStep') }}</span>
+              </button>
+              <button type="button" @click="isViewMenuOpen = false; collapseAll()">
+                <span>📁 {{ t('collapse') }}</span>
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="lgv-tb-btn"
+            :class="{ active: !!myHenryCode }"
+            @click="isViewMenuOpen = false; showMyStartModal = true"
+          >
+            🧭 {{ t('myStartBtn') }}
+          </button>
+
+          <button
+            type="button"
+            class="lgv-tb-btn"
+            @click="isViewMenuOpen = false; openRelationshipModal()"
+          >
+            🔗 {{ t('relationshipBtn') }}
+          </button>
+
+          <button
+            type="button"
+            class="lgv-tb-btn"
+            @click="openInfoHelpModal('legend')"
+          >
+            {{ activePayload.meta.enableFeedbackForm ? '💬 ' + t('helpInfoBtn') : 'ℹ️ ' + t('helpInfoBtn') }}
+          </button>
+        </div>
+      </header>
+
+      <!-- Mobile Compact Bar (Most controls collapsed by default; QR always 1-tap reachable) -->
+      <div v-else class="lgv-mobile-topbar">
+        <button
+          type="button"
+          class="lgv-mobile-pill-btn"
+          :class="{ active: isMobileMenuOpen }"
+          @click="isMobileMenuOpen = !isMobileMenuOpen"
+          :aria-expanded="isMobileMenuOpen"
+        >
+          <span>{{ isMobileMenuOpen ? '✕' : '☰' }}</span>
+          <span>{{ isMobileMenuOpen ? t('mobileCloseMenu') : t('mobileMenuBtn') }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="lgv-mobile-qr-fab"
+          @click="openQrScanner"
+          :title="t('qrScanBtn')"
+        >
+          <span>📷</span>
+          <span>{{ t('qrQuickLabel') }}</span>
+        </button>
+      </div>
+
+      <!-- Mobile Collapsible Controls Sheet -->
+      <div v-if="isCompactViewport && isMobileMenuOpen" class="lgv-mobile-sheet" @click.stop>
+        <div class="lgv-mobile-sheet-head">
+          <select
+            v-if="!isEmbeddedPreview && storedTrees.length > 1"
+            class="lgv-tree-select lgv-tree-select-mobile"
+            :value="activeTreeId"
+            :title="t('switchTree')"
+            :aria-label="t('switchTree')"
+            @change="onTreeSelectChange"
+          >
+            <option v-for="rec in storedTrees" :key="rec.treeId" :value="rec.treeId">
+              {{ rec.cryptoKey ? '🔓 ' : '🔒 ' }}{{ rec.treeLabel }}
+            </option>
+            <option value="__open_other__">📂 {{ t('openFileBtn') }}</option>
+          </select>
+          <strong v-else class="lgv-mobile-sheet-title">{{ activeTitle }}</strong>
+          <select v-model="currentLang" class="lgv-lang-select" aria-label="Language">
+            <option v-for="l in VIEWER_LOCALES" :key="l.code" :value="l.code">
+              {{ l.code.toUpperCase() }}
+            </option>
+          </select>
+        </div>
+
+        <!-- Collapsible Search (Persons & Spouses) -->
+        <div class="lgv-mobile-search-wrap">
+          <input
+            v-model="searchQuery"
+            type="text"
+            class="lgv-search-input"
+            :placeholder="t('searchPlaceholder')"
+            @focus="showSearchDropdown = true"
+            @input="showSearchDropdown = true"
+          />
+          <div v-if="showSearchDropdown && searchQuery.trim().length >= 2" class="lgv-mobile-search-results">
+            <div v-if="searchMatches.length === 0" class="lgv-search-empty">
+              {{ t('noResults') }}
+            </div>
+            <button
+              v-for="(m, idx) in searchMatches"
+              :key="idx"
+              type="button"
+              class="lgv-search-item"
+              @click="isMobileMenuOpen = false; jumpToHenry(m.node.henry_code, m.kind === 'spouse' ? m.spouseIdx : undefined)"
+            >
+              <template v-if="m.kind === 'spouse'">
+                <div class="lgv-search-row">
+                  <span class="lgv-spouse-pill">💍 {{ m.spouse.is_unmarried ? t('partner') : t('spouse') }}</span>
+                  <strong>{{ m.spouse.name }}</strong>
+                </div>
+                <span class="lgv-search-sub">
+                  ↳ {{ t('spouseOf') }} [{{ m.node.henry_code }}] {{ m.node.name }}
+                </span>
+              </template>
+              <template v-else>
+                <div class="lgv-search-row">
+                  <span class="lgv-code-pill">{{ m.node.henry_code }}</span>
+                  <strong>{{ m.node.name }}</strong>
+                </div>
+                <span v-if="m.node.birth_date || m.node.birth_place" class="lgv-search-sub">
+                  {{ [m.node.birth_date ? '* ' + localizeViewerDate(m.node.birth_date, currentLang) : '', m.node.birth_place].filter(Boolean).join(' ' + t('inPlace') + ' ') }}
+                </span>
+              </template>
+            </button>
+          </div>
+        </div>
+
+        <div class="lgv-mobile-grid">
+          <button type="button" :class="{ active: !!myHenryCode }" @click="isMobileMenuOpen = false; showMyStartModal = true">
+            🧭 {{ t('myStartBtn') }}
+          </button>
+          <button type="button" @click="openRelationshipModal()">
+            🔗 {{ t('relationshipBtn') }}
+          </button>
+          <button type="button" :class="{ active: showSpouses }" @click="toggleSpouses()">
+            👥 {{ showSpouses ? t('spousesOn') : t('spousesOff') }}
+          </button>
+          <button type="button" @click="isMobileMenuOpen = false; isolateBranch()">
+            🔍 {{ t('isolate') }}
+          </button>
+          <button type="button" @click="isMobileMenuOpen = false; collapseAll()">
+            📁 {{ t('collapse') }}
+          </button>
+          <button type="button" @click="isMobileMenuOpen = false; centerOnNode(d3Selected || d3Root)">
+            ⌖ {{ t('center') }}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="lgv-mobile-help-btn"
+          @click="openInfoHelpModal('legend')"
+        >
+          {{ activePayload.meta.enableFeedbackForm ? '💬 ' + t('helpInfoBtn') : 'ℹ️ ' + t('helpInfoBtn') }}
+        </button>
+      </div>
+
+      <!-- Path Highlight Banner -->
+      <div v-if="highlightedPathCodes.size > 0" class="lgv-path-banner">
+        <span>🔗 {{ relResult?.label }} ({{ relResult?.explanation }})</span>
+        <button type="button" @click="clearPathHighlight">✕ {{ t('relClearPath') }}</button>
+      </div>
+
+      <!-- Tree Canvas -->
+      <div ref="svgContainerRef" class="lgv-tree-canvas" @click="showSearchDropdown = false; isViewMenuOpen = false; isMobileMenuOpen = false"></div>
+
+      <!-- Zoom Controls (+ / - / Center) on Desktop -->
+      <div v-if="!isCompactViewport" class="lgv-zoom-controls">
+        <button type="button" :title="t('zoomIn')" @click="zoomBy(1.3)">+</button>
+        <button type="button" :title="t('zoomOut')" @click="zoomBy(0.77)">−</button>
+        <button type="button" :title="t('center')" @click="centerOnNode(d3Selected || d3Root)">⌖</button>
+      </div>
+
+      <!-- Floating Mobile Details Button -->
+      <button
+        v-if="isCompactViewport"
+        type="button"
+        class="lgv-mobile-details-fab"
+        @click="isMobileDrawerOpen = true"
+      >
+        ℹ️ {{ t('detailsTitle') }}
+      </button>
+
+      <!-- Desktop Reopen Sidebar Button -->
+      <button
+        v-if="!isCompactViewport && !isSidebarOpen"
+        type="button"
+        class="lgv-reopen-sidebar-btn"
+        @click="isSidebarOpen = true"
+      >
+        ◀ {{ t('detailsTitle') }}
+      </button>
+
+      <!-- Details Sidebar / Mobile Drawer -->
+      <aside
+        class="lgv-sidebar"
+        :class="{ collapsed: !isSidebarOpen, 'mobile-open': isMobileDrawerOpen }"
+      >
+        <button
+          type="button"
+          class="lgv-sidebar-close"
+          @click="isSidebarOpen = false; isMobileDrawerOpen = false"
+        >
+          ✕
+        </button>
+
+        <!-- My Start Quick Pill -->
+        <div v-if="myPersonNode" class="lgv-mystart-pill">
+          <span>★ {{ t('myStartCurrent') }} <strong>{{ myPersonNode.name }}</strong></span>
+          <button type="button" @click="showMyStartModal = true">{{ t('myStartChange') }}</button>
+        </div>
+
+        <div v-if="selectedNodeData" class="lgv-details-body">
+          <h2>{{ selectedNodeData.name }}</h2>
+          <div class="lgv-badges">
+            <span class="lgv-badge">{{ t('badgeHenry') }}: {{ selectedNodeData.henry_code }}</span>
+            <span class="lgv-badge">{{ t('badgeGen') }}: {{ selectedNodeData.generation }}</span>
+            <span
+              v-if="selectedNodeData.lineage_branch_name"
+              class="lgv-badge lgv-branch-badge"
+              :style="selectedNodeData.lineage_branch_color ? {
+                background: hexToRgba(selectedNodeData.lineage_branch_color, 0.13) || '#f0fdfa',
+                borderColor: hexToRgba(selectedNodeData.lineage_branch_color, 0.42) || selectedNodeData.lineage_branch_color,
+                color: selectedNodeData.lineage_branch_color
+              } : {}"
+            >
+              <span
+                class="lgv-branch-dot"
+                :style="{ background: selectedNodeData.lineage_branch_color || '#0f766e' }"
+              ></span>
+              {{
+                selectedNodeData.lineage_branch_short_code
+                  ? `[${selectedNodeData.lineage_branch_short_code}] ${selectedNodeData.lineage_branch_name}`
+                  : selectedNodeData.lineage_branch_name
+              }}
+            </span>
+          </div>
+
+          <!-- Instant Relationship Banner to "Me" -->
+          <div v-if="quickRelToSelected" class="lgv-quick-rel">
+            <div>
+              <strong>🔗 {{ quickRelToSelected.label }}</strong>
+              <div class="lgv-quick-rel-sub">{{ quickRelToSelected.explanation }}</div>
+            </div>
+            <button type="button" @click="openRelationshipModal(selectedNodeData.henry_code)">→</button>
+          </div>
+
+          <!-- Vital Data -->
+          <div class="lgv-sec-title">{{ t('secBio') }}</div>
+          <div class="lgv-info-grid">
+            <template v-if="selectedNodeData.birth_date || selectedNodeData.birth_place">
+              <div class="lgv-k">{{ t('birth') }}:</div>
+              <div class="lgv-v">{{ [localizeViewerDate(selectedNodeData.birth_date, currentLang), selectedNodeData.birth_place ? `${t('inPlace')} ${selectedNodeData.birth_place}` : ''].filter(Boolean).join(' ') }}</div>
+            </template>
+            <template v-if="selectedNodeData.baptism_date || selectedNodeData.baptism_place">
+              <div class="lgv-k">{{ t('baptism') }}:</div>
+              <div class="lgv-v">{{ [localizeViewerDate(selectedNodeData.baptism_date, currentLang), selectedNodeData.baptism_place ? `${t('inPlace')} ${selectedNodeData.baptism_place}` : ''].filter(Boolean).join(' ') }}</div>
+            </template>
+            <template v-if="selectedNodeData.death_date || selectedNodeData.death_place">
+              <div class="lgv-k">{{ t('death') }}:</div>
+              <div class="lgv-v">{{ [localizeViewerDate(selectedNodeData.death_date, currentLang), selectedNodeData.death_place ? `${t('inPlace')} ${selectedNodeData.death_place}` : ''].filter(Boolean).join(' ') }}</div>
+            </template>
+            <template v-if="selectedNodeData.occupation">
+              <div class="lgv-k">{{ t('occupation') }}:</div>
+              <div class="lgv-v">{{ selectedNodeData.occupation }}</div>
+            </template>
+            <template v-if="selectedNodeData.residence">
+              <div class="lgv-k">{{ t('residence') }}:</div>
+              <div class="lgv-v">{{ selectedNodeData.residence }}</div>
+            </template>
+            <template v-if="selectedNodeData.father">
+              <div class="lgv-k">{{ t('father') }}:</div>
+              <div class="lgv-v">{{ selectedNodeData.father }}</div>
+            </template>
+            <template v-if="selectedNodeData.mother">
+              <div class="lgv-k">{{ t('mother') }}:</div>
+              <div class="lgv-v">{{ selectedNodeData.mother }}</div>
+            </template>
+          </div>
+
+          <div v-if="selectedNodeData.notes" class="lgv-notes-box">
+            <div class="lgv-sec-title">{{ t('secNotes') }}</div>
+            <p>{{ selectedNodeData.notes }}</p>
+          </div>
+
+          <!-- Spouses -->
+          <div v-if="selectedNodeData.spouses && selectedNodeData.spouses.length > 0">
+            <div class="lgv-sec-title">{{ t('secMarriages') }} ({{ selectedNodeData.spouses.length }})</div>
+            <div
+              v-for="(sp, idx) in selectedNodeData.spouses"
+              :key="idx"
+              class="lgv-spouse-card"
+              :class="{ highlight: highlightedSpouseIdx === idx }"
+            >
+              <div class="lgv-sp-title">
+                {{ sp.is_unmarried ? '⚯' : (sp.divorce_date ? '⚮' : '⚭') }} {{ sp.name }}
+              </div>
+              <div v-if="sp.marriage_date || sp.marriage_place" class="lgv-sp-meta">
+                {{ t('marriage') }}: {{ [localizeViewerDate(sp.marriage_date, currentLang), sp.marriage_place ? `${t('inPlace')} ${sp.marriage_place}` : ''].filter(Boolean).join(' ') }}
+              </div>
+              <div v-if="sp.birth_date || sp.birth_place" class="lgv-sp-meta">
+                * {{ [localizeViewerDate(sp.birth_date, currentLang), sp.birth_place ? `${t('inPlace')} ${sp.birth_place}` : ''].filter(Boolean).join(' ') }}
+              </div>
+              <div v-if="sp.death_date || sp.death_place" class="lgv-sp-meta">
+                † {{ [localizeViewerDate(sp.death_date, currentLang), sp.death_place ? `${t('inPlace')} ${sp.death_place}` : ''].filter(Boolean).join(' ') }}
+              </div>
+              <button
+                v-if="sp.implex_code"
+                type="button"
+                class="lgv-link-btn"
+                @click="jumpToHenry(sp.implex_code)"
+              >
+                ↪ {{ t('seeLabel') }} [{{ sp.implex_code }}] {{ sp.implex_name }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Children -->
+          <div v-if="selectedNodeData.children && selectedNodeData.children.length > 0">
+            <div class="lgv-sec-title">{{ t('secChildren') }} ({{ selectedNodeData.children.length }})</div>
+            <div class="lgv-children-list">
+              <button
+                v-for="ch in selectedNodeData.children"
+                :key="ch.henry_code"
+                type="button"
+                class="lgv-child-btn"
+                @click="jumpToHenry(ch.henry_code)"
+              >
+                <span>[{{ ch.henry_code }}] {{ ch.name }}</span>
+                <span class="lgv-child-dates">{{ extractDatesLine(ch) }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Feedback Button -->
+          <button
+            v-if="activePayload.meta.enableFeedbackForm"
+            type="button"
+            class="lgv-feedback-cta"
+            @click="openFeedbackModal"
+          >
+            ✏️ {{ t('feedbackOpenBtn') }}
+          </button>
+        </div>
+
+        <!-- Privacy & Creator Footer -->
+        <div class="lgv-sidebar-meta">
+          <div><strong>{{ t('exportDateLabel') }}:</strong> {{ formatIsoDateForLocale(activePayload.meta.exportDateIso, currentLang) }}</div>
+          <div v-if="activePayload.meta.creatorName"><strong>{{ t('creatorLabel') }}:</strong> {{ activePayload.meta.creatorName }}</div>
+          <div v-if="activePayload.meta.privacyLevel === 'living_minimal'" class="lgv-priv-tag">🛡️ {{ t('privacyNoteMinimal') }}</div>
+          <div v-else-if="activePayload.meta.privacyLevel === 'living_redacted'" class="lgv-priv-tag">🛡️ {{ t('privacyNoteRedacted') }}</div>
+        </div>
+
+        <div class="lgv-sidebar-credit">
+          <img :src="ICON_LIGHT_FAVICON_DATA_URL" alt="LineageGraph" />
+          <span>{{ t('creditText') }}</span>
+        </div>
+      </aside>
+
+      <!-- ========================================================= -->
+      <!-- MODALS: Mein Einstieg / Verwandtschaft / QR / Info / FB   -->
+      <!-- ========================================================= -->
+
+      <!-- Modal: Mein Einstieg -->
+      <div v-if="showMyStartModal" class="lgv-modal-backdrop" @click.self="showMyStartModal = false">
+        <div class="lgv-modal">
+          <div class="lgv-modal-head">
+            <h3>🧭 {{ t('myStartTitle') }}</h3>
+            <button type="button" @click="showMyStartModal = false">✕</button>
+          </div>
+          <div class="lgv-modal-body">
+            <p class="lgv-modal-desc">{{ t('myStartDesc') }}</p>
+            <input v-model="myStartQuery" type="text" class="lgv-input" :placeholder="t('relSelectPerson')" />
+            <div class="lgv-picker-list">
+              <button
+                v-for="p in myStartFiltered"
+                :key="p.henry_code"
+                type="button"
+                class="lgv-picker-row"
+                :class="{ selected: p.henry_code === myHenryCode }"
+                @click="setMyStart(p.henry_code)"
+              >
+                <strong>[{{ p.henry_code }}] {{ p.name }}</strong>
+                <span>{{ extractDatesLine(p) }}</span>
+              </button>
+            </div>
+            <button v-if="myHenryCode" type="button" class="lgv-btn-secondary" @click="setMyStart('')">
+              {{ t('myStartClear') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal: Relationship Finder (Unified Search + Display Comboboxes) -->
+      <div v-if="showRelModal" class="lgv-modal-backdrop" @click.self="showRelModal = false">
+        <div class="lgv-modal">
+          <div class="lgv-modal-head">
+            <h3>🔗 {{ t('relTitle') }}</h3>
+            <button type="button" @click="showRelModal = false">✕</button>
+          </div>
+          <div class="lgv-modal-body">
+            <div class="lgv-rel-pickers-stack">
+              <!-- Unified Combobox: From -->
+              <div class="lgv-combobox-field">
+                <label class="lgv-field-label">{{ t('relFrom') }}</label>
+                <div class="lgv-combobox-wrap">
+                  <input
+                    ref="relFromInputRef"
+                    v-model="relSearchFrom"
+                    type="text"
+                    class="lgv-input lgv-combobox-input"
+                    :placeholder="t('relSelectPerson')"
+                    autocomplete="off"
+                    @focus="onRelInputFocus('from', $event)"
+                    @input="relFromOpen = true; relFromActiveIdx = 0"
+                    @blur="onRelInputBlur('from')"
+                    @keydown="onRelInputKeydown('from', $event)"
+                  />
+                  <button
+                    v-if="relSearchFrom"
+                    type="button"
+                    class="lgv-combobox-clear"
+                    :title="t('clearSelection')"
+                    @mousedown.prevent="clearRelField('from')"
+                  >
+                    ✕
+                  </button>
+                  <div v-if="relFromOpen" class="lgv-combobox-dropdown">
+                    <div v-if="relFromFiltered.length === 0" class="lgv-search-empty">
+                      {{ t('noResults') }}
+                    </div>
+                    <button
+                      v-for="(p, idx) in relFromFiltered"
+                      :key="p.henry_code"
+                      type="button"
+                      class="lgv-combobox-item"
+                      :class="{ selected: p.henry_code === relFromCode, active: idx === relFromActiveIdx }"
+                      @mousedown.prevent="pickRelPerson('from', p)"
+                    >
+                      <span class="lgv-combobox-main">
+                        <span class="lgv-code-pill">[{{ p.henry_code }}]</span>
+                        <strong>{{ p.name }}</strong>
+                      </span>
+                      <span v-if="extractDatesLine(p)" class="lgv-combobox-sub">{{ extractDatesLine(p) }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lgv-rel-swap-row">
+                <button type="button" class="lgv-swap-btn" :title="t('relSwapPersons')" @click="swapRelPersons">
+                  ⇅
+                </button>
+              </div>
+
+              <!-- Unified Combobox: To + QR button -->
+              <div class="lgv-combobox-field">
+                <label class="lgv-field-label">{{ t('relTo') }}</label>
+                <div class="lgv-rel-to-row">
+                  <div class="lgv-combobox-wrap flex1">
+                    <input
+                      ref="relToInputRef"
+                      v-model="relSearchTo"
+                      type="text"
+                      class="lgv-input lgv-combobox-input"
+                      :placeholder="t('relSelectPerson')"
+                      autocomplete="off"
+                      @focus="onRelInputFocus('to', $event)"
+                      @input="relToOpen = true; relToActiveIdx = 0"
+                      @blur="onRelInputBlur('to')"
+                      @keydown="onRelInputKeydown('to', $event)"
+                    />
+                    <button
+                      v-if="relSearchTo"
+                      type="button"
+                      class="lgv-combobox-clear"
+                      :title="t('clearSelection')"
+                      @mousedown.prevent="clearRelField('to')"
+                    >
+                      ✕
+                    </button>
+                    <div v-if="relToOpen" class="lgv-combobox-dropdown">
+                      <div v-if="relToFiltered.length === 0" class="lgv-search-empty">
+                        {{ t('noResults') }}
+                      </div>
+                      <button
+                        v-for="(p, idx) in relToFiltered"
+                        :key="p.henry_code"
+                        type="button"
+                        class="lgv-combobox-item"
+                        :class="{ selected: p.henry_code === relToCode, active: idx === relToActiveIdx }"
+                        @mousedown.prevent="pickRelPerson('to', p)"
+                      >
+                        <span class="lgv-combobox-main">
+                          <span class="lgv-code-pill">[{{ p.henry_code }}]</span>
+                          <strong>{{ p.name }}</strong>
+                        </span>
+                        <span v-if="extractDatesLine(p)" class="lgv-combobox-sub">{{ extractDatesLine(p) }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <button type="button" class="lgv-btn-secondary" :title="t('relScanQr')" @click="openQrScanner">📷</button>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="relResult" class="lgv-rel-result">
+              <div class="lgv-rel-badge">{{ relResult.label }}</div>
+              <p class="lgv-rel-expl">{{ relResult.explanation }}</p>
+              <div class="lgv-rel-chain">
+                <button
+                  v-for="st in relResult.steps"
+                  :key="st.code"
+                  type="button"
+                  class="lgv-chain-chip"
+                  @click="showRelModal = false; jumpToHenry(st.code)"
+                >
+                  {{ st.edge === 'up' ? '↑ ' : st.edge === 'down' ? '↓ ' : '' }}[{{ st.code }}] {{ st.name }}
+                </button>
+              </div>
+              <button type="button" class="lgv-btn-primary" @click="highlightRelationshipPath">
+                ✨ {{ t('relHighlightPath') }}
+              </button>
+            </div>
+            <div v-else-if="relFromCode && relToCode" class="lgv-modal-desc">
+              {{ t('relNotFound') }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal: 2D QR Code Scanner -->
+      <div v-if="showQrModal" class="lgv-modal-backdrop" @click.self="closeQrScanner">
+        <div class="lgv-modal">
+          <div class="lgv-modal-head">
+            <h3>📷 {{ t('qrTitle') }}</h3>
+            <button type="button" @click="closeQrScanner">✕</button>
+          </div>
+          <div class="lgv-modal-body">
+            <p class="lgv-modal-desc">{{ t('qrHint') }}</p>
+            <div class="lgv-qr-video-box">
+              <video ref="qrVideoRef" muted playsinline class="lgv-qr-video"></video>
+              <div class="lgv-qr-reticle"></div>
+            </div>
+            <div v-if="qrErrorMsg" class="lgv-error">{{ qrErrorMsg }}</div>
+            <button type="button" class="lgv-btn-secondary" @click="closeQrScanner">{{ t('qrCancel') }}</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Modal: Info & Help (Tabs: Legend + Export Info / Feedback / Device Lock) -->
+      <div v-if="showInfoModal" class="lgv-modal-backdrop" @click.self="showInfoModal = false">
+        <div class="lgv-modal compact">
+          <div class="lgv-modal-head">
+            <h3>{{ activePayload.meta.enableFeedbackForm ? '💬 ' + t('helpInfoBtn') : 'ℹ️ ' + t('helpInfoBtn') }}</h3>
+            <button type="button" @click="showInfoModal = false">✕</button>
+          </div>
+          <div class="lgv-modal-body">
+            <div class="lgv-fb-tabs">
+              <button
+                type="button"
+                :class="{ active: infoModalTab === 'legend' }"
+                @click="infoModalTab = 'legend'"
+              >
+                📖 {{ t('tabLegend') }}
+              </button>
+              <button
+                type="button"
+                :class="{ active: infoModalTab === 'info' }"
+                @click="infoModalTab = 'info'"
+              >
+                ℹ️ {{ t('tabExportInfo') }}
+              </button>
+            </div>
+
+            <!-- Tab 1: Legend & Controls -->
+            <template v-if="infoModalTab === 'legend'">
+              <div class="lgv-legend-section">
+                <div class="lgv-sec-title">{{ t('legendNodesTitle') }}</div>
+                <div class="lgv-legend-item">
+                  <span class="lgv-legend-dot selected"></span>
+                  <span>{{ t('legendDotSelected') }}</span>
+                </div>
+                <div class="lgv-legend-item">
+                  <span class="lgv-legend-dot filled"></span>
+                  <span>{{ t('legendDotCollapsed') }}</span>
+                </div>
+                <div class="lgv-legend-item">
+                  <span class="lgv-legend-dot open"></span>
+                  <span>{{ t('legendDotExpanded') }}</span>
+                </div>
+                <div class="lgv-legend-item">
+                  <span class="lgv-legend-dot me"></span>
+                  <span>{{ t('legendDotMe') }}</span>
+                </div>
+                <div class="lgv-legend-item">
+                  <span class="lgv-legend-dot path"></span>
+                  <span>{{ t('legendDotPath') }}</span>
+                </div>
+                <div class="lgv-legend-item">
+                  <span class="lgv-legend-dot stopped"></span>
+                  <span>{{ t('legendDotStopped') }}</span>
+                </div>
+              </div>
+
+              <div v-if="activePayload.branches && activePayload.branches.length > 0" class="lgv-legend-section">
+                <div class="lgv-sec-title">{{ t('legendBranchesTitle') }}</div>
+                <div class="lgv-legend-branches">
+                  <div
+                    v-for="br in activePayload.branches"
+                    :key="br.id"
+                    class="lgv-legend-branch-chip"
+                  >
+                    <span class="lgv-legend-swatch" :style="{ background: br.color || '#2563eb' }"></span>
+                    <span>{{ br.name }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lgv-legend-section">
+                <div class="lgv-sec-title">{{ t('legendInteractionTitle') }}</div>
+                <p class="lgv-legend-note">• {{ t('legendClickName') }}</p>
+                <p class="lgv-legend-note">• {{ t('legendClickDot') }}</p>
+                <p class="lgv-legend-note">• {{ t('legendSymbols') }}</p>
+              </div>
+            </template>
+
+            <!-- Tab 2: Export Info, Feedback & Device Lock/Tree Switch -->
+            <template v-else>
+              <div class="lgv-info-box">
+                <div><strong>{{ t('exportDateLabel') }}:</strong> {{ formatIsoDateForLocale(activePayload.meta.exportDateIso, currentLang) }}</div>
+                <div v-if="activePayload.meta.creatorName"><strong>{{ t('creatorLabel') }}:</strong> {{ activePayload.meta.creatorName }}</div>
+                <div v-if="activePayload.meta.creatorEmail">
+                  <strong>{{ t('contactLabel') }}:</strong>
+                  <a :href="'mailto:' + activePayload.meta.creatorEmail">{{ activePayload.meta.creatorEmail }}</a>
+                </div>
+                <div v-if="activePayload.meta.creatorPhone">
+                  <strong>WhatsApp:</strong> {{ activePayload.meta.creatorPhone }}
+                </div>
+              </div>
+
+              <button
+                v-if="activePayload.meta.enableFeedbackForm"
+                type="button"
+                class="lgv-btn-primary"
+                @click="openFeedbackModal"
+              >
+                ✏️ {{ t('feedbackOpenBtn') }}
+              </button>
+
+              <div v-if="!isEmbeddedPreview" class="lgv-device-section">
+                <div class="lgv-sec-title">📲 {{ t('installSectionTitle') }}</div>
+                <div v-if="isPwaInstalled" class="lgv-install-done">{{ t('installInstalledMsg') }}</div>
+                <template v-else>
+                  <button
+                    v-if="deferredInstallPrompt"
+                    type="button"
+                    class="lgv-btn-install"
+                    @click="triggerPwaInstall"
+                  >
+                    📲 {{ t('installNowBtn') }}
+                  </button>
+                  <p class="lgv-legend-note">• {{ t('installIos') }}</p>
+                  <p class="lgv-legend-note">• {{ t('installAndroid') }}</p>
+                </template>
+              </div>
+
+              <div v-if="!isEmbeddedPreview" class="lgv-device-section">
+                <div class="lgv-sec-title">{{ t('deviceSectionTitle') }}</div>
+                <p class="lgv-legend-note">{{ t('deviceLockDesc') }}</p>
+                <div class="lgv-btn-row">
+                  <button
+                    type="button"
+                    class="lgv-btn-primary"
+                    @click="showInfoModal = false; switchTreeView()"
+                  >
+                    🌳 {{ t('switchTree') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="lgv-btn-secondary"
+                    @click="showInfoModal = false; lockViewer()"
+                  >
+                    🔒 {{ t('lockForgetKeyBtn') }}
+                  </button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal: Hybrid Feedback Form -->
+      <div v-if="showFeedbackModal" class="lgv-modal-backdrop" @click.self="showFeedbackModal = false">
+        <div class="lgv-modal">
+          <div class="lgv-modal-head">
+            <h3>✏️ {{ t('feedbackTitle') }}</h3>
+            <button type="button" @click="showFeedbackModal = false">✕</button>
+          </div>
+          <div class="lgv-modal-body">
+            <div class="lgv-fb-ctx">
+              <strong>{{ t('feedbackRef') }}:</strong>
+              {{ selectedNodeData ? `[${selectedNodeData.henry_code}] ${selectedNodeData.name}` : t('feedbackGeneral') }}
+            </div>
+
+            <div class="lgv-fb-tabs">
+              <button v-if="selectedNodeData" type="button" :class="{ active: fbTab === 'person' }" @click="fbTab = 'person'">{{ t('feedbackTabPerson') }}</button>
+              <button v-if="selectedNodeData" type="button" :class="{ active: fbTab === 'spouse' }" @click="fbTab = 'spouse'">{{ t('feedbackTabSpouse') }}</button>
+              <button v-if="selectedNodeData" type="button" :class="{ active: fbTab === 'child' }" @click="fbTab = 'child'">{{ t('feedbackTabChild') }}</button>
+              <button type="button" :class="{ active: fbTab === 'note' }" @click="fbTab = 'note'">{{ t('feedbackTabNote') }}</button>
+            </div>
+
+            <div v-if="fbTab === 'person' && selectedNodeData" class="lgv-fb-grid">
+              <div><label>{{ t('firstName') }}</label><input v-model="fbPerson.first_name" class="lgv-input" /></div>
+              <div><label>{{ t('lastName') }}</label><input v-model="fbPerson.last_name" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('dateLabel') }})</label><input v-model="fbPerson.birth_date" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('placeLabel') }})</label><input v-model="fbPerson.birth_place" class="lgv-input" /></div>
+              <div><label>{{ t('baptism') }} ({{ t('dateLabel') }})</label><input v-model="fbPerson.baptism_date" class="lgv-input" /></div>
+              <div><label>{{ t('baptism') }} ({{ t('placeLabel') }})</label><input v-model="fbPerson.baptism_place" class="lgv-input" /></div>
+              <div><label>{{ t('death') }} ({{ t('dateLabel') }})</label><input v-model="fbPerson.death_date" class="lgv-input" /></div>
+              <div><label>{{ t('death') }} ({{ t('placeLabel') }})</label><input v-model="fbPerson.death_place" class="lgv-input" /></div>
+              <div><label>{{ t('occupation') }}</label><input v-model="fbPerson.occupation" class="lgv-input" /></div>
+              <div><label>{{ t('residence') }}</label><input v-model="fbPerson.residence" class="lgv-input" /></div>
+              <div class="full"><label>{{ t('noteLabel') }}</label><textarea v-model="fbPerson.notes" rows="2" class="lgv-input" :placeholder="t('notePlaceholder')" /></div>
+            </div>
+
+            <div v-else-if="fbTab === 'spouse' && selectedNodeData" class="lgv-fb-grid">
+              <div class="full">
+                <label>{{ t('partner') }}</label>
+                <select :value="fbSpouseIdx" class="lgv-input" @change="loadSpouseIntoForm(Number(($event.target as HTMLSelectElement).value))">
+                  <option :value="-1">+ {{ t('partner') }}</option>
+                  <option v-for="(sp, idx) in selectedNodeData.spouses" :key="idx" :value="idx">
+                    ({{ sp.order }}) {{ sp.name }}
+                  </option>
+                </select>
+              </div>
+              <div class="full"><label>{{ t('partner') }}</label><input v-model="fbSpouse.name" class="lgv-input" /></div>
+              <div><label>{{ t('marriage') }} ({{ t('dateLabel') }})</label><input v-model="fbSpouse.marriage_date" class="lgv-input" /></div>
+              <div><label>{{ t('marriage') }} ({{ t('placeLabel') }})</label><input v-model="fbSpouse.marriage_place" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('dateLabel') }})</label><input v-model="fbSpouse.birth_date" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('placeLabel') }})</label><input v-model="fbSpouse.birth_place" class="lgv-input" /></div>
+              <div class="full"><label>{{ t('noteLabel') }}</label><textarea v-model="fbSpouse.note" rows="2" class="lgv-input" :placeholder="t('notePlaceholder')" /></div>
+            </div>
+
+            <div v-else-if="fbTab === 'child' && selectedNodeData" class="lgv-fb-grid">
+              <div><label>{{ t('firstName') }}</label><input v-model="fbChild.first_name" class="lgv-input" /></div>
+              <div><label>{{ t('lastName') }}</label><input v-model="fbChild.last_name" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('dateLabel') }})</label><input v-model="fbChild.birth_date" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('placeLabel') }})</label><input v-model="fbChild.birth_place" class="lgv-input" /></div>
+              <div class="full"><label>{{ t('noteLabel') }}</label><textarea v-model="fbChild.note" rows="2" class="lgv-input" :placeholder="t('notePlaceholder')" /></div>
+            </div>
+
+            <div v-else class="lgv-fb-grid">
+              <div class="full"><label>{{ t('noteLabel') }}</label><textarea v-model="fbGeneralNote" rows="4" class="lgv-input" :placeholder="t('notePlaceholder')" /></div>
+            </div>
+
+            <div class="lgv-fb-grid lgv-fb-sender">
+              <div><label>{{ t('senderName') }}</label><input v-model="fbSenderName" class="lgv-input" /></div>
+              <div><label>{{ t('senderContact') }}</label><input v-model="fbSenderContact" class="lgv-input" /></div>
+            </div>
+
+            <div v-if="fbStatusMsg" :class="fbStatusType === 'error' ? 'lgv-error' : 'lgv-success'">
+              {{ fbStatusMsg }}
+            </div>
+
+            <div class="lgv-fb-actions">
+              <button type="button" class="lgv-btn-whatsapp" @click="sendFeedbackWhatsApp">
+                💬 {{ t('sendWhatsApp') }}
+              </button>
+              <button v-if="isCreatorEmailValid" type="button" class="lgv-btn-primary" @click="sendFeedbackEmail">
+                ✉️ {{ t('sendEmail') }}
+              </button>
+              <button type="button" class="lgv-btn-secondary" @click="copyFeedbackText">
+                📋 {{ t('copyText') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.lgv-root {
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  position: relative;
+  overflow: hidden;
+  background: #f8fafc;
+  color: #1e293b;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.lgv-root.is-standalone {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.lgv-unlock-screen {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.lgv-unlock-screen.drag-over {
+  background: #eff6ff;
+}
+
+.lgv-unlock-card {
+  width: 100%;
+  max-width: 480px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lgv-unlock-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lgv-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.lgv-unlock-header h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.lgv-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+.lgv-lang-select {
+  margin-left: auto;
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.lgv-privacy-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.lgv-hidden-file {
+  display: none;
+}
+
+.lgv-open-file-btn {
+  width: 100%;
+  padding: 12px 16px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-open-file-btn:hover {
+  background: #1d4ed8;
+}
+
+.lgv-drop-hint {
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+  margin: 6px 0 0;
+}
+
+.lgv-pending-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.lgv-field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+.lgv-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #0f172a;
+  background: #ffffff;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+.lgv-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #334155;
+  margin: 10px 0;
+  cursor: pointer;
+}
+
+.lgv-btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.lgv-btn-primary {
+  flex: 1;
+  padding: 9px 14px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-btn-whatsapp {
+  flex: 1;
+  padding: 9px 14px;
+  background: #16a34a;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-btn-secondary {
+  padding: 9px 14px;
+  background: #f1f5f9;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-error {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.lgv-success {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 12px;
+}
+
+.lgv-saved-section h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  margin: 12px 0 6px;
+}
+
+.lgv-saved-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lgv-saved-item {
+  display: flex;
+  gap: 6px;
+}
+
+.lgv-saved-open {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.lgv-saved-del {
+  padding: 0 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  color: #dc2626;
+  cursor: pointer;
+}
+
+.lgv-howto-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.lgv-howto-box p {
+  margin: 4px 0 0;
+}
+
+.lgv-install-subbox {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lgv-btn-install {
+  margin-top: 4px;
+  padding: 8px 12px;
+  background: #0f766e;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-btn-install:hover {
+  background: #115e59;
+}
+
+.lgv-install-done {
+  font-size: 12px;
+  font-weight: 600;
+  color: #047857;
+}
+
+/* Workspace */
+.lgv-workspace {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.lgv-bg-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.lgv-bg-layer img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.lgv-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: fit-content;
+  max-width: calc(100% - 390px);
+  z-index: 100;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lgv-toolbar .lgv-lang-select {
+  margin-left: 0;
+}
+
+.lgv-tree-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lgv-tree-select {
+  height: 32px;
+  max-width: 220px;
+  padding: 0 24px 0 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #f8fafc;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lgv-tree-select:hover {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+}
+
+.lgv-tree-select-mobile {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  height: 36px;
+}
+
+.lgv-search-wrap {
+  position: relative;
+  flex: 0 1 220px;
+  width: 220px;
+  min-width: 150px;
+  max-width: 260px;
+}
+
+.lgv-search-input {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.lgv-search-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 290px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  z-index: 200;
+}
+
+.lgv-search-empty {
+  padding: 10px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.lgv-search-item {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  padding: 8px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.lgv-search-item:hover {
+  background: #eff6ff;
+}
+
+.lgv-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lgv-code-pill {
+  color: #2563eb;
+  font-weight: 700;
+}
+
+.lgv-spouse-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.lgv-search-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.lgv-desktop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.lgv-view-menu-wrap {
+  position: relative;
+}
+
+.lgv-view-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 210px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 260;
+}
+
+.lgv-view-dropdown button {
+  padding: 9px 12px;
+  background: #ffffff;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lgv-view-dropdown button:last-child {
+  border-bottom: none;
+}
+
+.lgv-view-dropdown button:hover {
+  background: #f8fafc;
+}
+
+.lgv-view-dropdown button.active {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.lgv-menu-check {
+  font-weight: 700;
+  color: #2563eb;
+}
+
+.lgv-tb-btn {
+  padding: 6px 9px;
+  min-height: 32px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lgv-tb-btn.active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.lgv-mobile-topbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 105;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.lgv-mobile-pill-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  cursor: pointer;
+}
+
+.lgv-mobile-pill-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.lgv-mobile-qr-fab {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 15px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.38);
+  cursor: pointer;
+}
+
+.lgv-mobile-qr-fab:hover {
+  background: #1d4ed8;
+}
+
+.lgv-mobile-sheet {
+  position: absolute;
+  top: 58px;
+  left: 10px;
+  right: 10px;
+  max-height: calc(100% - 76px);
+  overflow-y: auto;
+  z-index: 110;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.2);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lgv-mobile-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lgv-mobile-sheet-title {
+  font-size: 13.5px;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lgv-mobile-search-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lgv-mobile-search-results {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.lgv-mobile-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.lgv-mobile-grid button {
+  padding: 9px 10px;
+  min-height: 38px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lgv-mobile-grid button.active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.lgv-mobile-help-btn {
+  width: 100%;
+  padding: 9px 12px;
+  min-height: 38px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1d4ed8;
+  text-align: center;
+  cursor: pointer;
+}
+
+.lgv-device-section {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 10px;
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lgv-path-banner {
+  position: absolute;
+  bottom: 14px;
+  left: 64px;
+  max-width: calc(100% - 440px);
+  z-index: 90;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.lgv-path-banner button {
+  background: #ffffff;
+  border: 1px solid #fcd34d;
+  border-radius: 4px;
+  padding: 2px 6px;
+  cursor: pointer;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.lgv-tree-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: grab;
+  touch-action: none;
+}
+
+.lgv-tree-canvas :deep(.viewer-link) {
+  fill: none;
+}
+
+.lgv-tree-canvas :deep(.viewer-node) {
+  cursor: pointer;
+}
+
+.lgv-tree-canvas :deep(.viewer-node-name) {
+  font-size: 12.5px;
+}
+
+.lgv-tree-canvas :deep(.viewer-branch-pill-text) {
+  font-size: 10px;
+  font-weight: 700;
+  dominant-baseline: alphabetic;
+}
+
+.lgv-tree-canvas :deep(.viewer-node-dates) {
+  font-size: 10.5px;
+  fill: #64748b;
+}
+
+.lgv-tree-canvas :deep(.viewer-node-spouse) {
+  font-size: 10.5px;
+  fill: #475569;
+  font-style: italic;
+}
+
+.lgv-zoom-controls {
+  position: absolute;
+  bottom: 16px;
+  left: 14px;
+  z-index: 85;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.lgv-zoom-controls button {
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.lgv-zoom-controls button + button {
+  border-top: 1px solid #e2e8f0;
+}
+
+.lgv-mobile-details-fab {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  z-index: 95;
+  padding: 9px 15px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+}
+
+.lgv-reopen-sidebar-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 95;
+  padding: 8px 12px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-sidebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 360px;
+  height: 100%;
+  background: #ffffff;
+  border-left: 1px solid #e2e8f0;
+  box-shadow: -4px 0 18px rgba(15, 23, 42, 0.06);
+  z-index: 120;
+  padding: 18px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.25s ease;
+}
+
+.lgv-sidebar.collapsed {
+  transform: translateX(100%);
+}
+
+.lgv-sidebar-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.lgv-mystart-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-right: 34px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: #065f46;
+}
+
+.lgv-mystart-pill button {
+  background: #ffffff;
+  border: 1px solid #6ee7b7;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.lgv-details-body h2 {
+  margin: 0 32px 6px 0;
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.lgv-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.lgv-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-weight: 600;
+}
+
+.lgv-branch-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lgv-branch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.lgv-quick-rel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: #92400e;
+}
+
+.lgv-quick-rel-sub {
+  font-size: 11px;
+  color: #b45309;
+}
+
+.lgv-quick-rel button {
+  background: #ffffff;
+  border: 1px solid #fcd34d;
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.lgv-sec-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  margin: 10px 0 6px;
+}
+
+.lgv-info-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  font-size: 12.5px;
+}
+
+.lgv-k {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.lgv-notes-box p {
+  margin: 0;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  background: #f8fafc;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+}
+
+.lgv-spouse-card {
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.lgv-spouse-card.highlight {
+  background: #fffbeb;
+  border-color: #f59e0b;
+}
+
+.lgv-sp-title {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.lgv-sp-meta {
+  color: #475569;
+  margin-top: 2px;
+}
+
+.lgv-link-btn {
+  margin-top: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-children-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lgv-child-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+}
+
+.lgv-child-dates {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.lgv-feedback-cta {
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 12px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  color: #1d4ed8;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-sidebar-meta {
+  margin-top: auto;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: #475569;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lgv-priv-tag {
+  color: #166534;
+  font-weight: 600;
+}
+
+.lgv-sidebar-credit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.lgv-sidebar-credit img {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid #e2e8f0;
+}
+
+/* Modals */
+.lgv-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.lgv-modal {
+  width: 100%;
+  max-width: 540px;
+  max-height: 88%;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.lgv-modal.compact {
+  max-width: 400px;
+}
+
+.lgv-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.lgv-modal-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.lgv-modal-head button {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.lgv-modal-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lgv-modal-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.lgv-picker-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.lgv-picker-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.lgv-picker-row.selected {
+  background: #ecfdf5;
+}
+
+.lgv-rel-pickers-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lgv-combobox-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lgv-combobox-wrap {
+  position: relative;
+}
+
+.lgv-combobox-wrap.flex1 {
+  flex: 1;
+}
+
+.lgv-combobox-input {
+  padding-right: 30px;
+}
+
+.lgv-combobox-clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lgv-combobox-clear:hover {
+  background: #cbd5e1;
+  color: #0f172a;
+}
+
+.lgv-combobox-dropdown {
+  position: static;
+  margin-top: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+.lgv-combobox-item {
+  width: 100%;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.lgv-combobox-item:hover,
+.lgv-combobox-item.active {
+  background: #eff6ff;
+}
+
+.lgv-combobox-item.selected {
+  background: #ecfdf5;
+}
+
+.lgv-combobox-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.lgv-combobox-sub {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.lgv-rel-swap-row {
+  display: flex;
+  justify-content: center;
+  margin: -2px 0;
+}
+
+.lgv-swap-btn {
+  width: 30px;
+  height: 26px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lgv-swap-btn:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.lgv-rel-to-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+/* Legend Modal */
+.lgv-legend-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lgv-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.lgv-legend-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 2.2px solid #2563eb;
+  box-sizing: border-box;
+}
+
+.lgv-legend-dot.selected {
+  background: #ffffff;
+  border-color: #dc2626;
+  border-width: 3px;
+}
+
+.lgv-legend-dot.filled {
+  background: #3b82f6;
+}
+
+.lgv-legend-dot.open {
+  background: #ffffff;
+}
+
+.lgv-legend-dot.me {
+  background: #10b981;
+  border-color: #047857;
+}
+
+.lgv-legend-dot.path {
+  background: #f59e0b;
+  border-color: #b45309;
+}
+
+.lgv-legend-dot.stopped {
+  background: #fde68a;
+  border-color: #d97706;
+}
+
+.lgv-legend-branches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lgv-legend-branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+  font-size: 12px;
+  color: #1e293b;
+}
+
+.lgv-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.lgv-legend-note {
+  margin: 0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.lgv-rel-result {
+  padding: 12px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lgv-rel-badge {
+  font-size: 15px;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.lgv-rel-expl {
+  margin: 0;
+  font-size: 12.5px;
+  color: #78350f;
+}
+
+.lgv-rel-chain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.lgv-chain-chip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid #fcd34d;
+  background: #ffffff;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.lgv-qr-video-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #0f172a;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.lgv-qr-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lgv-qr-reticle {
+  position: absolute;
+  inset: 18%;
+  border: 3px solid #22c55e;
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+.lgv-info-box {
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.lgv-fb-ctx {
+  padding: 7px 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.lgv-fb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lgv-fb-tabs button {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lgv-fb-tabs button.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.lgv-fb-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lgv-fb-grid .full {
+  grid-column: 1 / -1;
+}
+
+.lgv-fb-grid label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 3px;
+}
+
+.lgv-fb-sender {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+}
+
+.lgv-fb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lgv-root.is-compact .lgv-sidebar {
+  width: 100%;
+  transform: translateX(100%);
+}
+
+.lgv-root.is-compact .lgv-sidebar.mobile-open {
+  transform: translateX(0);
+}
+
+.lgv-root.is-compact .lgv-path-banner {
+  left: 10px;
+  right: 10px;
+  max-width: none;
+  bottom: 62px;
+  font-size: 11.5px;
+  justify-content: space-between;
+}
+
+.lgv-root.is-compact .lgv-fb-grid {
+  grid-template-columns: 1fr;
+}
+
+@media (max-width: 900px) {
+  .lgv-sidebar {
+    width: 100%;
+    transform: translateX(100%);
+  }
+  .lgv-sidebar.mobile-open {
+    transform: translateX(0);
+  }
+  .lgv-fb-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

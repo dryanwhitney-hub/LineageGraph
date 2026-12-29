@@ -5939,7 +5939,7 @@ fn save_latex_book_config(
 
 #[tauri::command]
 async fn save_design_file(file_path: String, content: String) -> Result<(), String> {
-    validate_user_file_path(&file_path, &["json", "svg", "html", "htm", "tex", "md"])?;
+    validate_user_file_path(&file_path, &["json", "svg", "html", "htm", "tex", "md", "lgview"])?;
     tauri::async_runtime::spawn_blocking(move || {
         fs::write(&file_path, content).map_err(|e| e.to_string())
     })
@@ -6589,11 +6589,79 @@ async fn read_design_file(file_path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Deserialize)]
+struct WebViewerBundleFile {
+    path: String,
+    #[serde(default)]
+    data: Option<Vec<u8>>,
+    #[serde(default)]
+    data_base64: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
 #[tauri::command]
 async fn save_binary_file(file_path: String, data: Vec<u8>) -> Result<(), String> {
-    validate_user_file_path(&file_path, &["png", "pdf", "jpg", "jpeg", "svg"])?;
+    validate_user_file_path(&file_path, &["png", "pdf", "jpg", "jpeg", "svg", "lgview"])?;
     tauri::async_runtime::spawn_blocking(move || {
         fs::write(&file_path, data).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn export_web_viewer_zip(
+    file_path: String,
+    files: Vec<WebViewerBundleFile>,
+) -> Result<(), String> {
+    validate_user_file_path(&file_path, &["zip"])?;
+    if files.is_empty() {
+        return Err("ZIP bundle contains no files.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        use chrono::{Datelike, Timelike};
+        use std::io::Write;
+        let out_file = fs::File::create(&file_path).map_err(|e| e.to_string())?;
+        let mut zip = zip::ZipWriter::new(out_file);
+        let now = chrono::Local::now();
+        let zip_dt = zip::DateTime::from_date_and_time(
+            now.year().clamp(1980, 2107) as u16,
+            now.month() as u8,
+            now.day() as u8,
+            now.hour() as u8,
+            now.minute() as u8,
+            now.second().min(59) as u8,
+        )
+        .unwrap_or_default();
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .last_modified_time(zip_dt);
+        for f in files {
+            let clean_path = f.path.replace('\\', "/");
+            if clean_path.is_empty()
+                || clean_path.starts_with('/')
+                || clean_path.split('/').any(|seg| seg == "..")
+            {
+                return Err(format!("Invalid archive entry path: {}", f.path));
+            }
+            let payload_bytes: Vec<u8> = if let Some(text) = f.text {
+                text.into_bytes()
+            } else if let Some(b64) = f.data_base64 {
+                B64.decode(b64.as_bytes())
+                    .map_err(|e| format!("Invalid base64 payload for {}: {}", f.path, e))?
+            } else if let Some(raw) = f.data {
+                raw
+            } else {
+                return Err(format!("Missing payload for archive entry: {}", f.path));
+            };
+            zip.start_file(&clean_path, options)
+                .map_err(|e| e.to_string())?;
+            zip.write_all(&payload_bytes).map_err(|e| e.to_string())?;
+        }
+        zip.finish().map_err(|e| e.to_string())?;
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -7371,6 +7439,7 @@ pub fn run() {
             export_latex_one_shot_bundle,
             read_design_file,
             save_binary_file,
+            export_web_viewer_zip,
             preview_gedcom_export,
             export_gedcom_to_file,
             export_gedzip_bytes,

@@ -1,9 +1,9 @@
 # Test & Quality Assurance Specification (TEST_CASES.md)
 
 **System:** LineageGraph  
-**Document Version:** 3.4.0  
+**Document Version:** 3.5.0  
 **Status:** Released QA & Test Specification  
-**Date:** December 17, 2026  
+**Date:** December 29, 2026  
 **Referenced Documents:** [REQ.md](./REQ.md), [SPEC.md](./SPEC.md), [Architecture.md](./Architecture.md)
 
 ---
@@ -28,13 +28,13 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 ```
 
 1. **Unit Tests (Rust / `cargo test`):**
-   * Verification of all mathematical, graph-theoretic, GEDCOM 5.5–7.0.x, Design Studio solver/router, and database core algorithms in [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs), [`src-tauri/src/gedcom_core.rs`](../src-tauri/src/gedcom_core.rs), [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/gedcom_export.rs`](../src-tauri/src/gedcom_export.rs), [`src-tauri/src/csv_export.rs`](../src-tauri/src/csv_export.rs), [`src-tauri/src/gedcom_date.rs`](../src-tauri/src/gedcom_date.rs), [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/design_router.rs`](../src-tauri/src/design_router.rs), [`src-tauri/src/design_solver.rs`](../src-tauri/src/design_solver.rs), and [`src-tauri/src/research.rs`](../src-tauri/src/research.rs).
-   * Deterministic execution (107 automated tests) using in-memory databases (`Connection::open_in_memory()`) or isolated temporary directories via `cargo test --manifest-path src-tauri/Cargo.toml`.
+   * Verification of all mathematical, graph-theoretic, GEDCOM 5.5–7.0.x, Design Studio solver/router/AI bridge, local AI, embedded MCP server/docs, and database core algorithms in [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs), [`src-tauri/src/gedcom_core.rs`](../src-tauri/src/gedcom_core.rs), [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs), [`src-tauri/src/gedcom_export.rs`](../src-tauri/src/gedcom_export.rs), [`src-tauri/src/csv_export.rs`](../src-tauri/src/csv_export.rs), [`src-tauri/src/gedcom_date.rs`](../src-tauri/src/gedcom_date.rs), [`src-tauri/src/design_repo.rs`](../src-tauri/src/design_repo.rs), [`src-tauri/src/design_router.rs`](../src-tauri/src/design_router.rs), [`src-tauri/src/design_solver.rs`](../src-tauri/src/design_solver.rs), [`src-tauri/src/design_ai_bridge.rs`](../src-tauri/src/design_ai_bridge.rs), [`src-tauri/src/design_ai_local.rs`](../src-tauri/src/design_ai_local.rs), [`src-tauri/src/mcp_config.rs`](../src-tauri/src/mcp_config.rs), [`src-tauri/src/mcp_data_layer.rs`](../src-tauri/src/mcp_data_layer.rs), [`src-tauri/src/mcp_server.rs`](../src-tauri/src/mcp_server.rs), [`src-tauri/src/mcp_docs.rs`](../src-tauri/src/mcp_docs.rs), [`src-tauri/src/mcp_staging.rs`](../src-tauri/src/mcp_staging.rs), [`src-tauri/src/mcp_analytics.rs`](../src-tauri/src/mcp_analytics.rs), [`src-tauri/src/mcp_chronicle.rs`](../src-tauri/src/mcp_chronicle.rs), and [`src-tauri/src/research.rs`](../src-tauri/src/research.rs).
+   * Deterministic execution (145 automated tests) using in-memory databases (`Connection::open_in_memory()`) or isolated temporary directories via `cargo test --manifest-path src-tauri/Cargo.toml`.
 
 2. **Component, Composable & Build Tests (Vue 3 / TypeScript):**
-   * Validation of reactive state stores and computation logic in [`src/composables/usePersons.ts`](../src/composables/usePersons.ts), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/composables/useShortestPath.ts`](../src/composables/useShortestPath.ts), [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/domain/design/contourLayoutEngine.ts`](../src/domain/design/contourLayoutEngine.ts), and [`src/domain/design/edgeRouter.ts`](../src/domain/design/edgeRouter.ts).
+   * Validation of reactive state stores and computation logic in [`src/composables/usePersons.ts`](../src/composables/usePersons.ts), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/composables/useShortestPath.ts`](../src/composables/useShortestPath.ts), [`src/composables/useStatistics.ts`](../src/composables/useStatistics.ts), [`src/composables/useVisualStatistics.ts`](../src/composables/useVisualStatistics.ts), [`src/composables/useDesignStudioStore.ts`](../src/composables/useDesignStudioStore.ts), [`src/domain/design/contourLayoutEngine.ts`](../src/domain/design/contourLayoutEngine.ts), [`src/domain/design/edgeRouter.ts`](../src/domain/design/edgeRouter.ts), [`src/viewer/shared/lgviewFormat.ts`](../src/viewer/shared/lgviewFormat.ts), and [`scripts/test-png-mask-to-polygon.mjs`](../scripts/test-png-mask-to-polygon.mjs).
    * Validation of filter, sort, and formatting logic, as well as the canvas viewport and SVG routing.
-   * Automated localization parity (`npm run check:locales`), multilingual User Guide parity/link checks (`npm run check:guide`), and static type checking (`vue-tsc --noEmit`).
+   * Automated localization parity (`npm run check:locales`), multilingual User Guide parity/link checks (`npm run check:guide`), standalone PWA viewer build & sync (`npm run build:viewer`), and static type checking (`vue-tsc --noEmit`).
 
 3. **Integration Tests (Tauri IPC & OS Integration):**
    * Testing the JSON-RPC protocol between `@tauri-apps/api/core::invoke()` and registered command handlers.
@@ -375,18 +375,19 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * `check-user-guide.mjs` reports complete chapter and glossary anchor parity between `USER_GUIDE.de.md` and `USER_GUIDE.en.md` and 0 broken internal links.
   * All visible strings update immediately to the selected language; `<html lang="...">` updates accordingly.
 
-#### TC-UI-006: Genealogical Statistics View, Filters & Drilldown
+#### TC-UI-006: Genealogical Statistics View (5 Tabs, Living Relatives Timeline, Visual Analytics & Drilldown)
 - **Traceability:** [REQ-UI-006](./REQ.md#req-ui-006-genealogical-statistics--analytics-view) -> [SPEC-UI-006](./SPEC.md#spec-ui-006---req-ui-006)
-- **Test Type:** Component & Unit Test (`useStatistics.ts`, `gedcomDate.ts`, `StatisticsView.vue`)
-- **Objective:** Accurate computation of demographic, family, name/place, branch comparison, and data-quality/implex KPIs with interactive drilldown.
-- **Preconditions:** Multi-generation tree with birth/death dates and at least one implex case loaded.
+- **Test Type:** Component & Unit Test (`useStatistics.ts`, `useVisualStatistics.ts`, `gedcomDate.ts`, `StatisticsView.vue`, `DemographicsTab.vue`, `VisualizationsTab.vue`, `D3LivingTimelineChart.vue`)
+- **Objective:** Accurate computation of demographic (incl. Living Relatives Over Time), family, name/place, branch comparison, data-quality/implex, and 8 visual-analytics D3 charts with interactive drilldown.
+- **Preconditions:** Multi-generation tree with verified and approximate (`ABT`/`BEF`/`AFT`/`BET`) birth/death dates, branches, and at least one implex case loaded.
 - **Test Steps:**
-  1. Switch to `📊 Statistics` (`StatisticsView.vue`) and inspect all 4 tabs (`Demographics`, `Families`, `Names & Places`, `Quality & Structure`).
-  2. Vary `Sex`, `Period` (`yearFrom`/`yearTo`), `Exact dates only`, and `Proband` filters.
-  3. Click a bar in a D3 chart to open the drilldown panel, then click `Open in Table`.
+  1. Switch to `📊 Statistics` (`StatisticsView.vue`) and inspect all 5 tabs (`Demographics`, `Families`, `Names & Places`, `Quality & Structure`, and `Visual Analytics`).
+  2. Vary `Sex` (incl. `X`), `Period` (`yearFrom`/`yearTo`), `Exact dates only`, `Proband`, and `Branch` filters.
+  3. In **Demographics → Living Relatives Over Time (`D3LivingTimelineChart.vue`)**, toggle **Strict** vs. **Estimated** mode, change sampling step size (`1`/`5`/`10` yrs), cycle stacking modes (`Total`, `Sex`, `Age`, `Branch`), select a **Focus Person** with kinship degree (`1`–`5`) and `incl. spouses`, and click a reference year or KPI card (`Estimated` / `Excluded` / `Contemporaries`).
+  4. In **Visual Analytics (`VisualizationsTab.vue`)**, inspect Sunburst (360°/180°, double-click focus), Polar Rose, Heatmap, Streamgraph, Migration/Occupation Sankey, Chord, Circle Pack, and Force Network charts, and click a chart segment to open the drilldown panel, then click `Open in Table`.
 - **Expected Result:**
-  * All D3 charts (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) and the implex table update reactively on filter changes.
-  * The drilldown panel lists the exact individuals in that bucket and navigates directly to the Table/Details view.
+  * All D3 charts (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`, `D3LivingTimelineChart`, and the 8 visual-analytics charts), KPI cards, and the implex/branch comparison tables update reactively on filter changes.
+  * In Living Relatives Over Time, `Strict` counts only verified/assumed-alive persons while `Estimated` transparently supplements missing dates using century/overall averages and GEDCOM bounds; the drilldown lists exact matching individuals with age and estimation context and navigates directly to the Table/Details view.
 
 ---
 
@@ -593,23 +594,20 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * Semicolon acts as delimiter; fields with special characters are properly quoted in `""`.
   * Parent name columns contain full names instead of raw IDs.
 
-#### TC-EXP-003: Self-Contained Single-File HTML Chronicle (Desktop, Android, iOS & Sandboxes)
+#### TC-EXP-003: Self-Contained Single-File HTML Chronicle (Desktop, Web Hosts & CSP-Safe Preview)
 - **Traceability:** [REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle) -> [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003)
-- **Test Type:** Integration & Mobile Compatibility Test (`src/utils/htmlExport.ts`)
-- **Objective:** Ensure the exported HTML file runs offline with zero external CDN requests on Desktop, Android, and iOS (including iOS Files/Quick Look and WhatsApp viewers) as well as static web hosts.
+- **Test Type:** Integration & CSP Preview Test (`src/utils/htmlExport.ts`, `src/components/export/HtmlExportPane.vue`)
+- **Objective:** Ensure the exported HTML file runs offline with zero external CDN requests on desktop browsers and web servers, renders cleanly under Tauri v2 production CSP via Blob-URL preview scripts without inline `onclick` attributes, and supports spouse search, locale-adapted dates, and background image fitting.
 - **Preconditions:** Active tree with root ancestor, descendants, implex links, branches, and marriages.
 - **Test Steps:**
   1. Invoke `buildInteractiveExportTree` and `generateInteractiveTreeHtml`.
-  2. Scan generated HTML for external script/stylesheet links (`http://`, `https://`).
+  2. Scan generated HTML for external script/stylesheet links (`http://`, `https://`) and inline `onclick=` attributes (must be `0`).
   3. Confirm embedded minified D3 engine (`D3.js v7.9.2`) and `<script id="tree-data-json" type="application/json">` payload.
-  4. Verify `viewport-fit=cover`, `height: 100dvh`, `env(safe-area-inset-*)`, and 44x44px touch targets (`circle.touch-hitbox` with `r=22`).
-  5. Test inside a restricted null-origin sandbox (`safeStorage` fallback preventing `SecurityError`).
-  6. Test in-app iframe preview under WebView2 production CSP in `tauri.conf.json`.
-  7. Verify author metadata (name, contact), branch quick-jump/focus chips, and the `Info & Feedback` modal (`mailto:` link and clipboard copy).
+  4. Verify Blob-URL script replacement (`buildCspSafePreviewHtml`) in `HtmlExportPane.vue` under WebView2 production CSP in `tauri.conf.json`.
+  5. Verify person + spouse search, locale date formatting (`de`/`en`/`fr`/`pt`), fitted background image + opacity, author metadata, branch focus chips, and the `Info & Feedback` modal (`mailto:` link and clipboard copy).
 - **Expected Result:**
-  * Zero external network requests (`<script src="...">` and `<link href="...">` absent).
-  * Full client-side search, D3 zoom/pan with `touch-action: none`, and branch-focus jump pills work smoothly.
-  * Clean rendering and touch navigation on iOS Quick Look and mobile browsers, plus full desktop/mobile preview rendering inside release builds.
+  * Zero external network requests and `0` inline `onclick=` attributes.
+  * Full client-side search, D3 zoom/pan, branch colors, and live preview work cleanly inside release builds; iOS Quick Look notice directs mobile sharing to `TC-EXP-006`.
 
 #### TC-EXP-004: High-Resolution Image & Vector Export (SVG / PNG)
 - **Traceability:** [REQ-EXP-004](./REQ.md#req-exp-004-high-resolution-image--vector-tree-export) -> [SPEC-EXP-004](./SPEC.md#spec-exp-004---req-exp-004)
@@ -636,6 +634,22 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * Path traversal (`..`) and writes outside `export/` or `texte/intros/` are strictly rejected; `sync_latex_export_directory` leaves `main.tex` and `texte/intros/*.tex` untouched and optionally prunes orphaned `stamm_*.tex`.
   * Existing intro files remain auto-included via `% lg-anchor:` even after branch renaming.
   * Both `pdflatex` (2 passes) and `lualatex` compile the generated book project with exit code 0 and zero LaTeX errors (`^!`).
+
+#### TC-EXP-006: Cross-Platform Zero-Knowledge PWA Sharing (.lgview, Web ZIP, Privacy Filter, Relationship Finder & QR Scanner)
+- **Traceability:** [REQ-EXP-006](./REQ.md#req-exp-006-cross-platform-zero-knowledge-pwa-sharing-lgview--static-web-package) -> [SPEC-EXP-006](./SPEC.md#spec-exp-006---req-exp-006)
+- **Test Type:** Unit, Build & Cross-Platform Integration Test (`src/viewer/shared/*.ts`, `src/viewer/qrScanner.ts`, `MobileShareExportPane.vue`, `export_web_viewer_zip`)
+- **Objective:** Verify AES-256-GCM + Gzip `.lgview` round-trip encryption, all 3 privacy filter levels, relationship path calculation, deterministic QR parsing, standalone PWA build (`npm run build:viewer`), and Rust ZIP packaging (`export_web_viewer_zip`).
+- **Preconditions:** Multi-generation family dataset containing living and deceased individuals, spouses, and colored central branches.
+- **Test Steps:**
+  1. Run `applyPrivacyFilter` with `living_minimal`, `living_redacted`, and `full` and verify filtered living count and stripped fields.
+  2. Run `encryptLgviewPayload` -> `serializeLgviewEnvelope` -> `parseLgviewEnvelope` -> `decryptLgviewEnvelope` with valid password (expect full round-trip) and wrong password (expect `WRONG_PASSWORD`).
+  3. Run `findRelationship` across direct ancestors, siblings, aunts/uncles, and 1st/2nd cousins in `de`/`en`/`fr`/`pt`.
+  4. Verify `buildQrTargetUrl` and `parseQrHenryCode` for `<Base-URL>#rel=1.2.1`, `?rel=1.2.1`, `LG:1.2.1`, and bare Henry codes.
+  5. Run `npm run build:viewer` and `cargo check`, verifying `dist-viewer/` + `public/viewer-bundle/bundle-manifest.json` and path-traversal guards in `export_web_viewer_zip`.
+  6. Manually verify `.lgview` unlock, offline PWA caching (airplane mode), default 1-generation expand, branch colors, right-side link anchors, click-to-expand vs. dot-to-collapse, QR scan, and hybrid feedback on iOS Safari, Android Chrome, and Desktop.
+- **Expected Result:**
+  * All automated module assertions, `npm run build`, and `cargo check` exit with code 0.
+  * `.lgview` and `.zip` exports open interactively and offline across iOS Safari, Android Chrome, and Desktop without leaking creator metadata or passwords in URLs.
 
 ---
 
@@ -788,6 +802,7 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **EXP** | [REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle) | [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Integration Test (HTML Generator) | 100% |
 | **EXP** | [REQ-EXP-004](./REQ.md#req-exp-004-high-resolution-image--vector-tree-export) | [SPEC-EXP-004](./SPEC.md#spec-exp-004---req-exp-004) | **TC-EXP-004** | Component Test (Canvas Export) | 100% |
 | **EXP** | [REQ-EXP-005](./REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync) | [SPEC-EXP-005](./SPEC.md#spec-exp-005---req-exp-005) | **TC-EXP-005** | Unit & Integration Test (2+1 LaTeX / SQLite / `pdflatex` & `lualatex`) | 100% |
+| **EXP** | [REQ-EXP-006](./REQ.md#req-exp-006-cross-platform-zero-knowledge-pwa-sharing-lgview--static-web-package) | [SPEC-EXP-006](./SPEC.md#spec-exp-006---req-exp-006) | **TC-EXP-006** | Unit, Build & Cross-Platform PWA Test (Crypto / Privacy / Finder / QR / Rust ZIP) | 100% |
 | **RES** | [REQ-RES-001](./REQ.md#req-res-001-rule-based-gap-detection--heuristics) | [SPEC-RES-001](./SPEC.md#spec-res-001---req-res-001) | **TC-RES-001** | Unit Test (Rust Research Engine) | 100% |
 | **RES** | [REQ-RES-002](./REQ.md#req-res-002-contextual-research-recommendations--archive-links) | [SPEC-RES-002](./SPEC.md#spec-res-002---req-res-002) | **TC-RES-002** | Unit Test (Rust URL Encoding) | 100% |
 | **RES** | [REQ-RES-003](./REQ.md#req-res-003-priority-scoring--persistent-task-management) | [SPEC-RES-003](./SPEC.md#spec-res-003---req-res-003) | **TC-RES-003** | Unit & Integration Test (Rust/SQLite) | 100% |

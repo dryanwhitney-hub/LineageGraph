@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import D3BarChart from '../charts/D3BarChart.vue';
 import D3GroupedBarChart from '../charts/D3GroupedBarChart.vue';
 import D3LineChart from '../charts/D3LineChart.vue';
+import D3LivingTimelineChart from '../charts/D3LivingTimelineChart.vue';
 import type {
   DeathSpike,
   GroupedSeriesBucket,
   LineSeries,
+  LivingCountMode,
+  LivingPersonEntry,
+  LivingPopulationData,
+  LivingStackMode,
+  LivingStepSize,
   OldestPersonEntry,
   StatBucket,
 } from '../../../composables/useStatistics';
@@ -47,15 +53,159 @@ const props = defineProps<{
     deathMonthN: number;
   };
   birthDeathBinSize: 10 | 25 | 50;
+  livingPopulation: LivingPopulationData;
+  livingStepSize: LivingStepSize;
+  livingCountMode: LivingCountMode;
+  livingStackMode: LivingStackMode;
+  livingFocusPersonId: string | null;
+  livingMaxDegree: number | null;
+  livingIncludeSpouses: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'update:birthDeathBinSize', binSize: 10 | 25 | 50): void;
-  (e: 'drilldown', payload: { title: string; personIds: string[] }): void;
+  (e: 'update:livingStepSize', step: LivingStepSize): void;
+  (e: 'update:livingCountMode', mode: LivingCountMode): void;
+  (e: 'update:livingStackMode', mode: LivingStackMode): void;
+  (e: 'update:livingFocusPersonId', id: string | null): void;
+  (e: 'update:livingMaxDegree', deg: number | null): void;
+  (e: 'update:livingIncludeSpouses', inc: boolean): void;
+  (e: 'drilldown', payload: { title: string; personIds: string[]; metaById?: Record<string, string> }): void;
   (e: 'open-visual', section?: string): void;
 }>();
 
 const { t } = useI18n();
+
+// Focus person searchable picker state
+const focusPickerQuery = ref('');
+const focusPickerOpen = ref(false);
+
+const filteredFocusCandidates = computed(() => {
+  const q = focusPickerQuery.value.trim().toLowerCase();
+  const list = props.livingPopulation.candidates;
+  if (!q) return list.slice(0, 40);
+  return list
+    .filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.birthDate ?? '').toLowerCase().includes(q) ||
+        (c.deathDate ?? '').toLowerCase().includes(q)
+    )
+    .slice(0, 40);
+});
+
+function selectFocusCandidate(id: string) {
+  emit('update:livingFocusPersonId', id);
+  focusPickerOpen.value = false;
+  focusPickerQuery.value = '';
+}
+
+function resetFocusCandidate() {
+  emit('update:livingFocusPersonId', null);
+  emit('update:livingMaxDegree', null);
+  focusPickerOpen.value = false;
+  focusPickerQuery.value = '';
+}
+
+function closeFocusPickerDelayed() {
+  setTimeout(() => {
+    focusPickerOpen.value = false;
+  }, 160);
+}
+
+const livingSeriesLabels = computed<Record<string, string>>(() => ({
+  verified: t('stats_living_series_verified'),
+  estimated: t('stats_living_series_estimated'),
+  M: t('stats_sex_male'),
+  F: t('stats_sex_female'),
+  X: t('stats_sex_x'),
+  U: t('stats_sex_unknown'),
+  child: t('stats_living_age_child'),
+  adult: t('stats_living_age_adult'),
+  senior: t('stats_living_age_senior'),
+  __unassigned__: t('stats_branch_vorlauf_only'),
+}));
+
+function formatEntryMeta(entry: LivingPersonEntry): string {
+  const parts: string[] = [];
+  if (entry.ageAtYear !== null) {
+    parts.push(`${entry.ageAtYear} ${t('stats_years_unit')}`);
+  }
+  if (entry.status === 'assumed_alive') {
+    parts.push(t('stats_living_meta_assumed_alive'));
+  } else if (entry.status === 'estimated' && entry.reason) {
+    const r = entry.reason;
+    if (r.kind === 'est_death') {
+      const src =
+        r.source === 'century'
+          ? t('stats_living_src_century')
+          : r.source === 'overall'
+            ? t('stats_living_src_overall')
+            : t('stats_living_src_fallback');
+      parts.push(t('stats_living_meta_est_death', { src, age: r.age }));
+    } else if (r.kind === 'est_birth') {
+      const src =
+        r.source === 'century'
+          ? t('stats_living_src_century')
+          : r.source === 'overall'
+            ? t('stats_living_src_overall')
+            : t('stats_living_src_fallback');
+      parts.push(t('stats_living_meta_est_birth', { src, age: r.age }));
+    } else if (r.kind === 'death_bef') {
+      parts.push(t('stats_living_meta_death_bef', { year: r.year }));
+    } else if (r.kind === 'death_aft') {
+      parts.push(t('stats_living_meta_death_aft', { year: r.year }));
+    } else if (r.kind === 'death_bet') {
+      parts.push(t('stats_living_meta_death_bet', { min: r.min, max: r.max }));
+    } else if (r.kind === 'birth_bef') {
+      parts.push(t('stats_living_meta_birth_bef', { year: r.year }));
+    } else if (r.kind === 'birth_aft') {
+      parts.push(t('stats_living_meta_birth_aft', { year: r.year }));
+    } else if (r.kind === 'birth_bet') {
+      parts.push(t('stats_living_meta_birth_bet', { min: r.min, max: r.max }));
+    } else if (r.kind === 'both_bet') {
+      parts.push(
+        t('stats_living_meta_both_bet', {
+          bMin: r.bMin,
+          bMax: r.bMax,
+          dMin: r.dMin,
+          dMax: r.dMax,
+        })
+      );
+    }
+  }
+  if (entry.degree !== null && entry.degree > 0) {
+    parts.push(t('stats_living_meta_degree', { degree: entry.degree }));
+  }
+  return parts.join(' · ');
+}
+
+function buildMetaMap(entries: LivingPersonEntry[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const e of entries) {
+    const m = formatEntryMeta(e);
+    if (m) map[e.personId] = m;
+  }
+  return map;
+}
+
+function openLivingYearDrilldown(year: number) {
+  const { personIds, entries } = props.livingPopulation.getPersonsAtYear(year);
+  emit('drilldown', {
+    title: t('stats_living_drilldown_year', { year }),
+    personIds,
+    metaById: buildMetaMap(entries),
+  });
+}
+
+function openLivingStatusDrilldown(status: 'verified' | 'assumed_alive' | 'estimated' | 'excluded', title: string) {
+  const { personIds, entries } = props.livingPopulation.getStatusBucket(status);
+  emit('drilldown', {
+    title,
+    personIds,
+    metaById: buildMetaMap(entries),
+  });
+}
 
 const localizedSexBuckets = computed(() =>
   props.demographics.sexBuckets.map((b) => ({
@@ -176,6 +326,223 @@ function fmtNum(val: number | null, decimals = 1): string {
           {{ spike.year }} <strong>({{ spike.count }})</strong>
         </button>
       </div>
+    </section>
+
+    <!-- Lebende Verwandtschaft im Zeitverlauf -->
+    <section class="stat-card full-span">
+      <div class="card-head">
+        <div class="head-left">
+          <h3>👥 {{ t('stats_living_title') }}</h3>
+          <span v-if="livingPopulation.peak" class="sample-badge">
+            {{ t('stats_living_peak_badge', { count: livingPopulation.peak.count, year: livingPopulation.peak.year }) }}
+          </span>
+        </div>
+
+        <!-- Zeile 1 Controls: Granularität, Datenmodus, Stapelung -->
+        <div class="living-controls">
+          <div class="bin-toggle" :title="t('stats_living_step_label')">
+            <button
+              v-for="step in ([1, 5, 10, 25] as const)"
+              :key="step"
+              :class="{ active: livingStepSize === step }"
+              @click="emit('update:livingStepSize', step)"
+            >
+              {{ step }} {{ t('stats_years_unit') }}
+            </button>
+          </div>
+
+          <div class="bin-toggle" :title="t('stats_living_mode_tooltip')">
+            <button
+              :class="{ active: livingCountMode === 'strict' }"
+              @click="emit('update:livingCountMode', 'strict')"
+            >
+              {{ t('stats_living_mode_strict') }}
+            </button>
+            <button
+              :class="{ active: livingCountMode === 'estimated' }"
+              @click="emit('update:livingCountMode', 'estimated')"
+            >
+              {{ t('stats_living_mode_estimated') }}
+            </button>
+          </div>
+
+          <div class="bin-toggle">
+            <button
+              :class="{ active: livingStackMode === 'total' }"
+              @click="emit('update:livingStackMode', 'total')"
+            >
+              {{ t('stats_living_stack_total') }}
+            </button>
+            <button
+              :class="{ active: livingStackMode === 'sex' }"
+              @click="emit('update:livingStackMode', 'sex')"
+            >
+              {{ t('col_sex') }}
+            </button>
+            <button
+              :class="{ active: livingStackMode === 'age_group' }"
+              @click="emit('update:livingStackMode', 'age_group')"
+            >
+              {{ t('stats_living_stack_age') }}
+            </button>
+            <button
+              v-if="livingPopulation.hasBranches"
+              :class="{ active: livingStackMode === 'branch' }"
+              @click="emit('update:livingStackMode', 'branch')"
+            >
+              {{ t('col_branch') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zeile 2: Fokusperson & Verwandtschaftsgrad -->
+      <div class="living-focus-bar">
+        <div class="focus-picker-wrap">
+          <span class="focus-lbl">{{ t('stats_living_focus_label') }}:</span>
+          <div class="implex-picker">
+            <input
+              type="text"
+              class="implex-input"
+              v-model="focusPickerQuery"
+              :placeholder="livingPopulation.focus?.name || t('stats_living_focus_placeholder')"
+              @focus="focusPickerOpen = true"
+              @blur="closeFocusPickerDelayed"
+            />
+            <button
+              v-if="livingFocusPersonId"
+              class="implex-reset-btn"
+              :title="t('stats_living_focus_reset')"
+              @click="resetFocusCandidate"
+            >
+              ↺
+            </button>
+            <div v-if="focusPickerOpen && filteredFocusCandidates.length > 0" class="implex-dropdown">
+              <button
+                v-for="cand in filteredFocusCandidates"
+                :key="cand.id"
+                class="implex-option"
+                :class="{ selected: cand.id === livingFocusPersonId }"
+                @mousedown.prevent="selectFocusCandidate(cand.id)"
+              >
+                <span class="cand-name">{{ cand.name }}</span>
+                <span class="cand-dates">{{ cand.birthDate || '?' }} – {{ cand.deathDate || '?' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="livingFocusPersonId" class="focus-degree-controls">
+          <div class="bin-toggle">
+            <button
+              :class="{ active: livingMaxDegree === null }"
+              @click="emit('update:livingMaxDegree', null)"
+            >
+              {{ t('stats_filter_all') }}
+            </button>
+            <button
+              v-for="deg in [1, 2, 3, 4, 5]"
+              :key="deg"
+              :class="{ active: livingMaxDegree === deg }"
+              @click="emit('update:livingMaxDegree', deg)"
+            >
+              {{ t('stats_living_degree_btn', { degree: deg }) }}
+            </button>
+          </div>
+
+          <label v-if="livingMaxDegree !== null" class="spouses-check">
+            <input
+              type="checkbox"
+              :checked="livingIncludeSpouses"
+              @change="emit('update:livingIncludeSpouses', ($event.target as HTMLInputElement).checked)"
+            />
+            <span>{{ t('stats_living_include_spouses') }}</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Klickbare Mini-KPIs -->
+      <div class="living-kpi-strip">
+        <div
+          v-if="livingPopulation.peak"
+          class="living-kpi clickable"
+          @click="openLivingYearDrilldown(livingPopulation.peak.year)"
+        >
+          <span class="lk-lbl">{{ t('stats_living_kpi_peak') }}</span>
+          <strong class="lk-val">{{ livingPopulation.peak.count }}</strong>
+          <span class="lk-sub">{{ t('stats_living_kpi_in_year', { year: livingPopulation.peak.year }) }}</span>
+        </div>
+
+        <div
+          class="living-kpi clickable"
+          @click="openLivingStatusDrilldown('verified', t('stats_living_kpi_verified'))"
+        >
+          <span class="lk-lbl">{{ t('stats_living_kpi_verified') }}</span>
+          <strong class="lk-val">{{ livingPopulation.counts.verified }}</strong>
+          <span class="lk-sub">
+            {{ t('stats_living_kpi_assumed_alive', { count: livingPopulation.counts.assumedAlive }) }}
+          </span>
+        </div>
+
+        <div
+          v-if="livingCountMode === 'estimated' && livingPopulation.counts.estimated > 0"
+          class="living-kpi clickable est"
+          @click="openLivingStatusDrilldown('estimated', t('stats_living_kpi_estimated'))"
+        >
+          <span class="lk-lbl">{{ t('stats_living_kpi_estimated') }}</span>
+          <strong class="lk-val">{{ livingPopulation.counts.estimated }}</strong>
+          <span class="lk-sub">{{ t('stats_living_kpi_click_list') }}</span>
+        </div>
+
+        <div
+          v-if="livingCountMode === 'strict' && livingPopulation.counts.excluded > 0"
+          class="living-kpi clickable warn"
+          @click="openLivingStatusDrilldown('excluded', t('stats_living_kpi_excluded'))"
+        >
+          <span class="lk-lbl">{{ t('stats_living_kpi_excluded') }}</span>
+          <strong class="lk-val">{{ livingPopulation.counts.excluded }}</strong>
+          <span class="lk-sub">{{ t('stats_living_kpi_excluded_hint') }}</span>
+        </div>
+
+        <div
+          v-if="livingPopulation.focus && livingPopulation.focus.duringLifeAvg !== null"
+          class="living-kpi clickable focus"
+          @click="
+            emit('drilldown', {
+              title: t('stats_living_drilldown_focus', { name: livingPopulation.focus.name }),
+              personIds: livingPopulation.focus.duringLifePersonIds,
+            })
+          "
+        >
+          <span class="lk-lbl">{{ t('stats_living_kpi_focus', { name: livingPopulation.focus.name }) }}</span>
+          <strong class="lk-val">Ø {{ livingPopulation.focus.duringLifeAvg.toFixed(1) }}</strong>
+          <span class="lk-sub">
+            {{
+              livingPopulation.focus.duringLifePeak
+                ? t('stats_living_kpi_focus_sub', {
+                    peak: livingPopulation.focus.duringLifePeak.count,
+                    year: livingPopulation.focus.duringLifePeak.year,
+                    total: livingPopulation.focus.duringLifePersonIds.length,
+                  })
+                : `${livingPopulation.focus.duringLifePersonIds.length} ${t('stats_persons_unit')}`
+            }}
+          </span>
+        </div>
+      </div>
+
+      <D3LivingTimelineChart
+        :points="livingPopulation.points"
+        :series-meta="livingPopulation.seriesMeta"
+        :series-labels="livingSeriesLabels"
+        :stack-mode="livingPopulation.stackMode"
+        :count-mode="livingPopulation.countMode"
+        :peak="livingPopulation.peak"
+        :focus="livingPopulation.focus"
+        :empty-text="t('stats_no_data')"
+        :total-label="t('stats_living_stack_total')"
+        :click-hint="t('stats_living_click_hint')"
+        @select-year="openLivingYearDrilldown"
+      />
     </section>
 
     <!-- Altersverteilung -->
@@ -493,5 +860,190 @@ function fmtNum(val: number | null, decimals = 1): string {
   color: #94a3b8;
   font-size: 0.84rem;
   padding: 0.75rem 0;
+}
+
+/* Living Population Timeline */
+.living-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.living-focus-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.65rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.focus-picker-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.focus-lbl {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.implex-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.implex-input {
+  width: 220px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.26rem 0.55rem;
+  font-size: 0.78rem;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.implex-reset-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  border-radius: 6px;
+  padding: 0.22rem 0.45rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.implex-reset-btn:hover {
+  background: #f1f5f9;
+}
+
+.implex-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 290px;
+  max-height: 240px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+}
+
+.implex-option {
+  border: none;
+  background: transparent;
+  padding: 0.42rem 0.65rem;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.implex-option:hover,
+.implex-option.selected {
+  background: #eff6ff;
+}
+
+.cand-name {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.cand-dates {
+  font-size: 0.7rem;
+  color: #64748b;
+}
+
+.focus-degree-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.spouses-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.living-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 0.6rem;
+}
+
+.living-kpi {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.55rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.living-kpi.clickable {
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.living-kpi.clickable:hover {
+  border-color: #2563eb;
+  background: #ffffff;
+}
+
+.living-kpi.est {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.living-kpi.warn {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.living-kpi.focus {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.lk-lbl {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lk-val {
+  font-size: 1.12rem;
+  color: #0f172a;
+}
+
+.lk-sub {
+  font-size: 0.7rem;
+  color: #64748b;
 }
 </style>

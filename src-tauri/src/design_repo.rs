@@ -2393,10 +2393,12 @@ pub fn export_encrypted_project(
                 )
                 .unwrap_or(false);
             if exists {
-                tmp_conn
+                let deleted = tmp_conn
                     .execute(&format!("DELETE FROM {}", table), [])
                     .map_err(|e| format!("Bereinigung von {} fehlgeschlagen: {}", table, e))?;
-                cleared_any = true;
+                if deleted > 0 {
+                    cleared_any = true;
+                }
             }
         }
         if cleared_any {

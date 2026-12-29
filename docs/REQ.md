@@ -1,9 +1,9 @@
 # Functional Requirements Specification (REQ)
 
 **System:** LineageGraph  
-**Document Version:** 3.4.0  
+**Document Version:** 3.5.0  
 **Status:** Released Current State  
-**Date:** December 17, 2026  
+**Date:** December 29, 2026  
 **Referenced Documents:** [SPEC.md](./SPEC.md), [Architecture.md](./Architecture.md)
 
 ---
@@ -74,6 +74,7 @@ graph TD
     CAT_EXP --> REQ_EXP_003["REQ-EXP-003: Self-Contained HTML Chronicle"]:::req
     CAT_EXP --> REQ_EXP_004["REQ-EXP-004: High-Res Image/Vector Export"]:::req
     CAT_EXP --> REQ_EXP_005["REQ-EXP-005: 2+1 LaTeX Chronicle & Book Sync"]:::req
+    CAT_EXP --> REQ_EXP_006["REQ-EXP-006: Zero-Knowledge PWA Sharing (.lgview & Web ZIP)"]:::req
 
     CAT_RES --> REQ_RES_001["REQ-RES-001: Rule-Based Gap Detection"]:::req
     CAT_RES --> REQ_RES_002["REQ-RES-002: Contextual Research Links"]:::req
@@ -322,12 +323,12 @@ graph TD
 - **Technical Specification:** See [SPEC-UI-005 in SPEC.md](./SPEC.md#spec-ui-005---req-ui-005)
 
 #### REQ-UI-006: Genealogical Statistics & Analytics View
-- **Title & Summary:** Interactive analytics view with D3.js visualizations for demographics, family structures, names & places, and data quality & implex analysis.
-- **Business Value:** Gives genealogists quantitative insights into life expectancy, family sizes, name/place distributions, and data completeness with direct drilldown to affected individuals.
+- **Title & Summary:** Interactive 5-tab analytics view with D3.js visualizations for demographics (including Living Relatives Over Time), family structures, names & places, data quality & implex analysis, and advanced visual analytics.
+- **Business Value:** Gives genealogists quantitative insights into life expectancy, simultaneous living contemporaries across history, family sizes, migration/name/place distributions, and data completeness with direct drilldown to affected individuals.
 - **Acceptance Criteria & Business Rules:**
   1. Global filter bar by proband (`probandId`), optional branch (`branchId` including *Include sub-branches* and *Pre-branch only*), sex (`all` / `M` / `F` / `X`), period (`yearFrom` / `yearTo`), exact dates (`onlyExactDates`), and family grouping (`couple` / `person`).
-  2. Four structured tabs: **Demographics** (`DemographicsTab.vue`), **Families** (`FamiliesTab.vue`), **Names & Places** (`NamesPlacesTab.vue`), and **Quality & Structure** (`QualityStructureTab.vue`, including pedigree collapse/implex analysis and a **Branch Comparison Table** showing direct vs. total counts, completeness, and average lifespan per branch).
-  3. Interactive D3 charts (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`) and branch comparison rows with click drilldown into a person list supporting direct jumps to the details drawer or data table.
+  2. Five structured tabs: **Demographics** (`DemographicsTab.vue`, including **Living Relatives Over Time** via `D3LivingTimelineChart.vue` with configurable sampling step `1`/`5`/`10` yrs, **Strict** vs. **Estimated** mode using century adult lifespan averages, event brackets, GEDCOM `BEF`/`AFT`/`BET` bounds, and `< 100 yrs` assumed-alive heuristic, stacking by **Total** [Verified/Estimated], **Sex**, **Age** [`<15` / `15–64` / `65+`], or **Branch**, optional **Focus Person** contemporaries filter across kinship degrees `1–5` with optional `incl. spouses`, and KPI cards for Peak/Verified/Estimated/Excluded/Contemporaries), **Families** (`FamiliesTab.vue`), **Names & Places** (`NamesPlacesTab.vue`), **Quality & Structure** (`QualityStructureTab.vue`, including pedigree collapse/implex analysis and a **Branch Comparison Table** showing direct vs. total counts, completeness, and average lifespan per branch), and **Visual Analytics** (`VisualizationsTab.vue` with 8 interactive D3 charts: Sunburst, Seasonality Polar Rose, Lifespan Heatmap, Name & Place Streamgraph, Migration & Occupation Sankey, Marriage Alliances Chord, Hierarchical Circle Packing, and Family Cluster Force Network, linked via contextual cross-links from the other tabs).
+  3. Interactive D3 charts (`D3BarChart`, `D3GroupedBarChart`, `D3LineChart`, `D3LivingTimelineChart`, and the 8 `VisualizationsTab` charts) and branch comparison rows support click drilldown into a person list (including age and estimation context for Living Relatives) with direct jumps to the details drawer or data table.
 - **Technical Specification:** See [SPEC-UI-006 in SPEC.md](./SPEC.md#spec-ui-006---req-ui-006)
 
 ---
@@ -488,10 +489,10 @@ graph TD
   1. All CSS, JavaScript (including D3 engine), and data structures are bundled into a single `.html` file with zero external CDN or network requests.
   2. Fully functional client-side full-text search and tree navigation in the browser.
   3. Collapsible details drawer (`#sidebar`) on both mobile and desktop with clickable jump links (`jumpToHenry`) for parents, implex references, and child lists.
-  4. Full cross-platform independence across desktop, Android, and iOS (including iOS Files/Quick Look, WhatsApp viewers, offline files) as well as web servers.
-  5. Touch & viewport hardening: `viewport-fit=cover`, minimum `44x44px` controls and transparent SVG hitboxes (`r=22`), `100dvh`, safe-area insets (`env(safe-area-inset-*)`), `touch-action: none` on SVG, full-width mobile search with floating suggestions, and compact touch menu (`[☰ Menu]`).
-  6. Resilient state & data injection: isolated `<script type="application/json" id="tree-data-json">` block and `safeStorage` wrapper with in-memory fallback preventing `SecurityError` crashes in iOS sandboxes.
-  7. Multilingual export generation (`de`, `en`, `fr`, `pt`) via `ExportLanguageSelect.vue` and `tLocale`, plus Desktop/Mobile preview switcher (portrait/landscape) in `HtmlExportPane.vue`.
+  4. Primary target: desktop web browsers (Windows/macOS/Linux offline `file://`) and static web servers; UI displays a clear notice pointing mobile/iOS users (where iOS Quick Look disables JavaScript) to the Zero-Knowledge PWA sharing tab (`REQ-EXP-006`).
+  5. Touch & viewport hardening: `viewport-fit=cover`, minimum `44x44px` controls on mobile, `100dvh`, safe-area insets (`env(safe-area-inset-*)`), `touch-action: none` on SVG, full-width mobile search covering both persons and spouses, and compact touch menu (`[☰ Menu]`).
+  6. Resilient state & CSP-safe preview: isolated `<script type="application/json">` data islands, `safeStorage` wrapper, zero inline `onclick` handlers (central event delegation), and Blob-URL script loading for the in-app preview under strict Tauri v2 production CSP.
+  7. Multilingual export generation (`de`, `en`, `fr`, `pt`) via `ExportLanguageSelect.vue` and `tLocale`, full locale-adapted date display, optional fitted background image with opacity control, plus Desktop/Mobile preview switcher in `HtmlExportPane.vue`.
   8. Optional creator metadata (name, contact/email), embedded favicon (`faviconIconLight.ts`), and an optional integrated **Info & Feedback** form enabling readers to report corrections/additions (person data, spouse, child, general note) via `mailto:` or clipboard copy.
   9. **Central Branches, Unmarried Partnerships & Sex X in HTML Export:** When central branches are defined for the exported root ancestor, the chronicle shows an interactive **🌿 Branches** menu (jump to branch anchor, isolated branch focus with *Show all branches* reset), color-coded lineage links, node rings, anchor pill-badges, and a tinted branch badge in the details drawer for branches with a validated hex color (falling back to the default neutral styling when no branch color is defined). Unmarried partnerships (`⚯`, separation label/date) and Sex `X` are rendered distinctly.
 - **Technical Specification:** See [SPEC-EXP-003 in SPEC.md](./SPEC.md#spec-exp-003---req-exp-003)
@@ -517,6 +518,17 @@ graph TD
   4. **AST Mask Engine & Genealogical Name Normalization (Standard & Expert Modes):** `nameNormalization.ts` normalizes primary and alternate names (`person_names`) into canonical birth/maiden anchors, deduplicated married names, `genanntName`/farm names, `SPFX`, and `NICK`. `latexAst.ts` supports variables (`{stamm_kuerzel}`, `{stamm_name}`, `{eltern_hinweis}`, `{trennung}`, `{trennungsdatum}`, etc.) and `@if` / conditional tokens (`{, ?scheidung}`, `{, ?trennung}`). **Standard Mode** compiles typographic switches (`parentHintMode`: `'none' | 'disambiguate' | 'all'`, `showAlternateNames`, `explicitNameMode`, `showSeparationDetails`, `useDivorceLeadingSymbol`, `showBranchShortCode`, `introBreakStyle`, etc.) into validated masks supporting both marriages (`⚭`/`⚮`) and unmarried partnerships (`⚯`); **Expert Mode** allows direct template editing. Custom templates persist in `latex_export_templates`.
   5. **Starter Project, Renamed Master File Detection & Protected Sync:** `inspect_latex_book_directory` automatically detects existing renamed master `.tex` files (scanning for `\documentclass` / `\input{export/...}` while ignoring comments), protects all detected master files, and displays multi-master hints. `init_latex_starter_project` generates a ready-to-compile master `.tex` file with a configurable filename (default `main.tex`, `pdfLaTeX` or `LuaLaTeX`, `scrbook`/`scrartcl`/`article`, margins, `imakeidx`), while `sync_latex_export_directory` writes exclusively under `export/` and optionally prunes obsolete `export/stammbaum/stamm_*.tex` files (`pruneObsoleteFiles`). One-shot bundle export (`export_latex_one_shot_bundle`) remains available.
 - **Technical Specification:** See [SPEC-EXP-005 in SPEC.md](./SPEC.md#spec-exp-005---req-exp-005)
+
+#### REQ-EXP-006: Cross-Platform Zero-Knowledge PWA Sharing (.lgview & Static Web Package)
+- **Title & Summary:** Privacy-compliant, cross-platform interactive tree sharing for iOS (Safari), Android (Chrome/Edge/Samsung Internet/Firefox), and Desktop via client-side AES-256-GCM encrypted `.lgview` files (opened in a stateless Zero-Knowledge Viewer PWA) and 1-click self-hostable static `.zip` web packages.
+- **Business Value:** Overcomes the iOS Quick Look JavaScript block for local HTML files, protects living relatives' personal data in large family circles (GDPR), enables offline usage at family reunions, and adds interactive discovery features (*My Start*, *Relationship Finder*, *2D QR Code Scanner*).
+- **Acceptance Criteria & Business Rules:**
+  1. **Zero-Knowledge Encryption (`LGVIEW1`):** Client-side AES-256-GCM encryption with PBKDF2-SHA256 (`310,000` iterations) and optional Gzip compression via WebCrypto API. Password is never placed in URL fragments (`#key=...`); optional device memory persists only a non-extractable `CryptoKey` (`extractable: false`) in `IndexedDB` with a Lock/Clear action. Passphrase generator uses strictly international pure-ASCII words (no umlauts/diacritics).
+  2. **Configurable Privacy Levels for Living Persons:** Export UI offers 3 levels (`living_minimal` [default], `living_redacted`, `full`) with a live counter of protected living individuals (< 100 years without death entry). Creator metadata (name, optional mobile/messenger number, optional email, viewer base URL) is stored encrypted inside `.lgview` `payload.meta`, never as URL query parameters.
+  3. **2-Stage Export UX & Neutral Distribution:** Preview-affecting settings (root ancestor, privacy level, titles, optional background image + opacity) live in the left sidebar alongside the live interactive preview; password and creator/contact details appear in a dedicated Export Modal upon saving `.lgview` or `.zip`. Labels and copyable sharing instructions remain channel-neutral (messenger, email, cloud).
+  4. **Offline PWA, Multi-Tree Storage & Android/iOS Compatibility:** Service Worker caches the Viewer shell for offline usage; `IndexedDB` stores multiple separate `.lgview` trees isolated by `treeId`; Android `manifest.webmanifest` registers `share_target` and avoids restrictive file-picker MIME filters; static `.zip` bundles auto-load `./tree.lgview` via relative paths for multi-folder self-hosting.
+  5. **Tree UX, My Start, Relationship Finder, 2D QR Scanner & Hybrid Feedback:** Default view expands only the root ancestor + 1 descendant generation; branch colors apply to connector lines, dots, and branch anchors; outgoing connectors anchor cleanly to the right of names; clicking a name selects and expands collapsed children while only clicking the left dot collapses. Includes *My Start*, *Relationship Finder* (LCA + localized kinship labels + visual path highlight), *2D QR Code Scanner* (deterministic open format `<Base-URL>#rel=<Henry-Code>`, Android `BarcodeDetector` + iOS `jsQR`, deep-link support, plus roadmap notice for future Name Badges & QR Sheets), and serverless hybrid feedback (`wa.me`, `mailto:`, clipboard).
+- **Technical Specification:** See [SPEC-EXP-006 in SPEC.md](./SPEC.md#spec-exp-006---req-exp-006)
 
 ---
 
@@ -574,7 +586,7 @@ graph TD
   7. Accurate 1-click cross-view actions: Tree navigation, exact branch ID-set filtering in the Table View, and full-component `person_ids` scope for Gap Analysis.
 - **Technical Specification:** See [SPEC-RES-005 in SPEC.md](./SPEC.md#spec-res-005---req-res-005)
 
-### 8. Embedded GDPR- & PStG-Compliant MCP Server (MCP)
+### 2.9 Embedded GDPR- & PStG-Compliant MCP Server (MCP)
 
 #### REQ-MCP-001: Privacy-by-Design Scoped Data Facade, PStG § 5 / `RESN` Gatekeeper & Audit Log
 - **Title & Summary:** Embedded local MCP Streamable HTTP server (`127.0.0.1`, default OFF, manual activation only) enforcing a 5-tier compile-time allowlist (`Tier 0`–`Tier 3`), conservative PStG § 5 (110 / 80 / 30 yrs) & GEDCOM `RESN` gating, SHA-256 Bearer profiles stored outside `<tree>.db` (`default_app_dir/mcp_config.json`), complete local audit logging (`mcp_audit_log`), and sanitization of `.lgproj` exports.

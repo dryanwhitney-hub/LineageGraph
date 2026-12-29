@@ -39,6 +39,7 @@ const {
   families,
   namesPlaces,
   qualityStructure,
+  livingPopulation,
 } = useStatistics(personsRef, rootsRef, activeProbandRef);
 
 type StatsTab = 'demographics' | 'families' | 'names' | 'quality' | 'visuals';
@@ -93,7 +94,11 @@ function openVisual(section?: string) {
   visualTargetSection.value = section ?? null;
 }
 
-const drilldown = ref<{ title: string; personIds: string[] } | null>(null);
+const drilldown = ref<{
+  title: string;
+  personIds: string[];
+  metaById?: Record<string, string>;
+} | null>(null);
 
 const drilldownPersons = computed(() => {
   if (!drilldown.value) return [];
@@ -103,7 +108,11 @@ const drilldownPersons = computed(() => {
     .filter((p): p is Person => !!p);
 });
 
-function openDrilldown(payload: { title: string; personIds: string[] }) {
+function openDrilldown(payload: {
+  title: string;
+  personIds: string[];
+  metaById?: Record<string, string>;
+}) {
   drilldown.value = payload;
 }
 
@@ -278,7 +287,14 @@ function formatRootLabel(r: RootAncestorConfig): string {
         <DemographicsTab
           v-if="activeTab === 'demographics'"
           :demographics="demographics"
+          :living-population="livingPopulation"
           v-model:birth-death-bin-size="filters.birthDeathBinSize"
+          v-model:living-step-size="filters.livingStepSize"
+          v-model:living-count-mode="filters.livingCountMode"
+          v-model:living-stack-mode="filters.livingStackMode"
+          v-model:living-focus-person-id="filters.livingFocusPersonId"
+          v-model:living-max-degree="filters.livingMaxDegree"
+          v-model:living-include-spouses="filters.livingIncludeSpouses"
           @drilldown="openDrilldown"
           @open-visual="openVisual"
         />
@@ -355,6 +371,9 @@ function formatRootLabel(r: RootAncestorConfig): string {
             <strong>{{ formatPersonName(p) }}</strong>
             <span class="person-dates">
               {{ p.birth_date || '?' }} – {{ p.death_date || '?' }}
+            </span>
+            <span v-if="drilldown?.metaById?.[p.id]" class="person-meta">
+              {{ drilldown.metaById[p.id] }}
             </span>
           </div>
           <button
@@ -638,6 +657,12 @@ function formatRootLabel(r: RootAncestorConfig): string {
 .person-dates {
   font-size: 0.72rem;
   color: #64748b;
+}
+
+.person-meta {
+  font-size: 0.7rem;
+  color: #475569;
+  font-style: italic;
 }
 
 .table-jump-btn {

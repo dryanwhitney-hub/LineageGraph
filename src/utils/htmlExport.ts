@@ -757,6 +757,7 @@ export function generateInteractiveTreeHtml(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="format-detection" content="telephone=no">
@@ -2355,7 +2356,7 @@ const treeData = JSON.parse(document.getElementById("tree-data-json").textConten
 const branchesData = JSON.parse(document.getElementById("branches-data-json")?.textContent || "[]") || [];
 
 let currentLang = safeStorage.getItem("lineagegraph_export_lang") || ${JSON.stringify(initialLang)};
-let showSpouses = safeStorage.getItem("lineagegraph_export_spouses") === "1";
+let showSpouses = safeStorage.getItem("lineagegraph_export_spouses") !== "0";
 let focusedBranchId = "";
 
 const i18n = ${safeI18nJson};
@@ -2406,7 +2407,7 @@ function renderCreatorMeta(hasSelectedPerson) {
                     }
                     const showMetaFeedbackBtn = exportMeta.enableFeedbackForm && !(typeof hasSelectedPerson === "boolean" ? hasSelectedPerson : Boolean(selectedNode && selectedNode.data));
                     if (showMetaFeedbackBtn) {
-                        rows.push(\`<button type="button" class="btn-feedback-inline" onclick="openFeedbackModal()">✏️ \${escapeHtml(t("feedbackOpenBtn"))}</button>\`);
+                        rows.push(\`<button type="button" class="btn-feedback-inline" data-action="open-feedback">✏️ \${escapeHtml(t("feedbackOpenBtn"))}</button>\`);
                     }
                     el.innerHTML = rows.join("");
                     el.style.display = rows.length > 0 ? "flex" : "none";
@@ -3346,7 +3347,7 @@ function addPersonLinkRow(label, personName, fallbackNode) {
                     }
                     if (matchedNode && matchedNode.data && matchedNode.data.henry_code) {
                         const code = escapeHtml(matchedNode.data.henry_code);
-                        return \`<div class="info-label">\${escapeHtml(label)}:</div><div class="info-val"><span class="implex-link" style="margin-top:0;" onclick="jumpToHenry('\${code}')">[\${code}] \${escapeHtml(personName)} ↗</span></div>\`;
+                        return \`<div class="info-label">\${escapeHtml(label)}:</div><div class="info-val"><span class="implex-link" style="margin-top:0;" data-jump-henry="\${code}">[\${code}] \${escapeHtml(personName)} ↗</span></div>\`;
                     }
                     return addInfoRow(label, personName);
 }
@@ -3375,7 +3376,7 @@ function renderDetails(p) {
                         const linkText = \`\${t("seeLabel")} \${escapeHtml(p.continued_code)} \${escapeHtml(p.continued_name)}\`;
                         html += \`<div class="spouse-card" style="background:#fffbeb; border-color:#fde68a;">
                             <strong>\${t("implexNoteTitle")}:</strong> \${t("implexNoteBody")}<br>
-                            <span class="implex-link" onclick="jumpToHenry('\${escapeHtml(p.continued_code)}')">
+                            <span class="implex-link" data-jump-henry="\${escapeHtml(p.continued_code)}">
                                 → \${linkText}
                             </span>
                         </div>\`;
@@ -3436,7 +3437,7 @@ function renderDetails(p) {
                                 </div>\`;
                             if (sp.implex_code) {
                                 const spLinkText = \`\${t("seeLabel")} \${escapeHtml(sp.implex_code)} \${escapeHtml(sp.implex_name)}\`;
-                                html += \`<span class="implex-link" onclick="jumpToHenry('\${escapeHtml(sp.implex_code)}')">
+                                html += \`<span class="implex-link" data-jump-henry="\${escapeHtml(sp.implex_code)}">
                                     ↪ \${spLinkText}
                                 </span>\`;
                             }
@@ -3452,7 +3453,7 @@ function renderDetails(p) {
                             const cd = cNode.data;
                             const cCode = escapeHtml(cd.henry_code || "");
                             const cDates = extractDatesLine(cd);
-                            html += \`<div class="child-jump-item" onclick="jumpToHenry('\${cCode}')">
+                            html += \`<div class="child-jump-item" data-jump-henry="\${cCode}">
                                 <span class="child-jump-name">[\${cCode}] \${escapeHtml(cd.name)} ↗</span>
                                 <span class="child-jump-dates">\${escapeHtml(cDates)}</span>
                             </div>\`;
@@ -3461,7 +3462,7 @@ function renderDetails(p) {
                     }
 
                     if (exportMeta.enableFeedbackForm) {
-                        html += \`<button type="button" class="btn-feedback-inline" onclick="openFeedbackModal()">✏️ \${escapeHtml(t("feedbackOpenBtn"))}</button>\`;
+                        html += \`<button type="button" class="btn-feedback-inline" data-action="open-feedback">✏️ \${escapeHtml(t("feedbackOpenBtn"))}</button>\`;
                     }
 
                     sidebarContainer.innerHTML = html;
@@ -3795,7 +3796,7 @@ function renderExportInfoModal() {
                     }
                     let html = \`<div class="info-meta-list">\${rows.join("")}</div>\`;
                     if (exportMeta.enableFeedbackForm) {
-                        html += \`<button type="button" class="btn-feedback-inline" onclick="closeExportInfoModal(); openFeedbackModal();">✏️ \${escapeHtml(t("feedbackOpenBtn"))}</button>\`;
+                        html += \`<button type="button" class="btn-feedback-inline" data-action="open-feedback-from-info">✏️ \${escapeHtml(t("feedbackOpenBtn"))}</button>\`;
                     }
                     const appLink = '<a href="${REPO_URL}" target="_blank" rel="noopener noreferrer" style="color:#475569;font-weight:600;text-decoration:none;">LineageGraph v${escapeHtmlAttr(APP_VERSION)}</a>';
                     html += \`<div style="font-size:11.5px;color:#64748b;text-align:center;margin-top:4px;">\${escapeHtml(t("exportCredit")).replace("{app}", appLink)}</div>\`;
@@ -4079,6 +4080,27 @@ document.addEventListener("keydown", (e) => {
                     if (e.key === "Escape") {
                         closeExportInfoModal();
                         closeFeedbackModal();
+                    }
+});
+
+document.addEventListener("click", (e) => {
+                    const targetEl = e.target;
+                    if (!targetEl || typeof targetEl.closest !== "function") return;
+                    const jumpEl = targetEl.closest("[data-jump-henry]");
+                    if (jumpEl) {
+                        const code = jumpEl.getAttribute("data-jump-henry");
+                        if (code) jumpToHenry(code);
+                        return;
+                    }
+                    const actionEl = targetEl.closest("[data-action]");
+                    if (actionEl) {
+                        const act = actionEl.getAttribute("data-action");
+                        if (act === "open-feedback") {
+                            openFeedbackModal();
+                        } else if (act === "open-feedback-from-info") {
+                            closeExportInfoModal();
+                            openFeedbackModal();
+                        }
                     }
 });
 

@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-viewer
 dist-ssr
 *.local
 
@@ -27,4 +28,5 @@ src-tauri/target_check
 
 # Internal documentation
 HOWTO_RELEASE_UPDATES.md
+HowTo_Update Firebase.md
 

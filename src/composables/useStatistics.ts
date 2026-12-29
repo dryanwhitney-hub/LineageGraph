@@ -9,6 +9,7 @@ import {
   computeAgeYears,
   computeIntervalYears,
   computeSignedDiffYears,
+  extractYearBounds,
   getCentury,
   isDateUsable,
   parseGedcomDate,
@@ -132,6 +133,95 @@ export interface BranchComparisonRow {
   ageSampleSize: number;
 }
 
+export type LivingStepSize = 1 | 5 | 10 | 25;
+export type LivingCountMode = 'strict' | 'estimated';
+export type LivingStackMode = 'total' | 'sex' | 'age_group' | 'branch';
+export type LivingPersonStatus = 'verified' | 'assumed_alive' | 'estimated' | 'excluded';
+export type LivingEstSource = 'century' | 'overall' | 'fallback';
+
+export type LivingEstimateReason =
+  | { kind: 'est_death'; age: number; source: LivingEstSource }
+  | { kind: 'est_birth'; age: number; source: LivingEstSource }
+  | { kind: 'death_bef'; year: number }
+  | { kind: 'death_aft'; year: number }
+  | { kind: 'death_bet'; min: number; max: number }
+  | { kind: 'birth_bef'; year: number }
+  | { kind: 'birth_aft'; year: number }
+  | { kind: 'birth_bet'; min: number; max: number }
+  | { kind: 'both_bet'; bMin: number; bMax: number; dMin: number; dMax: number };
+
+export interface LivingPersonEntry {
+  personId: string;
+  name: string;
+  startYear: number | null;
+  endYear: number | null;
+  ageAtYear: number | null;
+  status: LivingPersonStatus;
+  reason?: LivingEstimateReason;
+  degree: number | null;
+  sex: 'M' | 'F' | 'X' | 'U';
+  branchKey: string;
+}
+
+export interface LivingSeriesMeta {
+  key: string;
+  label: string;
+  color: string;
+  dashed?: boolean;
+}
+
+export interface LivingPoint {
+  year: number;
+  total: number;
+  verified: number;
+  estimated: number;
+  segments: Record<string, number>;
+}
+
+export interface LivingFocusSummary {
+  personId: string;
+  name: string;
+  birthYear: number | null;
+  deathYear: number | null;
+  duringLifeAvg: number | null;
+  duringLifePeak: { year: number; count: number } | null;
+  duringLifePersonIds: string[];
+}
+
+export interface LivingCandidate {
+  id: string;
+  name: string;
+  birthDate: string | null;
+  deathDate: string | null;
+}
+
+export interface LivingPopulationData {
+  stepSize: LivingStepSize;
+  countMode: LivingCountMode;
+  stackMode: LivingStackMode;
+  points: LivingPoint[];
+  seriesMeta: LivingSeriesMeta[];
+  peak: { year: number; count: number } | null;
+  minYear: number | null;
+  maxYear: number | null;
+  counts: {
+    verified: number;
+    assumedAlive: number;
+    estimated: number;
+    excluded: number;
+  };
+  hasBranches: boolean;
+  candidates: LivingCandidate[];
+  focus: LivingFocusSummary | null;
+  getPersonsAtYear: (
+    year: number,
+    segmentKey?: string
+  ) => { personIds: string[]; entries: LivingPersonEntry[] };
+  getStatusBucket: (
+    status: LivingPersonStatus
+  ) => { personIds: string[]; entries: LivingPersonEntry[] };
+}
+
 export interface StatisticsFilterState {
   probandId: string; // 'all' or person_id
   branchId: string; // 'all' | BRANCH_FILTER_UNASSIGNED | branch.id
@@ -145,6 +235,80 @@ export interface StatisticsFilterState {
   givenNameSex: 'all' | 'M' | 'F';
   implexPersonId: string | null;
   datePrecisionField: 'birth' | 'death';
+  livingStepSize: LivingStepSize;
+  livingCountMode: LivingCountMode;
+  livingStackMode: LivingStackMode;
+  livingFocusPersonId: string | null;
+  livingMaxDegree: number | null;
+  livingIncludeSpouses: boolean;
+}
+
+/**
+ * Computes shortest kinship degree from rootId via BFS over an undirected adjacency map in O(V + E).
+ * Always includes parent-child edges; when includeSpouses is true, also includes spouses and co-parents.
+ */
+export function computeDegreeMap(
+  rootId: string,
+  allPersons: Person[],
+  includeSpouses: boolean,
+  maxDepth: number
+): Map<string, number> {
+  const adj = new Map<string, Set<string>>();
+  const addEdge = (a: string | null | undefined, b: string | null | undefined) => {
+    if (!a || !b || a === b) return;
+    let sa = adj.get(a);
+    if (!sa) {
+      sa = new Set();
+      adj.set(a, sa);
+    }
+    sa.add(b);
+    let sb = adj.get(b);
+    if (!sb) {
+      sb = new Set();
+      adj.set(b, sb);
+    }
+    sb.add(a);
+  };
+
+  for (const p of allPersons) {
+    addEdge(p.id, p.father_id);
+    addEdge(p.id, p.mother_id);
+    if (p.parent_ids) {
+      for (const pid of p.parent_ids) addEdge(p.id, pid);
+    }
+    if (p.children_ids) {
+      for (const cid of p.children_ids) addEdge(p.id, cid);
+    }
+    if (includeSpouses) {
+      if (p.spouses) {
+        for (const sp of p.spouses) addEdge(p.id, sp.id);
+      }
+      if (p.father_id && p.mother_id) {
+        addEdge(p.father_id, p.mother_id);
+      }
+    }
+  }
+
+  const dist = new Map<string, number>();
+  dist.set(rootId, 0);
+  const queue: string[] = [rootId];
+  let head = 0;
+
+  while (head < queue.length) {
+    const curr = queue[head++];
+    const d = dist.get(curr)!;
+    if (d >= maxDepth) continue;
+    const neighbors = adj.get(curr);
+    if (!neighbors) continue;
+    for (const next of neighbors) {
+      if (!dist.has(next)) {
+        dist.set(next, d + 1);
+        queue.push(next);
+      }
+    }
+  }
+
+  return dist;
 }
 
 function normalizeSex(sex: string | null | undefined): 'M' | 'F' | 'X' | 'U' {
@@ -234,6 +398,12 @@ export function useStatistics(
     givenNameSex: 'all',
     implexPersonId: null,
     datePrecisionField: 'birth',
+    livingStepSize: 10,
+    livingCountMode: 'strict',
+    livingStackMode: 'total',
+    livingFocusPersonId: null,
+    livingMaxDegree: null,
+    livingIncludeSpouses: true,
   });
 
   const { useResolvedBranchIndex } = useLineageBranches();
@@ -1796,6 +1966,681 @@ export function useStatistics(
     };
   });
 
+  // =========================================================================
+  // 5. LEBENDE VERWANDTSCHAFT IM ZEITVERLAUF (Living Population Timeline)
+  // =========================================================================
+  const livingPopulation = computed<LivingPopulationData>(() => {
+    const stepSize = filters.value.livingStepSize;
+    const countMode = filters.value.livingCountMode;
+    const requestedStackMode = filters.value.livingStackMode;
+    const onlyExact = filters.value.onlyExactDates;
+    const focusPersonId =
+      filters.value.livingFocusPersonId && personById.value.has(filters.value.livingFocusPersonId)
+        ? filters.value.livingFocusPersonId
+        : null;
+    const maxDegree = focusPersonId ? filters.value.livingMaxDegree : null;
+    const includeSpouses = filters.value.livingIncludeSpouses;
+
+    const currentYear = new Date().getFullYear();
+    const branchIdx = resolvedBranchIndex.value;
+    const hasBranches = Boolean(branchIdx && branchIdx.branches.length > 0);
+    const stackMode: LivingStackMode =
+      requestedStackMode === 'branch' && !hasBranches ? 'total' : requestedStackMode;
+
+    // Searchable candidates from filteredPersons (sorted by name)
+    const candidates: LivingCandidate[] = filteredPersons.value
+      .map((p) => ({
+        id: p.id,
+        name: formatPersonName(p),
+        birthDate: p.birth_date,
+        deathDate: p.death_date,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    // Degree map via BFS when focus person is selected
+    const degreeMap = focusPersonId
+      ? computeDegreeMap(
+          focusPersonId,
+          persons.value,
+          includeSpouses,
+          maxDegree !== null ? maxDegree : 20
+        )
+      : null;
+
+    // Apply degree filter if focus person + maxDegree are active
+    const scopedPersons =
+      focusPersonId && maxDegree !== null && degreeMap
+        ? filteredPersons.value.filter((p) => {
+            const deg = degreeMap.get(p.id);
+            return deg !== undefined && deg <= maxDegree;
+          })
+        : filteredPersons.value;
+
+    // Precompute adult lifespan averages per birth century (age >= 15) for estimated mode
+    const centuryAdultAges = new Map<number, number[]>();
+    if (countMode === 'estimated') {
+      for (const p of filteredPersons.value) {
+        const d = parsedDatesById.value.get(p.id);
+        if (!d) continue;
+        const age = computeAgeYears(d.birth, d.death, onlyExact);
+        if (age !== null && age >= 15 && d.birth.year !== null) {
+          const c = getCentury(d.birth.year);
+          const list = centuryAdultAges.get(c) ?? [];
+          list.push(age);
+          centuryAdultAges.set(c, list);
+        }
+      }
+    }
+
+    const overallAdultAvg =
+      demographics.value.avgAdultAge !== null && demographics.value.adultAgeSampleSize >= 10
+        ? demographics.value.avgAdultAge
+        : null;
+
+    const getRefEstAge = (refYear: number): { age: number; source: LivingEstSource } => {
+      const c = getCentury(refYear);
+      const cList = centuryAdultAges.get(c);
+      if (cList && cList.length >= 10) {
+        const avg = average(cList)!;
+        return { age: Math.round(Math.min(85, Math.max(45, avg))), source: 'century' };
+      }
+      if (overallAdultAvg !== null) {
+        return { age: Math.round(Math.min(85, Math.max(45, overallAdultAvg))), source: 'overall' };
+      }
+      return { age: 68, source: 'fallback' };
+    };
+
+    // Build children-birth-year lookup for event brackets (only needed in estimated mode)
+    const childBirthYearsByParent = new Map<string, number[]>();
+    if (countMode === 'estimated') {
+      for (const child of persons.value) {
+        const cd = parsedDatesById.value.get(child.id);
+        let childYear: number | null = null;
+        if (cd && isDateUsable(cd.birth, onlyExact) && cd.birth.year !== null) {
+          childYear = cd.birth.year;
+        } else if (!onlyExact) {
+          const cb = extractYearBounds(child.birth_date);
+          if (cb.mid !== null) childYear = cb.mid;
+        }
+        if (childYear === null) continue;
+        const parentIds = new Set<string>();
+        if (child.father_id) parentIds.add(child.father_id);
+        if (child.mother_id) parentIds.add(child.mother_id);
+        for (const pid of parentIds) {
+          const arr = childBirthYearsByParent.get(pid) ?? [];
+          arr.push(childYear);
+          childBirthYearsByParent.set(pid, arr);
+        }
+      }
+    }
+
+    const getEventYears = (p: Person): { earliest: number | null; latest: number | null } => {
+      const evYears: number[] = [];
+      for (const sp of p.spouses ?? []) {
+        const pd = parseGedcomDate(sp.date);
+        if (isDateUsable(pd, onlyExact) && pd.year !== null) {
+          evYears.push(pd.year);
+        } else if (!onlyExact) {
+          const b = extractYearBounds(sp.date);
+          if (b.mid !== null) evYears.push(b.mid);
+        }
+      }
+      const cYears = childBirthYearsByParent.get(p.id);
+      if (cYears) {
+        for (const cy of cYears) evYears.push(cy);
+      }
+      if (evYears.length === 0) return { earliest: null, latest: null };
+      let earliest = evYears[0];
+      let latest = evYears[0];
+      for (const y of evYears) {
+        if (y < earliest) earliest = y;
+        if (y > latest) latest = y;
+      }
+      return { earliest, latest };
+    };
+
+    interface ResolvedInterval {
+      personId: string;
+      name: string;
+      startYear: number;
+      endYear: number;
+      status: 'verified' | 'assumed_alive' | 'estimated';
+      reason?: LivingEstimateReason;
+      sex: 'M' | 'F' | 'X' | 'U';
+      branchKey: string;
+      degree: number | null;
+    }
+
+    const resolvePersonInterval = (
+      p: Person
+    ): { interval: ResolvedInterval | null; excludedEntry: LivingPersonEntry | null } => {
+      const d = parsedDatesById.value.get(p.id);
+      const bUsable = Boolean(d && isDateUsable(d.birth, onlyExact) && d.birth.year !== null);
+      const dUsable = Boolean(d && isDateUsable(d.death, onlyExact) && d.death.year !== null);
+      const bYear = bUsable ? d!.birth.year! : null;
+      const dYear = dUsable ? d!.death.year! : null;
+      const sex = normalizeSex(p.sex);
+      const br = branchIdx?.personToBranchMap.get(p.id);
+      const branchKey = br ? br.id : '__unassigned__';
+      const degree = degreeMap ? (degreeMap.get(p.id) ?? null) : null;
+      const name = formatPersonName(p);
+
+      const makeExcluded = (): { interval: null; excludedEntry: LivingPersonEntry } => ({
+        interval: null,
+        excludedEntry: {
+          personId: p.id,
+          name,
+          startYear: null,
+          endYear: null,
+          ageAtYear: null,
+          status: 'excluded',
+          degree,
+          sex,
+          branchKey,
+        },
+      });
+
+      // 1. Both usable -> verified
+      if (bYear !== null && dYear !== null) {
+        if (dYear < bYear || dYear - bYear > 115) return makeExcluded();
+        return {
+          interval: {
+            personId: p.id,
+            name,
+            startYear: bYear,
+            endYear: dYear,
+            status: 'verified',
+            sex,
+            branchKey,
+            degree,
+          },
+          excludedEntry: null,
+        };
+      }
+
+      // 2. Only birthYear and recent (>= currentYear - 100) and no death date string -> assumed_alive
+      const hasDeathRaw = (p.death_date ?? '').trim().length > 0;
+      if (bYear !== null && !hasDeathRaw && bYear >= currentYear - 100 && bYear <= currentYear) {
+        return {
+          interval: {
+            personId: p.id,
+            name,
+            startYear: bYear,
+            endYear: currentYear,
+            status: 'assumed_alive',
+            sex,
+            branchKey,
+            degree,
+          },
+          excludedEntry: null,
+        };
+      }
+
+      // In strict mode, everything else is excluded
+      if (countMode === 'strict') {
+        return makeExcluded();
+      }
+
+      // 3. Estimated mode
+      const bBounds = !onlyExact ? extractYearBounds(p.birth_date) : { min: null, max: null, mid: null, kind: 'none' as const };
+      const dBounds = !onlyExact ? extractYearBounds(p.death_date) : { min: null, max: null, mid: null, kind: 'none' as const };
+      const ev = getEventYears(p);
+
+      // Determine birth anchor (usable or BET mid)
+      const birthAnchor = bYear !== null ? bYear : bBounds.kind === 'bet' ? bBounds.mid : null;
+      const deathAnchor = dYear !== null ? dYear : dBounds.kind === 'bet' ? dBounds.mid : null;
+
+      // Case A: Both anchors exist (at least one was BET)
+      if (birthAnchor !== null && deathAnchor !== null) {
+        if (deathAnchor < birthAnchor || deathAnchor - birthAnchor > 115) return makeExcluded();
+        let reason: LivingEstimateReason;
+        if (bBounds.kind === 'bet' && dBounds.kind === 'bet') {
+          reason = {
+            kind: 'both_bet',
+            bMin: bBounds.min!,
+            bMax: bBounds.max!,
+            dMin: dBounds.min!,
+            dMax: dBounds.max!,
+          };
+        } else if (dBounds.kind === 'bet') {
+          reason = { kind: 'death_bet', min: dBounds.min!, max: dBounds.max! };
+        } else {
+          reason = { kind: 'birth_bet', min: bBounds.min!, max: bBounds.max! };
+        }
+        return {
+          interval: {
+            personId: p.id,
+            name,
+            startYear: birthAnchor,
+            endYear: Math.min(currentYear, deathAnchor),
+            status: 'estimated',
+            reason,
+            sex,
+            branchKey,
+            degree,
+          },
+          excludedEntry: null,
+        };
+      }
+
+      // Case B: Birth anchor exists, death missing or one-sided bound (BEF / AFT)
+      if (birthAnchor !== null) {
+        const ref = getRefEstAge(birthAnchor);
+        let estEnd = birthAnchor + ref.age;
+        if (ev.latest !== null) {
+          estEnd = Math.max(estEnd, ev.latest);
+        }
+        let reason: LivingEstimateReason = {
+          kind: 'est_death',
+          age: ref.age,
+          source: ref.source,
+        };
+
+        if (dBounds.kind === 'bef' && dBounds.max !== null) {
+          estEnd = Math.min(dBounds.max, estEnd);
+          reason = { kind: 'death_bef', year: dBounds.max };
+        } else if (dBounds.kind === 'aft' && dBounds.min !== null) {
+          estEnd = Math.max(dBounds.min, estEnd);
+          reason = { kind: 'death_aft', year: dBounds.min };
+        }
+
+        const endYear = Math.min(currentYear, Math.round(estEnd));
+        if (endYear < birthAnchor || endYear - birthAnchor > 115) return makeExcluded();
+        return {
+          interval: {
+            personId: p.id,
+            name,
+            startYear: birthAnchor,
+            endYear,
+            status: 'estimated',
+            reason,
+            sex,
+            branchKey,
+            degree,
+          },
+          excludedEntry: null,
+        };
+      }
+
+      // Case C: Death anchor exists, birth missing or one-sided bound (BEF / AFT)
+      if (deathAnchor !== null) {
+        const ref = getRefEstAge(deathAnchor - 68);
+        let estStart = deathAnchor - ref.age;
+        if (ev.earliest !== null) {
+          estStart = Math.min(estStart, ev.earliest - 15);
+        }
+        let reason: LivingEstimateReason = {
+          kind: 'est_birth',
+          age: ref.age,
+          source: ref.source,
+        };
+
+        if (bBounds.kind === 'bef' && bBounds.max !== null) {
+          estStart = Math.min(bBounds.max, estStart);
+          reason = { kind: 'birth_bef', year: bBounds.max };
+        } else if (bBounds.kind === 'aft' && bBounds.min !== null) {
+          estStart = Math.max(bBounds.min, estStart);
+          reason = { kind: 'birth_aft', year: bBounds.min };
+        }
+
+        const startYear = Math.round(estStart);
+        if (startYear > deathAnchor || deathAnchor - startYear > 115) return makeExcluded();
+        return {
+          interval: {
+            personId: p.id,
+            name,
+            startYear,
+            endYear: Math.min(currentYear, deathAnchor),
+            status: 'estimated',
+            reason,
+            sex,
+            branchKey,
+            degree,
+          },
+          excludedEntry: null,
+        };
+      }
+
+      // Safety rule: neither birth nor death anchor (or only one-sided bound without second anchor) -> excluded
+      return makeExcluded();
+    };
+
+    const intervals: ResolvedInterval[] = [];
+    const excludedEntries: LivingPersonEntry[] = [];
+    let verifiedCount = 0;
+    let assumedAliveCount = 0;
+    let estimatedCount = 0;
+
+    for (const p of scopedPersons) {
+      const res = resolvePersonInterval(p);
+      if (res.interval) {
+        intervals.push(res.interval);
+        if (res.interval.status === 'verified') verifiedCount += 1;
+        else if (res.interval.status === 'assumed_alive') assumedAliveCount += 1;
+        else estimatedCount += 1;
+      } else if (res.excludedEntry) {
+        excludedEntries.push(res.excludedEntry);
+      }
+    }
+
+    // Build series metadata according to stackMode
+    const seriesMeta: LivingSeriesMeta[] = [];
+    if (stackMode === 'total') {
+      seriesMeta.push({ key: 'verified', label: 'verified', color: '#2563eb' });
+      if (countMode === 'estimated') {
+        seriesMeta.push({ key: 'estimated', label: 'estimated', color: '#93c5fd', dashed: true });
+      }
+    } else if (stackMode === 'sex') {
+      seriesMeta.push(
+        { key: 'M', label: 'M', color: '#2563eb' },
+        { key: 'F', label: 'F', color: '#ec4899' },
+        { key: 'X', label: 'X', color: '#8b5cf6' },
+        { key: 'U', label: 'U', color: '#94a3b8' }
+      );
+    } else if (stackMode === 'age_group') {
+      seriesMeta.push(
+        { key: 'child', label: 'child', color: '#38bdf8' },
+        { key: 'adult', label: 'adult', color: '#2563eb' },
+        { key: 'senior', label: 'senior', color: '#1e3a8a' }
+      );
+    } else if (stackMode === 'branch' && branchIdx) {
+      for (const br of branchIdx.branches) {
+        seriesMeta.push({
+          key: br.id,
+          label: br.displayName || br.name || br.progenitorName,
+          color: br.color,
+        });
+      }
+      seriesMeta.push({ key: '__unassigned__', label: '__unassigned__', color: '#94a3b8' });
+    }
+
+    const emptyGetters = {
+      getPersonsAtYear: () => ({ personIds: [] as string[], entries: [] as LivingPersonEntry[] }),
+      getStatusBucket: (status: LivingPersonStatus) => {
+        if (status === 'excluded') {
+          return {
+            personIds: excludedEntries.map((e) => e.personId),
+            entries: excludedEntries,
+          };
+        }
+        return { personIds: [] as string[], entries: [] as LivingPersonEntry[] };
+      },
+    };
+
+    if (intervals.length === 0) {
+      return {
+        stepSize,
+        countMode,
+        stackMode,
+        points: [],
+        seriesMeta,
+        peak: null,
+        minYear: null,
+        maxYear: null,
+        counts: {
+          verified: verifiedCount,
+          assumedAlive: assumedAliveCount,
+          estimated: estimatedCount,
+          excluded: excludedEntries.length,
+        },
+        hasBranches,
+        candidates,
+        focus: null,
+        ...emptyGetters,
+      };
+    }
+
+    let minYear = intervals[0].startYear;
+    let maxYear = intervals[0].endYear;
+    for (const iv of intervals) {
+      if (iv.startYear < minYear) minYear = iv.startYear;
+      if (iv.endYear > maxYear) maxYear = iv.endYear;
+    }
+
+    const span = maxYear - minYear + 1;
+    const verifiedDiff = new Int32Array(span + 2);
+    const estimatedDiff = new Int32Array(span + 2);
+    const segDiffs = new Map<string, Int32Array>();
+    for (const sm of seriesMeta) {
+      segDiffs.set(sm.key, new Int32Array(span + 2));
+    }
+
+    const addRange = (arr: Int32Array | undefined, s: number, e: number) => {
+      if (!arr || e < s) return;
+      const si = Math.max(0, s - minYear);
+      const ei = Math.min(span - 1, e - minYear);
+      if (ei < si) return;
+      arr[si] += 1;
+      arr[ei + 1] -= 1;
+    };
+
+    for (const iv of intervals) {
+      if (iv.status === 'estimated') {
+        addRange(estimatedDiff, iv.startYear, iv.endYear);
+      } else {
+        addRange(verifiedDiff, iv.startYear, iv.endYear);
+      }
+
+      if (stackMode === 'total') {
+        addRange(
+          segDiffs.get(iv.status === 'estimated' ? 'estimated' : 'verified'),
+          iv.startYear,
+          iv.endYear
+        );
+      } else if (stackMode === 'sex') {
+        addRange(segDiffs.get(iv.sex), iv.startYear, iv.endYear);
+      } else if (stackMode === 'age_group') {
+        addRange(segDiffs.get('child'), iv.startYear, Math.min(iv.endYear, iv.startYear + 14));
+        if (iv.endYear >= iv.startYear + 15) {
+          addRange(
+            segDiffs.get('adult'),
+            iv.startYear + 15,
+            Math.min(iv.endYear, iv.startYear + 64)
+          );
+        }
+        if (iv.endYear >= iv.startYear + 65) {
+          addRange(segDiffs.get('senior'), iv.startYear + 65, iv.endYear);
+        }
+      } else if (stackMode === 'branch') {
+        addRange(segDiffs.get(iv.branchKey) ?? segDiffs.get('__unassigned__'), iv.startYear, iv.endYear);
+      }
+    }
+
+    // Prefix sums in O(Y)
+    const verifiedAt = new Int32Array(span);
+    const estimatedAt = new Int32Array(span);
+    const segAt = new Map<string, Int32Array>();
+    for (const sm of seriesMeta) {
+      segAt.set(sm.key, new Int32Array(span));
+    }
+
+    let vRun = 0;
+    let eRun = 0;
+    for (let i = 0; i < span; i++) {
+      vRun += verifiedDiff[i];
+      eRun += estimatedDiff[i];
+      verifiedAt[i] = vRun;
+      estimatedAt[i] = eRun;
+    }
+
+    for (const [k, diffArr] of segDiffs.entries()) {
+      const out = segAt.get(k)!;
+      let run = 0;
+      for (let i = 0; i < span; i++) {
+        run += diffArr[i];
+        out[i] = run;
+      }
+    }
+
+    // Sample years according to stepSize
+    const sampleYears: number[] = [];
+    if (stepSize === 1) {
+      for (let y = minYear; y <= maxYear; y++) sampleYears.push(y);
+    } else {
+      const firstAligned = Math.ceil(minYear / stepSize) * stepSize;
+      for (let y = firstAligned; y <= maxYear; y += stepSize) {
+        sampleYears.push(y);
+      }
+      if (sampleYears.length === 0) {
+        sampleYears.push(minYear);
+      }
+    }
+
+    let peak: { year: number; count: number } | null = null;
+    const points: LivingPoint[] = sampleYears.map((y) => {
+      const idx = y - minYear;
+      const v = verifiedAt[idx];
+      const e = estimatedAt[idx];
+      const total = v + e;
+      const segments: Record<string, number> = {};
+      for (const sm of seriesMeta) {
+        segments[sm.key] = segAt.get(sm.key)![idx];
+      }
+      if (!peak || total > peak.count) {
+        peak = { year: y, count: total };
+      }
+      return { year: y, total, verified: v, estimated: e, segments };
+    });
+
+    // Drop empty optional series (e.g. X/U or unused branches) from legend
+    const activeSeriesMeta = seriesMeta.filter((sm) => {
+      if (stackMode === 'total') return true;
+      const arr = segAt.get(sm.key)!;
+      for (let i = 0; i < span; i++) {
+        if (arr[i] > 0) return true;
+      }
+      return false;
+    });
+
+    // Focus person summary
+    let focus: LivingFocusSummary | null = null;
+    if (focusPersonId) {
+      const fp = personById.value.get(focusPersonId);
+      if (fp) {
+        const focusRes = resolvePersonInterval(fp);
+        const fBirth = focusRes.interval?.startYear ?? parsedDatesById.value.get(focusPersonId)?.birth.year ?? null;
+        const fDeath =
+          focusRes.interval?.endYear ??
+          parsedDatesById.value.get(focusPersonId)?.death.year ??
+          (fBirth !== null && fBirth >= currentYear - 100 ? currentYear : null);
+
+        let duringLifeAvg: number | null = null;
+        let duringLifePeak: { year: number; count: number } | null = null;
+        const duringLifePersonIds: string[] = [];
+
+        if (fBirth !== null && fDeath !== null && fDeath >= fBirth) {
+          const focusIntervalIncluded = intervals.some((iv) => iv.personId === focusPersonId);
+          let sum = 0;
+          let yearsCounted = 0;
+          for (let y = fBirth; y <= fDeath; y++) {
+            if (y < minYear || y > maxYear) continue;
+            const idx = y - minYear;
+            const focusAliveHere = focusIntervalIncluded ? 1 : 0;
+            const othersAlive = Math.max(0, verifiedAt[idx] + estimatedAt[idx] - focusAliveHere);
+            sum += othersAlive;
+            yearsCounted += 1;
+            if (!duringLifePeak || othersAlive > duringLifePeak.count) {
+              duringLifePeak = { year: y, count: othersAlive };
+            }
+          }
+          if (yearsCounted > 0) {
+            duringLifeAvg = sum / yearsCounted;
+          }
+          for (const iv of intervals) {
+            if (iv.personId === focusPersonId) continue;
+            if (iv.startYear <= fDeath && iv.endYear >= fBirth) {
+              duringLifePersonIds.push(iv.personId);
+            }
+          }
+        }
+
+        focus = {
+          personId: focusPersonId,
+          name: formatPersonName(fp),
+          birthYear: fBirth,
+          deathYear: fDeath,
+          duringLifeAvg,
+          duringLifePeak,
+          duringLifePersonIds,
+        };
+      }
+    }
+
+    const toEntry = (iv: ResolvedInterval, refYear: number | null): LivingPersonEntry => ({
+      personId: iv.personId,
+      name: iv.name,
+      startYear: iv.startYear,
+      endYear: iv.endYear,
+      ageAtYear: refYear !== null ? Math.max(0, refYear - iv.startYear) : null,
+      status: iv.status,
+      reason: iv.reason,
+      degree: iv.degree,
+      sex: iv.sex,
+      branchKey: iv.branchKey,
+    });
+
+    const getPersonsAtYear = (year: number, segmentKey?: string) => {
+      const entries: LivingPersonEntry[] = [];
+      for (const iv of intervals) {
+        if (year < iv.startYear || year > iv.endYear) continue;
+        if (segmentKey) {
+          if (stackMode === 'total') {
+            const k = iv.status === 'estimated' ? 'estimated' : 'verified';
+            if (k !== segmentKey) continue;
+          } else if (stackMode === 'sex') {
+            if (iv.sex !== segmentKey) continue;
+          } else if (stackMode === 'age_group') {
+            const age = year - iv.startYear;
+            const grp = age < 15 ? 'child' : age < 65 ? 'adult' : 'senior';
+            if (grp !== segmentKey) continue;
+          } else if (stackMode === 'branch') {
+            if (iv.branchKey !== segmentKey) continue;
+          }
+        }
+        entries.push(toEntry(iv, year));
+      }
+      entries.sort((a, b) => (b.ageAtYear ?? -1) - (a.ageAtYear ?? -1) || a.name.localeCompare(b.name));
+      return {
+        personIds: entries.map((e) => e.personId),
+        entries,
+      };
+    };
+
+    const getStatusBucket = (status: LivingPersonStatus) => {
+      if (status === 'excluded') {
+        const sorted = [...excludedEntries].sort((a, b) => a.name.localeCompare(b.name));
+        return { personIds: sorted.map((e) => e.personId), entries: sorted };
+      }
+      const entries = intervals
+        .filter((iv) => iv.status === status)
+        .map((iv) => toEntry(iv, null))
+        .sort((a, b) => (a.startYear ?? 9999) - (b.startYear ?? 9999) || a.name.localeCompare(b.name));
+      return { personIds: entries.map((e) => e.personId), entries };
+    };
+
+    return {
+      stepSize,
+      countMode,
+      stackMode,
+      points,
+      seriesMeta: activeSeriesMeta,
+      peak,
+      minYear,
+      maxYear,
+      counts: {
+        verified: verifiedCount,
+        assumedAlive: assumedAliveCount,
+        estimated: estimatedCount,
+        excluded: excludedEntries.length,
+      },
+      hasBranches,
+      candidates,
+      focus,
+      getPersonsAtYear,
+      getStatusBucket,
+    };
+  });
+
   function resetFilters() {
     filters.value = {
       probandId: 'all',
@@ -1810,6 +2655,12 @@ export function useStatistics(
       givenNameSex: 'all',
       implexPersonId: null,
       datePrecisionField: 'birth',
+      livingStepSize: 10,
+      livingCountMode: 'strict',
+      livingStackMode: 'total',
+      livingFocusPersonId: null,
+      livingMaxDegree: null,
+      livingIncludeSpouses: true,
     };
   }
 
@@ -1824,5 +2675,6 @@ export function useStatistics(
     families,
     namesPlaces,
     qualityStructure,
+    livingPopulation,
   };
 }

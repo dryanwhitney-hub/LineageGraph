@@ -3,6 +3,7 @@ import { ref, watch, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ExportPersonInput } from '../utils/htmlExport';
 import HtmlExportPane from './export/HtmlExportPane.vue';
+import MobileShareExportPane from './export/MobileShareExportPane.vue';
 import DesignImageExportPane from './export/DesignImageExportPane.vue';
 import LatexExportPane from './export/LatexExportPane.vue';
 import GedcomExportPane from './export/GedcomExportPane.vue';
@@ -36,8 +37,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-// Export Modul Tabs (HTML, Stammbaum Design Bild, LaTeX/PDF, CSV, GEDCOM)
-const activeExportModuleTab = ref<'html' | 'design_image' | 'pdf' | 'csv' | 'gedcom'>('html');
+// Export Modul Tabs (Teilen & Mobil, HTML, Stammbaum Design Bild, LaTeX/PDF, CSV, GEDCOM)
+const activeExportModuleTab = ref<'pwa_share' | 'html' | 'design_image' | 'pdf' | 'csv' | 'gedcom'>('pwa_share');
 
 const selectedExportRootId = ref<string>('');
 const exportStartCode = ref<string>('1');
@@ -105,10 +106,19 @@ watch(
         <button
           type="button"
           class="module-tab-btn"
+          :class="{ active: activeExportModuleTab === 'pwa_share' }"
+          @click="activeExportModuleTab = 'pwa_share'"
+        >
+          📱 {{ t('export_tab_mobile_share') }}
+        </button>
+        <button
+          type="button"
+          class="module-tab-btn"
           :class="{ active: activeExportModuleTab === 'html' }"
           @click="activeExportModuleTab = 'html'"
         >
           🌐 {{ t('export_tab_html') }}
+          <span class="legacy-tab-pill">{{ t('export_html_legacy_badge') }}</span>
         </button>
         <button
           type="button"
@@ -145,9 +155,20 @@ watch(
       </nav>
     </header>
 
-    <!-- Modul-Ansicht 1: Interaktiver HTML Stammbaum -->
+    <!-- Modul-Ansicht 0: Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA) -->
+    <MobileShareExportPane
+      v-if="activeExportModuleTab === 'pwa_share'"
+      :persons="persons"
+      :root-ancestors="rootAncestors"
+      :active-proband-id="activeProbandId"
+      v-model:selected-export-root-id="selectedExportRootId"
+      v-model:export-start-code="exportStartCode"
+      @select-proband="id => emit('select-proband', id)"
+    />
+
+    <!-- Modul-Ansicht 1: Interaktiver HTML Stammbaum (Desktop-Archiv) -->
     <HtmlExportPane
-      v-if="activeExportModuleTab === 'html'"
+      v-else-if="activeExportModuleTab === 'html'"
       :persons="persons"
       :root-ancestors="rootAncestors"
       :active-proband-id="activeProbandId"
@@ -266,6 +287,16 @@ watch(
   background: #ffffff;
   color: #1e293b;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.legacy-tab-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
 }
 
 /* Platzhalter für CSV / GEDCOM */
