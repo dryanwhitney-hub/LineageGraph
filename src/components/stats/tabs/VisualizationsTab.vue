@@ -102,6 +102,7 @@ const emit = defineEmits<{
   (e: 'update:forceMode', v: ForceMode): void;
   (e: 'drilldown', payload: { title: string; personIds: string[] }): void;
   (e: 'clear-target-section'): void;
+  (e: 'open-fan-chart', personId: string): void;
 }>();
 
 const { t } = useI18n();
@@ -260,6 +261,16 @@ watch(
             @click="emit('update:sunburstFocusId', null)"
           >
             ↺ {{ t('stats_vis_reset_focus') }}
+          </button>
+
+          <button
+            v-if="sunburstData.root?.personId"
+            type="button"
+            class="mini-btn"
+            :title="t('fanchart_open_from_sunburst_tooltip')"
+            @click="emit('open-fan-chart', sunburstData.root.personId!)"
+          >
+            🪭 {{ t('fanchart_open_from_sunburst_btn') }}
           </button>
         </div>
       </div>

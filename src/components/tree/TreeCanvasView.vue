@@ -48,6 +48,7 @@ export function centerTreeOnPerson(personId: string, pan: Ref<{ x: number; y: nu
 import { ref, computed, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import TreeNode from '../TreeNode.vue';
+import FanChartView from './FanChartView.vue';
 import FreeQueryModal from '../modals/FreeQueryModal.vue';
 import ShortestPathModal from '../modals/ShortestPathModal.vue';
 import {
@@ -76,6 +77,8 @@ const props = defineProps<{
   zoom: number;
   getActiveStartCode: () => string;
   getCode: (person: Person) => string | null;
+  displayMode?: 'tree' | 'fan';
+  fanProbandId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -84,6 +87,9 @@ const emit = defineEmits<{
   'update:selectedPerson': [val: Person | null];
   'update:activeProbandTab': [val: string | null];
   'update:zoom': [val: number];
+  'update:displayMode': [val: 'tree' | 'fan'];
+  'update:fanProbandId': [val: string | null];
+  'open-details': [personId: string];
   'clear-partner-path': [];
   'jump-to': [personId: string];
   'show-partner-path': [personAId: string, personBId: string];
@@ -95,6 +101,27 @@ const { useResolvedBranchIndex } = useLineageBranches();
 const treeSearchQuery = ref<string>('');
 const showBranchJumpMenu = ref<boolean>(false);
 const panRef = toRef(props, 'pan');
+
+const activeDisplayMode = computed<'tree' | 'fan'>(() => props.displayMode ?? 'tree');
+const resolvedFanRootId = computed<string | null>(
+  () =>
+    props.fanProbandId ||
+    props.currentTreeRootId ||
+    props.activeProbandTab ||
+    props.selectedPerson?.id ||
+    null
+);
+
+function setDisplayMode(mode: 'tree' | 'fan') {
+  emit('update:displayMode', mode);
+  if (mode === 'fan' && !props.fanProbandId && resolvedFanRootId.value) {
+    emit('update:fanProbandId', resolvedFanRootId.value);
+  }
+}
+
+function handleFanRootChange(personId: string) {
+  emit('update:fanProbandId', personId);
+}
 
 const resolvedBranchIndex = useResolvedBranchIndex(() => ({
   rootPersonId: props.activeProbandTab,
@@ -382,6 +409,12 @@ const hierarchicalTree = computed<TreeNodeData[]>(() => {
 });
 
 function startFreeTreeWithPerson(person: Person) {
+  if (activeDisplayMode.value === 'fan') {
+    emit('update:fanProbandId', person.id);
+    emit('update:selectedPerson', person);
+    emit('open-details', person.id);
+    return;
+  }
   emit('update:activeProbandTab', null);
   emit('update:freeInitialRootId', person.id);
   emit('update:currentTreeRootId', person.id);
@@ -598,14 +631,42 @@ function toggleSideNode(personId: string, type: 'spouses' | 'parents') {
 
 function handleSearchSelect(personId: string) {
   treeSearchQuery.value = '';
+  if (activeDisplayMode.value === 'fan') {
+    emit('update:fanProbandId', personId);
+    const p = props.persons.find(x => x.id === personId);
+    if (p) emit('update:selectedPerson', p);
+    emit('open-details', personId);
+    return;
+  }
   emit('jump-to', personId);
 }
 </script>
 
 <template>
   <div class="tree-wrapper" @click="showBranchJumpMenu = false">
-    <div class="tree-tools" @mousedown.stop v-if="activeProbandTab || currentTreeRootId">
+    <div
+      class="tree-tools"
+      @mousedown.stop
+      v-if="activeProbandTab || currentTreeRootId || (activeDisplayMode === 'fan' && resolvedFanRootId)"
+    >
       <div class="tree-tools-left">
+        <div class="display-mode-toggle" role="group" :aria-label="t('fanchart_mode_toggle_aria')">
+          <button
+            type="button"
+            :class="{ active: activeDisplayMode === 'tree' }"
+            @click="setDisplayMode('tree')"
+          >
+            🌳 {{ t('fanchart_mode_tree') }}
+          </button>
+          <button
+            type="button"
+            :class="{ active: activeDisplayMode === 'fan' }"
+            @click="setDisplayMode('fan')"
+          >
+            🪭 {{ t('fanchart_mode_fan') }}
+          </button>
+        </div>
+
         <div class="tree-search-wrapper">
           <input
             v-model="treeSearchQuery"
@@ -628,7 +689,7 @@ function handleSearchSelect(personId: string) {
         </div>
 
         <div
-          v-if="activeProbandTab && availableBranches.length > 0"
+          v-if="activeDisplayMode === 'tree' && activeProbandTab && availableBranches.length > 0"
           class="branch-jump-wrapper"
           @click.stop
         >
@@ -666,7 +727,7 @@ function handleSearchSelect(personId: string) {
         </div>
 
         <button
-          v-if="!activeProbandTab && currentTreeRootId"
+          v-if="activeDisplayMode === 'tree' && !activeProbandTab && currentTreeRootId"
           class="btn-new-free-query"
           @click="resetFreeTreeQuery"
         >
@@ -675,6 +736,7 @@ function handleSearchSelect(personId: string) {
       </div>
 
       <ShortestPathModal
+        v-if="activeDisplayMode === 'tree'"
         mode="banner"
         :active-partner-path="activePartnerPath"
         :selected-person-id="selectedPerson?.id || ''"
@@ -684,9 +746,21 @@ function handleSearchSelect(personId: string) {
       />
     </div>
 
+    <!-- Fächertafel-Modus -->
+    <FanChartView
+      v-if="activeDisplayMode === 'fan' && resolvedFanRootId"
+      :persons="persons"
+      :root-person-id="resolvedFanRootId"
+      :selected-person-id="selectedPerson?.id || ''"
+      :active-proband-id="activeProbandTab"
+      @update:root-person-id="handleFanRootChange"
+      @select-person="p => emit('update:selectedPerson', p)"
+      @open-details="pid => emit('open-details', pid)"
+    />
+
     <!-- Freie Ansicht: Initiale Abfragemaske (leer beginnend ohne ausgewählte Startperson) -->
     <FreeQueryModal
-      v-if="!activeProbandTab && !currentTreeRootId"
+      v-else-if="!activeProbandTab && !currentTreeRootId && !(activeDisplayMode === 'fan' && resolvedFanRootId)"
       :persons="persons"
       @select-person="startFreeTreeWithPerson"
     />
@@ -775,6 +849,33 @@ function handleSearchSelect(personId: string) {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+.display-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+.display-mode-toggle button {
+  padding: 0.3rem 0.62rem;
+  background: transparent;
+  color: #334155;
+  border: none;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.display-mode-toggle button:hover:not(.active) {
+  background: #e2e8f0;
+}
+.display-mode-toggle button.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
 }
 .tree-search-wrapper {
   position: relative;

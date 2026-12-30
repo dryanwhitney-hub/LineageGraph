@@ -78,6 +78,8 @@ watch(currentView, newView => {
 });
 const currentTreeRootId = ref<string | null>(null);
 const freeInitialRootId = ref<string | null>(null);
+const treeDisplayMode = ref<'tree' | 'fan'>('tree');
+const fanProbandId = ref<string | null>(null);
 const showSettings = ref<boolean>(false);
 const activeSettingsTab = ref<SettingsTab>('general');
 const isDetailsOpen = ref<boolean>(true);
@@ -214,6 +216,7 @@ const {
     clearPartnerPath();
     currentTreeRootId.value = null;
     freeInitialRootId.value = null;
+    fanProbandId.value = null;
     expandedNodes.value.clear();
     expandedSideNodes.value.clear();
     expandedFromChildMap.value.clear();
@@ -260,6 +263,7 @@ function setProbandTab(personId: string | null) {
   zoom.value = 1;
   currentTreeRootId.value = null;
   freeInitialRootId.value = null;
+  fanProbandId.value = personId;
   expandedNodes.value.clear();
   expandedSideNodes.value.clear();
   expandedFromChildMap.value.clear();
@@ -333,7 +337,27 @@ const {
 );
 
 function onResearchNavigateTree(personId: string) {
+  treeDisplayMode.value = 'tree';
   jumpToTreePerson(personId);
+  isDetailsOpen.value = true;
+}
+
+function openFanChartForPerson(personId: string) {
+  fanProbandId.value = personId;
+  treeDisplayMode.value = 'fan';
+  currentView.value = 'tree';
+  const p = persons.value.find(x => x.id === personId);
+  if (p) {
+    selectedPerson.value = p;
+  }
+  isDetailsOpen.value = true;
+}
+
+function handleOpenDetailsForPerson(personId: string) {
+  const p = persons.value.find(x => x.id === personId);
+  if (p && selectedPerson.value?.id !== p.id) {
+    selectedPerson.value = p;
+  }
   isDetailsOpen.value = true;
 }
 
@@ -1297,6 +1321,8 @@ onUnmounted(() => {
         v-model:active-proband-tab="activeProbandTab"
         v-model:current-tree-root-id="currentTreeRootId"
         v-model:free-initial-root-id="freeInitialRootId"
+        v-model:display-mode="treeDisplayMode"
+        v-model:fan-proband-id="fanProbandId"
         :expanded-nodes="expandedNodes"
         :expanded-side-nodes="expandedSideNodes"
         :expanded-from-child-map="expandedFromChildMap"
@@ -1307,6 +1333,7 @@ onUnmounted(() => {
         v-model:zoom="zoom"
         :get-code="getCode"
         :get-active-start-code="getActiveStartCode"
+        @open-details="handleOpenDetailsForPerson"
         @jump-to="jumpToTreePerson"
         @clear-partner-path="clearPartnerPath"
         @show-partner-path="showPartnerPath"
@@ -1422,6 +1449,7 @@ onUnmounted(() => {
           isDetailsOpen = true;
           currentView = 'table';
         }"
+        @open-fan-chart="openFanChartForPerson"
       />
 
       <!-- Rechte Spalte: Detail-Drawer (nur in Tabelle & Stammbaum-Ansicht) -->
@@ -1459,6 +1487,7 @@ onUnmounted(() => {
         :active-proband-id="activeProbandTab"
         :root-ancestors="rootAncestors"
         @select-proband="pid => setProbandTab(pid)"
+        @open-fan-chart="openFanChartForPerson"
         @update-root-metadata="payload => updateRootAncestorMetadata(payload)"
         @save-changes="saveChanges"
         @save-parents="savePersonParents"

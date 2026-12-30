@@ -20,6 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'select-person', person: Person): void;
   (e: 'open-in-table', person: Person): void;
+  (e: 'open-fan-chart', personId: string): void;
 }>();
 
 const { t } = useI18n();
@@ -348,6 +349,7 @@ function formatRootLabel(r: RootAncestorConfig): string {
           :target-section="visualTargetSection"
           @drilldown="openDrilldown"
           @clear-target-section="visualTargetSection = null"
+          @open-fan-chart="pid => emit('open-fan-chart', pid)"
         />
       </div>
     </div>

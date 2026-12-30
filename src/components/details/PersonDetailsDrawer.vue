@@ -77,6 +77,7 @@ const emit = defineEmits<{
   'delete-person': [personId: string];
   'merge-person': [personId: string];
   'select-proband': [personId: string];
+  'open-fan-chart': [personId: string];
   'update-root-metadata': [payload: { personId: string; name: string; shortCode?: string; color?: string; notes?: string }];
   'refresh-details': [];
 }>();
@@ -873,14 +874,24 @@ function handleRemoveChild(childId: string) {
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          class="btn-drawer-close"
-          :data-tooltip="t('details_collapse_tooltip')"
-          @click="emit('update:isDetailsOpen', false)"
-        >
-          ✕
-        </button>
+        <div class="details-header-actions">
+          <button
+            type="button"
+            class="btn-drawer-fanchart"
+            :data-tooltip="t('fanchart_open_for_person_tooltip')"
+            @click="emit('open-fan-chart', selectedPerson.id)"
+          >
+            🪭 {{ t('fanchart_drawer_btn') }}
+          </button>
+          <button
+            type="button"
+            class="btn-drawer-close"
+            :data-tooltip="t('details_collapse_tooltip')"
+            @click="emit('update:isDetailsOpen', false)"
+          >
+            ✕
+          </button>
+        </div>
       </div>
 
       <!-- Schreibschutz-Banner bei GEDCOM RESN = LOCKED -->
@@ -2402,6 +2413,28 @@ function handleRemoveChild(childId: string) {
   font-family: monospace;
 }
 
+.details-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.btn-drawer-fanchart {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.btn-drawer-fanchart:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
 .btn-drawer-close {
   background: transparent;
   color: #64748b;
