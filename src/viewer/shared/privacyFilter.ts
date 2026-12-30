@@ -63,7 +63,7 @@ function filterSpouse(
   const fallbackYear = marriageYear ? marriageYear - 25 : partnerBirthYear;
   const living = isPotentiallyLiving(
     sp.birth_date,
-    null,
+    sp.baptism_date,
     sp.death_date,
     sp.death_place,
     referenceYear,
@@ -77,21 +77,29 @@ function filterSpouse(
     return {
       ...sp,
       name: redactedLabel,
+      first_name: redactedLabel,
+      last_name: '',
       marriage_date: '',
       marriage_place: '',
       divorce_date: '',
       separation_date: '',
       birth_date: '',
       birth_place: '',
+      baptism_date: '',
+      baptism_place: '',
       death_date: '',
       death_place: '',
+      occupation: '',
+      religion: '',
+      residence: '',
+      notes: '',
       father: '',
       mother: '',
       implex_name: sp.implex_code ? redactedLabel : '',
     };
   }
 
-  // living_minimal: keep name & partnership link, strip sensitive dates/places
+  // living_minimal: keep name, partner_code & partnership link, strip sensitive dates/places/attributes
   return {
     ...sp,
     marriage_date: '',
@@ -100,6 +108,12 @@ function filterSpouse(
     separation_date: '',
     birth_date: '',
     birth_place: '',
+    baptism_date: '',
+    baptism_place: '',
+    occupation: '',
+    religion: '',
+    residence: '',
+    notes: '',
     father: '',
     mother: '',
   };
@@ -195,8 +209,36 @@ export function applyPrivacyFilter(
     };
   }
 
+  const filteredRoot = cloneAndFilter(rootNode, null);
+
+  // Sync linked_children (implex references) with the already-filtered tree nodes
+  const filteredByCode = new Map<string, ExportTreeNode>();
+  const indexFiltered = (n: ExportTreeNode) => {
+    if (n.henry_code) filteredByCode.set(n.henry_code, n);
+    for (const c of n.children || []) indexFiltered(c);
+  };
+  indexFiltered(filteredRoot);
+
+  const syncLinkedChildren = (n: ExportTreeNode) => {
+    if (n.linked_children && n.linked_children.length > 0) {
+      n.linked_children = n.linked_children.map(lc => {
+        const targetNode = filteredByCode.get(lc.henry_code);
+        const viaNode = lc.via_parent_code ? filteredByCode.get(lc.via_parent_code) : undefined;
+        return {
+          ...lc,
+          name: targetNode ? targetNode.name : lc.name,
+          birth_date: targetNode ? targetNode.birth_date : lc.birth_date,
+          death_date: targetNode ? targetNode.death_date : lc.death_date,
+          via_parent_name: viaNode ? viaNode.name : lc.via_parent_name,
+        };
+      });
+    }
+    for (const c of n.children || []) syncLinkedChildren(c);
+  };
+  syncLinkedChildren(filteredRoot);
+
   return {
-    rootNode: cloneAndFilter(rootNode, null),
+    rootNode: filteredRoot,
     filteredLivingCount,
     potentiallyLivingCount,
     totalNodes,

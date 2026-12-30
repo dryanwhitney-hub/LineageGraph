@@ -11,7 +11,7 @@ import {
   decryptLgviewWithKey,
 } from './shared/lgviewFormat';
 import { localizeViewerDate, formatIsoDateForLocale } from './shared/dateFormat';
-import { findRelationship, type RelationshipResult } from './shared/relationshipFinder';
+import { findRelationship, resolveIdentity, type RelationshipResult } from './shared/relationshipFinder';
 import { VIEWER_LOCALES, viewerT, type ViewerLocale } from './shared/viewerI18n';
 import {
   listStoredTrees,
@@ -105,6 +105,12 @@ const isMobileMenuOpen = ref<boolean>(false);
 const isSidebarOpen = ref<boolean>(true);
 const isMobileDrawerOpen = ref<boolean>(false);
 const selectedNodeData = ref<ExportTreeNode | null>(null);
+const selectedSpouseContext = ref<{
+  anchorNode: ExportTreeNode;
+  spouse: ExportSpouseNode;
+  spouseIdx: number;
+  code: string;
+} | null>(null);
 const highlightedSpouseIdx = ref<number | null>(null);
 const highlightedPathCodes = ref<Set<string>>(new Set());
 
@@ -202,83 +208,370 @@ const allFlatData = computed<ExportTreeNode[]>(() => {
   return res;
 });
 
-const myPersonNode = computed<ExportTreeNode | null>(() => {
-  if (!myHenryCode.value) return null;
-  return allFlatData.value.find(n => n.henry_code === myHenryCode.value) || null;
+const allFlatByCode = computed<Map<string, ExportTreeNode>>(() => {
+  const map = new Map<string, ExportTreeNode>();
+  for (const n of allFlatData.value) {
+    if (n.henry_code) map.set(n.henry_code, n);
+  }
+  return map;
+});
+
+interface ParentDisplayRef {
+  code: string;
+  name: string;
+  isInTree: boolean;
+}
+
+function parseParentRef(raw: string | undefined): ParentDisplayRef | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/^(.*?)\s*\[([^\]]+)\]\s*$/);
+  if (match) {
+    const code = match[2].trim();
+    const target = allFlatByCode.value.get(code);
+    if (target) {
+      return {
+        code: target.henry_code,
+        name: target.name,
+        isInTree: true,
+      };
+    }
+    const cleanName = match[1].trim();
+    if (cleanName) {
+      return { code: '', name: cleanName, isInTree: false };
+    }
+  }
+  return { code: '', name: trimmed, isInTree: false };
+}
+
+const selectedFatherRef = computed<ParentDisplayRef | null>(() =>
+  parseParentRef(selectedNodeData.value?.father)
+);
+
+const selectedMotherRef = computed<ParentDisplayRef | null>(() =>
+  parseParentRef(selectedNodeData.value?.mother)
+);
+
+interface SidebarChildItem {
+  henry_code: string;
+  name: string;
+  birth_date: string;
+  death_date: string;
+  isLinked: boolean;
+  via_parent_code: string;
+  via_parent_name: string;
+}
+
+function getSpouseDisplayCode(anchorCode: string, sp: ExportSpouseNode, idx: number): string {
+  return (sp.partner_code || '').trim() || `${anchorCode}-${sp.order || idx + 1}`;
+}
+
+interface SpouseEntry {
+  anchorNode: ExportTreeNode;
+  spouse: ExportSpouseNode;
+  spouseIdx: number;
+  code: string;
+  canonicalCode: string;
+  isImplex: boolean;
+}
+
+const allSpouseEntries = computed<SpouseEntry[]>(() => {
+  const res: SpouseEntry[] = [];
+  for (const n of allFlatData.value) {
+    if (!n.henry_code || !n.spouses) continue;
+    n.spouses.forEach((sp, idx) => {
+      const code = getSpouseDisplayCode(n.henry_code, sp, idx);
+      const implexCode = (sp.implex_code || '').trim();
+      const isImplex = Boolean(implexCode && allFlatByCode.value.has(implexCode));
+      res.push({
+        anchorNode: n,
+        spouse: sp,
+        spouseIdx: idx,
+        code,
+        canonicalCode: isImplex ? implexCode : code,
+        isImplex,
+      });
+    });
+  }
+  return res;
+});
+
+const implexAliasesByTargetCode = computed<Map<string, string[]>>(() => {
+  const map = new Map<string, string[]>();
+  for (const e of allSpouseEntries.value) {
+    if (!e.isImplex) continue;
+    const list = map.get(e.canonicalCode) || [];
+    if (!list.includes(e.code)) list.push(e.code);
+    map.set(e.canonicalCode, list);
+  }
+  return map;
+});
+
+interface IdentityChoice {
+  kind: 'person' | 'spouse';
+  code: string;
+  name: string;
+  birth_date: string;
+  death_date: string;
+  birth_place: string;
+  marriage_place?: string;
+  is_unmarried?: boolean;
+  anchorCode?: string;
+  anchorName?: string;
+  aliasCodes: string[];
+}
+
+const allIdentityChoices = computed<IdentityChoice[]>(() => {
+  const choices: IdentityChoice[] = [];
+  for (const n of allFlatData.value) {
+    choices.push({
+      kind: 'person',
+      code: n.henry_code,
+      name: n.name,
+      birth_date: n.birth_date || '',
+      death_date: n.death_date || '',
+      birth_place: n.birth_place || '',
+      aliasCodes: implexAliasesByTargetCode.value.get(n.henry_code) || [],
+    });
+  }
+  for (const e of allSpouseEntries.value) {
+    if (e.isImplex) continue; // Implex partners use their own Henry code as primary identity
+    choices.push({
+      kind: 'spouse',
+      code: e.code,
+      name: e.spouse.name,
+      birth_date: e.spouse.birth_date || '',
+      death_date: e.spouse.death_date || '',
+      birth_place: e.spouse.birth_place || '',
+      marriage_place: e.spouse.marriage_place || '',
+      is_unmarried: Boolean(e.spouse.is_unmarried),
+      anchorCode: e.anchorNode.henry_code,
+      anchorName: e.anchorNode.name,
+      aliasCodes: [],
+    });
+  }
+  return choices;
+});
+
+const identityChoiceByCode = computed<Map<string, IdentityChoice>>(() => {
+  const map = new Map<string, IdentityChoice>();
+  for (const c of allIdentityChoices.value) {
+    map.set(c.code, c);
+  }
+  return map;
+});
+
+const myIdentityInfo = computed<{ code: string; name: string; kind: 'person' | 'spouse'; anchorCode: string } | null>(() => {
+  const root = activePayload.value?.rootNode;
+  if (!root || !myHenryCode.value) return null;
+  const resolved = resolveIdentity(root, myHenryCode.value);
+  if (!resolved) return null;
+  if (resolved.kind === 'person') {
+    return { code: resolved.code, name: resolved.node.name, kind: 'person', anchorCode: resolved.code };
+  }
+  return {
+    code: resolved.code,
+    name: resolved.spouse.name,
+    kind: 'spouse',
+    anchorCode: resolved.anchorNode.henry_code,
+  };
+});
+
+const activeSelectedCode = computed<string>(() => {
+  if (selectedSpouseContext.value) return selectedSpouseContext.value.code;
+  return selectedNodeData.value?.henry_code || '';
+});
+
+const selectedSpouseFatherRef = computed<ParentDisplayRef | null>(() =>
+  parseParentRef(selectedSpouseContext.value?.spouse.father)
+);
+
+const selectedSpouseMotherRef = computed<ParentDisplayRef | null>(() =>
+  parseParentRef(selectedSpouseContext.value?.spouse.mother)
+);
+
+function buildAllChildrenForNode(node: ExportTreeNode | null): SidebarChildItem[] {
+  if (!node) return [];
+  const items: SidebarChildItem[] = [];
+  const seenCodes = new Set<string>();
+
+  for (const ch of node.children || []) {
+    if (!ch.henry_code || seenCodes.has(ch.henry_code)) continue;
+    seenCodes.add(ch.henry_code);
+    items.push({
+      henry_code: ch.henry_code,
+      name: ch.name,
+      birth_date: ch.birth_date || '',
+      death_date: ch.death_date || '',
+      isLinked: false,
+      via_parent_code: '',
+      via_parent_name: '',
+    });
+  }
+
+  if (node.linked_children && node.linked_children.length > 0) {
+    for (const lc of node.linked_children) {
+      if (!lc.henry_code || seenCodes.has(lc.henry_code)) continue;
+      seenCodes.add(lc.henry_code);
+      items.push({
+        henry_code: lc.henry_code,
+        name: lc.name,
+        birth_date: lc.birth_date || '',
+        death_date: lc.death_date || '',
+        isLinked: true,
+        via_parent_code: lc.via_parent_code || '',
+        via_parent_name: lc.via_parent_name || '',
+      });
+    }
+  } else if (node.henry_code) {
+    const codeToken = `[${node.henry_code}]`;
+    const parentByChildCode = new Map<string, ExportTreeNode>();
+    const indexParents = (n: ExportTreeNode) => {
+      for (const c of n.children || []) {
+        if (c.henry_code) parentByChildCode.set(c.henry_code, n);
+        indexParents(c);
+      }
+    };
+    if (activePayload.value?.rootNode) {
+      indexParents(activePayload.value.rootNode);
+    }
+    for (const candidate of allFlatData.value) {
+      if (!candidate.henry_code || seenCodes.has(candidate.henry_code)) continue;
+      if (candidate.henry_code === node.henry_code) continue;
+      const matchesParent =
+        (candidate.mother && candidate.mother.includes(codeToken)) ||
+        (candidate.father && candidate.father.includes(codeToken));
+      if (!matchesParent) continue;
+      seenCodes.add(candidate.henry_code);
+      const viaParent = parentByChildCode.get(candidate.henry_code);
+      items.push({
+        henry_code: candidate.henry_code,
+        name: candidate.name,
+        birth_date: candidate.birth_date || '',
+        death_date: candidate.death_date || '',
+        isLinked: true,
+        via_parent_code: viaParent?.henry_code || '',
+        via_parent_name: viaParent?.name || '',
+      });
+    }
+  }
+
+  return items;
+}
+
+const selectedNodeAllChildren = computed<SidebarChildItem[]>(() =>
+  buildAllChildrenForNode(selectedNodeData.value)
+);
+
+const selectedSpouseSharedChildren = computed<SidebarChildItem[]>(() => {
+  const ctx = selectedSpouseContext.value;
+  if (!ctx) return [];
+  const allAnchorChildren = buildAllChildrenForNode(ctx.anchorNode);
+  const shared = ctx.spouse.shared_child_codes;
+  if (shared && shared.length > 0) {
+    const sharedSet = new Set(shared);
+    return allAnchorChildren.filter(c => sharedSet.has(c.henry_code));
+  }
+  if (shared && shared.length === 0) {
+    return [];
+  }
+  // Fallback for older .lgview exports without shared_child_codes:
+  // only show all children if anchor has exactly 1 partner
+  return (ctx.anchorNode.spouses?.length || 0) === 1 ? allAnchorChildren : [];
 });
 
 const quickRelToSelected = computed<RelationshipResult | null>(() => {
   const root = activePayload.value?.rootNode;
-  if (!root || !myHenryCode.value || !selectedNodeData.value?.henry_code) return null;
-  if (myHenryCode.value === selectedNodeData.value.henry_code) return null;
-  return findRelationship(root, myHenryCode.value, selectedNodeData.value.henry_code, currentLang.value);
+  const targetCode = activeSelectedCode.value;
+  if (!root || !myHenryCode.value || !targetCode) return null;
+  if (myIdentityInfo.value?.code === targetCode) return null;
+  return findRelationship(root, myHenryCode.value, targetCode, currentLang.value);
 });
 
 const searchMatches = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  if (q.length < 2) return [];
+  const cleanQ = q.replace(/[\[\]]/g, '').trim();
+  if (q.length < 2 && cleanQ.length < 1) return [];
   const personHits: Array<{ kind: 'person'; node: ExportTreeNode }> = [];
-  const spouseHits: Array<{ kind: 'spouse'; node: ExportTreeNode; spouse: ExportSpouseNode; spouseIdx: number }> = [];
+  const spouseHits: Array<{
+    kind: 'spouse';
+    node: ExportTreeNode;
+    spouse: ExportSpouseNode;
+    spouseIdx: number;
+    code: string;
+    canonicalCode: string;
+  }> = [];
   for (const n of allFlatData.value) {
+    const aliases = implexAliasesByTargetCode.value.get(n.henry_code) || [];
+    const aliasMatch = aliases.some(a => a.toLowerCase().includes(cleanQ));
     if (
       n.name.toLowerCase().includes(q) ||
-      n.henry_code.toLowerCase().includes(q) ||
+      n.henry_code.toLowerCase().includes(cleanQ) ||
+      aliasMatch ||
       (n.birth_place && n.birth_place.toLowerCase().includes(q))
     ) {
       personHits.push({ kind: 'person', node: n });
     }
     (n.spouses || []).forEach((sp, idx) => {
+      const code = getSpouseDisplayCode(n.henry_code, sp, idx);
+      const implexCode = (sp.implex_code || '').trim();
+      const canonicalCode = implexCode && allFlatByCode.value.has(implexCode) ? implexCode : code;
       if (
         (sp.name && sp.name.toLowerCase().includes(q)) ||
+        code.toLowerCase().includes(cleanQ) ||
+        (implexCode && implexCode.toLowerCase().includes(cleanQ)) ||
         (sp.birth_place && sp.birth_place.toLowerCase().includes(q)) ||
         (sp.marriage_place && sp.marriage_place.toLowerCase().includes(q))
       ) {
-        spouseHits.push({ kind: 'spouse', node: n, spouse: sp, spouseIdx: idx });
+        spouseHits.push({ kind: 'spouse', node: n, spouse: sp, spouseIdx: idx, code, canonicalCode });
       }
     });
   }
   return [...personHits, ...spouseHits].slice(0, 25);
 });
 
-function formatPersonChoice(n: ExportTreeNode): string {
-  return `[${n.henry_code}] ${n.name}`;
+function formatIdentityChoice(c: { code: string; name: string }): string {
+  return `[${c.code}] ${c.name}`;
 }
 
-function filterPersonsByQuery(qRaw: string, currentSelectedLabel?: string): ExportTreeNode[] {
+function filterIdentitiesByQuery(qRaw: string, currentSelectedLabel?: string): IdentityChoice[] {
   const q = qRaw.trim().toLowerCase();
+  const cleanQ = q.replace(/[\[\]]/g, '').trim();
   if (!q || (currentSelectedLabel && q === currentSelectedLabel.trim().toLowerCase())) {
-    return allFlatData.value.slice(0, 40);
+    return allIdentityChoices.value.slice(0, 50);
   }
-  return allFlatData.value
+  return allIdentityChoices.value
     .filter(
-      n =>
-        n.name.toLowerCase().includes(q) ||
-        n.henry_code.toLowerCase().includes(q) ||
-        formatPersonChoice(n).toLowerCase().includes(q) ||
-        (n.birth_date && n.birth_date.toLowerCase().includes(q)) ||
-        (n.birth_place && n.birth_place.toLowerCase().includes(q))
+      c =>
+        c.name.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(cleanQ) ||
+        c.aliasCodes.some(a => a.toLowerCase().includes(cleanQ)) ||
+        formatIdentityChoice(c).toLowerCase().includes(q) ||
+        (c.birth_date && c.birth_date.toLowerCase().includes(q)) ||
+        (c.birth_place && c.birth_place.toLowerCase().includes(q)) ||
+        (c.marriage_place && c.marriage_place.toLowerCase().includes(q))
     )
-    .slice(0, 40);
+    .slice(0, 50);
 }
 
-const relFromSelectedNode = computed<ExportTreeNode | null>(
-  () => allFlatData.value.find(n => n.henry_code === relFromCode.value) || null
+const relFromSelectedChoice = computed<IdentityChoice | null>(
+  () => identityChoiceByCode.value.get(relFromCode.value) || null
 );
-const relToSelectedNode = computed<ExportTreeNode | null>(
-  () => allFlatData.value.find(n => n.henry_code === relToCode.value) || null
+const relToSelectedChoice = computed<IdentityChoice | null>(
+  () => identityChoiceByCode.value.get(relToCode.value) || null
 );
 
-const myStartFiltered = computed(() => filterPersonsByQuery(myStartQuery.value));
+const myStartFiltered = computed(() => filterIdentitiesByQuery(myStartQuery.value));
 const relFromFiltered = computed(() =>
-  filterPersonsByQuery(
+  filterIdentitiesByQuery(
     relSearchFrom.value,
-    relFromSelectedNode.value ? formatPersonChoice(relFromSelectedNode.value) : undefined
+    relFromSelectedChoice.value ? formatIdentityChoice(relFromSelectedChoice.value) : undefined
   )
 );
 const relToFiltered = computed(() =>
-  filterPersonsByQuery(
+  filterIdentitiesByQuery(
     relSearchTo.value,
-    relToSelectedNode.value ? formatPersonChoice(relToSelectedNode.value) : undefined
+    relToSelectedChoice.value ? formatIdentityChoice(relToSelectedChoice.value) : undefined
   )
 );
 
@@ -439,6 +732,7 @@ async function switchTreeView() {
   unlockError.value = '';
   activePayload.value = null;
   selectedNodeData.value = null;
+  selectedSpouseContext.value = null;
   highlightedPathCodes.value = new Set();
   d3Root = null;
   d3Selected = null;
@@ -459,6 +753,7 @@ async function onTreeSelectChange(event: Event) {
   if (activeTreeId.value !== targetId) {
     activePayload.value = null;
     selectedNodeData.value = null;
+    selectedSpouseContext.value = null;
     highlightedPathCodes.value = new Set();
     d3Root = null;
     d3Selected = null;
@@ -474,6 +769,7 @@ async function lockViewer() {
   unlockError.value = '';
   activePayload.value = null;
   selectedNodeData.value = null;
+  selectedSpouseContext.value = null;
   highlightedPathCodes.value = new Set();
   d3Root = null;
   d3Selected = null;
@@ -492,26 +788,68 @@ function fitBackgroundImage() {
 }
 
 // --- D3 Tree Rendering ---
-function extractDatesLine(data: ExportTreeNode): string {
+function extractDatesLine(data: { birth_date?: string; death_date?: string }): string {
   const b = data.birth_date ? `* ${localizeViewerDate(data.birth_date, currentLang.value)}` : '';
   const d = data.death_date ? `† ${localizeViewerDate(data.death_date, currentLang.value)}` : '';
   if (b && d) return `${b}, ${d}`;
   return b || d;
 }
 
+function formatDivorceOrSeparationText(
+  rawDate: string | undefined,
+  fallbackKey: 'divorced' | 'separated'
+): string {
+  const clean = (rawDate || '').trim();
+  if (!clean) return '';
+  if (clean.toUpperCase() === 'Y') return t(fallbackKey);
+  return localizeViewerDate(clean, currentLang.value);
+}
+
+function hasSpouseRelationshipMeta(sp: ExportSpouseNode): boolean {
+  if (sp.is_unmarried) {
+    return Boolean(sp.separation_date && sp.separation_date.trim());
+  }
+  return Boolean(
+    (sp.marriage_date && sp.marriage_date.trim()) ||
+    (sp.marriage_place && sp.marriage_place.trim()) ||
+    (sp.divorce_date && sp.divorce_date.trim())
+  );
+}
+
+function hasSpouseVitalMeta(sp: ExportSpouseNode): boolean {
+  return Boolean(
+    (sp.birth_date && sp.birth_date.trim()) ||
+    (sp.birth_place && sp.birth_place.trim()) ||
+    (sp.death_date && sp.death_date.trim()) ||
+    (sp.death_place && sp.death_place.trim())
+  );
+}
+
 function getSpouseLines(data: ExportTreeNode): string[] {
   if (!showSpouses.value || !data.spouses || data.spouses.length === 0) return [];
   return data.spouses.map((sp, idx) => {
     const prefix = data.spouses.length > 1 ? `(${idx + 1}) ` : '';
-    const symbol = sp.is_unmarried ? '⚯' : (sp.divorce_date ? '⚮' : '⚭');
+    const statusSymbol = sp.is_unmarried ? '⚯' : (sp.divorce_date ? '⚮' : '⚭');
     const parts: string[] = [];
-    if (sp.marriage_date) {
-      parts.push(`${symbol} ${localizeViewerDate(sp.marriage_date, currentLang.value)}`);
+
+    if (!sp.is_unmarried) {
+      if (sp.marriage_date) {
+        parts.push(`⚭ ${localizeViewerDate(sp.marriage_date, currentLang.value)}`);
+      }
+      if (sp.divorce_date) {
+        const divText = formatDivorceOrSeparationText(sp.divorce_date, 'divorced');
+        if (divText) parts.push(`⚮ ${divText}`);
+      }
+    } else if (sp.separation_date) {
+      const sepText = formatDivorceOrSeparationText(sp.separation_date, 'separated');
+      if (sepText) parts.push(`⚮ ${sepText}`);
     }
+
     if (sp.death_date) {
       parts.push(`† ${localizeViewerDate(sp.death_date, currentLang.value)}`);
     }
-    return `${prefix}${symbol} ${sp.name}${parts.length ? ` (${parts.join(', ')})` : ''}`;
+
+    return `${prefix}${statusSymbol} ${sp.name}${parts.length ? ` (${parts.join(', ')})` : ''}`;
   });
 }
 
@@ -700,6 +1038,7 @@ function applyMyStartView(target: D3TreeNode) {
   }
   d3Selected = target;
   selectedNodeData.value = target.data;
+  selectedSpouseContext.value = null;
   highlightedSpouseIdx.value = null;
   updateD3Tree(d3Root);
   centerOnNodeWithNeighbors(target);
@@ -804,15 +1143,42 @@ function updateD3Tree(source?: D3TreeNode) {
     const spLines = getSpouseLines(d.data);
     const startY = dateStr ? 23 : 10;
     const spG = g.select<SVGGElement>('g.viewer-spouses-g');
-    const spSel = spG.selectAll<SVGTextElement, string>('text.viewer-node-spouse').data(spLines);
+    const spSel = spG
+      .selectAll<SVGTextElement, { line: string; idx: number }>('text.viewer-node-spouse')
+      .data(spLines.map((line, idx) => ({ line, idx })));
     spSel
       .enter()
       .append('text')
       .attr('class', 'viewer-node-spouse')
       .merge(spSel)
       .attr('x', 12)
-      .attr('y', (_s, idx) => startY + idx * 14)
-      .text(s => s);
+      .attr('y', item => startY + item.idx * 14)
+      .text(item => {
+        const spObj = d.data.spouses?.[item.idx];
+        const spCode = spObj ? getSpouseDisplayCode(d.data.henry_code, spObj, item.idx) : '';
+        const isMeSpouse = Boolean(spCode && spCode === myIdentityInfo.value?.code && myIdentityInfo.value?.kind === 'spouse');
+        return isMeSpouse ? `★ ${item.line}` : item.line;
+      })
+      .attr('font-weight', item => {
+        const spObj = d.data.spouses?.[item.idx];
+        const spCode = spObj ? getSpouseDisplayCode(d.data.henry_code, spObj, item.idx) : '';
+        const isSelSpouse = Boolean(selectedSpouseContext.value && selectedSpouseContext.value.code === spCode);
+        const isMeSpouse = Boolean(spCode && spCode === myIdentityInfo.value?.code && myIdentityInfo.value?.kind === 'spouse');
+        return isSelSpouse || isMeSpouse ? '700' : '400';
+      })
+      .attr('fill', item => {
+        const spObj = d.data.spouses?.[item.idx];
+        const spCode = spObj ? getSpouseDisplayCode(d.data.henry_code, spObj, item.idx) : '';
+        if (selectedSpouseContext.value && selectedSpouseContext.value.code === spCode) return '#dc2626';
+        if (spCode && spCode === myIdentityInfo.value?.code && myIdentityInfo.value?.kind === 'spouse') return '#047857';
+        return '#475569';
+      })
+      .on('click', (event, item) => {
+        event.stopPropagation();
+        const spObj = d.data.spouses?.[item.idx];
+        if (!spObj) return;
+        openSpouseCard(d.data, spObj, item.idx);
+      });
     spSel.exit().remove();
 
     // Branch name chip on branch anchor nodes (matching HTML Export .branch-pill)
@@ -936,28 +1302,63 @@ function updateD3Tree(source?: D3TreeNode) {
 function selectNode(node: D3TreeNode) {
   d3Selected = node;
   selectedNodeData.value = node.data;
+  selectedSpouseContext.value = null;
   highlightedSpouseIdx.value = null;
   updateD3Tree(node);
+}
+
+function openSpouseCard(anchorNode: ExportTreeNode, sp: ExportSpouseNode, spouseIdx: number) {
+  const implexCode = (sp.implex_code || '').trim();
+  if (implexCode && nodeByHenry.has(implexCode)) {
+    jumpToHenry(implexCode);
+    return;
+  }
+  const target = nodeByHenry.get(anchorNode.henry_code);
+  if (!target || !d3Root) return;
+  if (!showSpouses.value) showSpouses.value = true;
+  expandPathTo(target);
+  d3Selected = target;
+  selectedNodeData.value = target.data;
+  const code = getSpouseDisplayCode(anchorNode.henry_code, sp, spouseIdx);
+  selectedSpouseContext.value = { anchorNode: target.data, spouse: sp, spouseIdx, code };
+  highlightedSpouseIdx.value = spouseIdx;
+  updateD3Tree(d3Root);
+  centerOnNode(target);
+  showSearchDropdown.value = false;
+  isSidebarOpen.value = true;
+}
+
+function jumpToIdentity(rawCode: string): boolean {
+  const root = activePayload.value?.rootNode;
+  if (!root || !d3Root) return false;
+  const resolved = resolveIdentity(root, rawCode);
+  if (!resolved) return false;
+  if (resolved.kind === 'person') {
+    jumpToHenry(resolved.code);
+    return true;
+  }
+  openSpouseCard(resolved.anchorNode, resolved.spouse, resolved.spouseIdx);
+  return true;
 }
 
 function jumpToHenry(code: string, spouseIdx?: number) {
   const target = nodeByHenry.get(code);
   if (!target || !d3Root) return;
-  if (typeof spouseIdx === 'number' && !showSpouses.value) {
-    showSpouses.value = true;
+  if (typeof spouseIdx === 'number') {
+    const sp = target.data.spouses?.[spouseIdx];
+    if (sp) {
+      openSpouseCard(target.data, sp, spouseIdx);
+      return;
+    }
   }
   expandPathTo(target);
   d3Selected = target;
   selectedNodeData.value = target.data;
-  highlightedSpouseIdx.value = typeof spouseIdx === 'number' ? spouseIdx : null;
+  selectedSpouseContext.value = null;
+  highlightedSpouseIdx.value = null;
   updateD3Tree(d3Root);
   centerOnNode(target);
   showSearchDropdown.value = false;
-  if (typeof spouseIdx === 'number') {
-    window.setTimeout(() => {
-      highlightedSpouseIdx.value = null;
-    }, 2600);
-  }
 }
 
 function initD3Tree() {
@@ -984,10 +1385,21 @@ function initD3Tree() {
     if (n.data.henry_code) nodeByHenry.set(n.data.henry_code, n);
   });
 
-  const myTarget = myHenryCode.value ? nodeByHenry.get(myHenryCode.value) : undefined;
-  if (myTarget) {
-    // My Start configured: always start focused on Me with 1 predecessor generation + 1 descendant generation (if available)
+  const myResolved = myHenryCode.value ? resolveIdentity(payload.rootNode, myHenryCode.value) : null;
+  const myTarget = myResolved
+    ? nodeByHenry.get(myResolved.kind === 'person' ? myResolved.code : myResolved.anchorNode.henry_code)
+    : undefined;
+  if (myTarget && myResolved) {
     applyMyStartView(myTarget);
+    if (myResolved.kind === 'spouse') {
+      selectedSpouseContext.value = {
+        anchorNode: myTarget.data,
+        spouse: myResolved.spouse,
+        spouseIdx: myResolved.spouseIdx,
+        code: myResolved.code,
+      };
+      updateD3Tree(d3Root);
+    }
   } else {
     // Default: only root ancestor (depth 0) + first descendant generation (depth 1) expanded
     d3Root.each(n => {
@@ -997,6 +1409,7 @@ function initD3Tree() {
     });
     d3Selected = d3Root;
     selectedNodeData.value = d3Root.data;
+    selectedSpouseContext.value = null;
     updateD3Tree(d3Root);
     centerOnNode(d3Root);
   }
@@ -1038,6 +1451,7 @@ function collapseAll() {
   for (const ch of (d3Root.children as D3TreeNode[] | undefined) || []) collapseNode(ch);
   d3Selected = d3Root;
   selectedNodeData.value = d3Root.data;
+  selectedSpouseContext.value = null;
   updateD3Tree(d3Root);
   centerOnNode(d3Root);
 }
@@ -1075,11 +1489,24 @@ async function setMyStart(code: string) {
     await updateStoredTreeMeta(activeTreeId.value, { myHenryCode: code || undefined });
   }
   showMyStartModal.value = false;
-  if (code) {
-    const target = nodeByHenry.get(code);
-    if (target) {
-      applyMyStartView(target);
-      return;
+  if (code && activePayload.value?.rootNode) {
+    const resolved = resolveIdentity(activePayload.value.rootNode, code);
+    if (resolved) {
+      const anchorCode = resolved.kind === 'person' ? resolved.code : resolved.anchorNode.henry_code;
+      const target = nodeByHenry.get(anchorCode);
+      if (target) {
+        applyMyStartView(target);
+        if (resolved.kind === 'spouse') {
+          selectedSpouseContext.value = {
+            anchorNode: target.data,
+            spouse: resolved.spouse,
+            spouseIdx: resolved.spouseIdx,
+            code: resolved.code,
+          };
+          updateD3Tree(d3Root || undefined);
+        }
+        return;
+      }
     }
   }
   if (d3Root) {
@@ -1092,6 +1519,7 @@ async function setMyStart(code: string) {
     }
     d3Selected = d3Root;
     selectedNodeData.value = d3Root.data;
+    selectedSpouseContext.value = null;
     updateD3Tree(d3Root);
     centerOnNode(d3Root);
   }
@@ -1109,14 +1537,14 @@ function recomputeRelationship() {
 
 function openRelationshipModal(presetToCode?: string) {
   isMobileMenuOpen.value = false;
-  const fromCode = myHenryCode.value || activePayload.value?.rootNode.henry_code || '';
-  const toCode = presetToCode || selectedNodeData.value?.henry_code || '';
+  const fromCode = myIdentityInfo.value?.code || activePayload.value?.rootNode.henry_code || '';
+  const toCode = presetToCode || activeSelectedCode.value || '';
   relFromCode.value = fromCode;
   relToCode.value = toCode;
-  const fromNode = allFlatData.value.find(n => n.henry_code === fromCode) || null;
-  const toNode = allFlatData.value.find(n => n.henry_code === toCode) || null;
-  relSearchFrom.value = fromNode ? formatPersonChoice(fromNode) : '';
-  relSearchTo.value = toNode ? formatPersonChoice(toNode) : '';
+  const fromChoice = identityChoiceByCode.value.get(fromCode) || null;
+  const toChoice = identityChoiceByCode.value.get(toCode) || null;
+  relSearchFrom.value = fromChoice ? formatIdentityChoice(fromChoice) : '';
+  relSearchTo.value = toChoice ? formatIdentityChoice(toChoice) : '';
   relFromOpen.value = false;
   relToOpen.value = false;
   relFromActiveIdx.value = 0;
@@ -1125,14 +1553,14 @@ function openRelationshipModal(presetToCode?: string) {
   showRelModal.value = true;
 }
 
-function pickRelPerson(which: 'from' | 'to', node: ExportTreeNode) {
+function pickRelPerson(which: 'from' | 'to', choice: IdentityChoice) {
   if (which === 'from') {
-    relFromCode.value = node.henry_code;
-    relSearchFrom.value = formatPersonChoice(node);
+    relFromCode.value = choice.code;
+    relSearchFrom.value = formatIdentityChoice(choice);
     relFromOpen.value = false;
   } else {
-    relToCode.value = node.henry_code;
-    relSearchTo.value = formatPersonChoice(node);
+    relToCode.value = choice.code;
+    relSearchTo.value = formatIdentityChoice(choice);
     relToOpen.value = false;
   }
   recomputeRelationship();
@@ -1175,16 +1603,16 @@ function onRelInputBlur(which: 'from' | 'to') {
     if (!relSearchFrom.value.trim()) {
       relFromCode.value = '';
       recomputeRelationship();
-    } else if (relFromSelectedNode.value) {
-      relSearchFrom.value = formatPersonChoice(relFromSelectedNode.value);
+    } else if (relFromSelectedChoice.value) {
+      relSearchFrom.value = formatIdentityChoice(relFromSelectedChoice.value);
     }
   } else {
     relToOpen.value = false;
     if (!relSearchTo.value.trim()) {
       relToCode.value = '';
       recomputeRelationship();
-    } else if (relToSelectedNode.value) {
-      relSearchTo.value = formatPersonChoice(relToSelectedNode.value);
+    } else if (relToSelectedChoice.value) {
+      relSearchTo.value = formatIdentityChoice(relToSelectedChoice.value);
     }
   }
 }
@@ -1233,8 +1661,15 @@ function highlightRelationshipPath() {
   }
   showRelModal.value = false;
   updateD3Tree(d3Root);
-  const toNode = nodeByHenry.get(relResult.value.toCode);
-  if (toNode) centerOnNode(toNode);
+  const root = activePayload.value?.rootNode;
+  const toResolved = root ? resolveIdentity(root, relResult.value.toCode) : null;
+  if (toResolved?.kind === 'spouse') {
+    openSpouseCard(toResolved.anchorNode, toResolved.spouse, toResolved.spouseIdx);
+  } else {
+    const targetCode = toResolved?.kind === 'person' ? toResolved.code : relResult.value.toCode;
+    const toNode = nodeByHenry.get(targetCode);
+    if (toNode) centerOnNode(toNode);
+  }
 }
 
 function clearPathHighlight() {
@@ -1244,18 +1679,13 @@ function clearPathHighlight() {
 
 // --- QR Scanner & Deep-Link ---
 function handleIncomingQrOrDeepLink(code: string) {
-  const found = nodeByHenry.get(code);
-  if (!found) {
+  if (!jumpToIdentity(code)) {
     qrErrorMsg.value = t('qrUnknownCode', { code });
     showQrModal.value = true;
     return;
   }
-  if (myHenryCode.value && myHenryCode.value !== code) {
-    openRelationshipModal(code);
-  } else {
-    jumpToHenry(code);
-    if (isCompactViewport.value) isMobileDrawerOpen.value = true;
-  }
+  isSidebarOpen.value = true;
+  if (isCompactViewport.value) isMobileDrawerOpen.value = true;
 }
 
 async function openQrScanner() {
@@ -1284,10 +1714,10 @@ function closeQrScanner() {
 }
 
 // --- Hybrid Feedback Modal ---
-function openFeedbackModal() {
+function openFeedbackModal(preselectedSpouseIdx?: number) {
   showInfoModal.value = false;
   const p = selectedNodeData.value;
-  fbTab.value = p ? 'person' : 'note';
+  fbTab.value = typeof preselectedSpouseIdx === 'number' && p ? 'spouse' : p ? 'person' : 'note';
   fbStatusType.value = '';
   fbStatusMsg.value = '';
   if (p) {
@@ -1305,7 +1735,9 @@ function openFeedbackModal() {
       residence: p.residence || '',
       notes: p.notes || '',
     };
-    if (p.spouses && p.spouses.length > 0) {
+    if (typeof preselectedSpouseIdx === 'number' && p.spouses?.[preselectedSpouseIdx]) {
+      loadSpouseIntoForm(preselectedSpouseIdx);
+    } else if (p.spouses && p.spouses.length > 0) {
       loadSpouseIntoForm(0);
     } else {
       loadSpouseIntoForm(-1);
@@ -1783,15 +2215,15 @@ onBeforeUnmount(() => {
               :key="idx"
               type="button"
               class="lgv-search-item"
-              @click="jumpToHenry(m.node.henry_code, m.kind === 'spouse' ? m.spouseIdx : undefined)"
+              @click="jumpToIdentity(m.kind === 'spouse' ? m.canonicalCode : m.node.henry_code)"
             >
               <template v-if="m.kind === 'spouse'">
                 <div class="lgv-search-row">
-                  <span class="lgv-spouse-pill">💍 {{ m.spouse.is_unmarried ? t('partner') : t('spouse') }}</span>
+                  <span class="lgv-spouse-pill">{{ m.canonicalCode }}</span>
                   <strong>{{ m.spouse.name }}</strong>
                 </div>
                 <span class="lgv-search-sub">
-                  ↳ {{ t('spouseOf') }} [{{ m.node.henry_code }}] {{ m.node.name }}
+                  ↳ {{ m.spouse.is_unmarried ? t('partner') : t('spouse') }} · {{ t('spouseOf') }} [{{ m.node.henry_code }}] {{ m.node.name }}
                 </span>
               </template>
               <template v-else>
@@ -1930,15 +2362,15 @@ onBeforeUnmount(() => {
               :key="idx"
               type="button"
               class="lgv-search-item"
-              @click="isMobileMenuOpen = false; jumpToHenry(m.node.henry_code, m.kind === 'spouse' ? m.spouseIdx : undefined)"
+              @click="isMobileMenuOpen = false; jumpToIdentity(m.kind === 'spouse' ? m.canonicalCode : m.node.henry_code)"
             >
               <template v-if="m.kind === 'spouse'">
                 <div class="lgv-search-row">
-                  <span class="lgv-spouse-pill">💍 {{ m.spouse.is_unmarried ? t('partner') : t('spouse') }}</span>
+                  <span class="lgv-spouse-pill">{{ m.canonicalCode }}</span>
                   <strong>{{ m.spouse.name }}</strong>
                 </div>
                 <span class="lgv-search-sub">
-                  ↳ {{ t('spouseOf') }} [{{ m.node.henry_code }}] {{ m.node.name }}
+                  ↳ {{ m.spouse.is_unmarried ? t('partner') : t('spouse') }} · {{ t('spouseOf') }} [{{ m.node.henry_code }}] {{ m.node.name }}
                 </span>
               </template>
               <template v-else>
@@ -2034,12 +2466,186 @@ onBeforeUnmount(() => {
         </button>
 
         <!-- My Start Quick Pill -->
-        <div v-if="myPersonNode" class="lgv-mystart-pill">
-          <span>★ {{ t('myStartCurrent') }} <strong>{{ myPersonNode.name }}</strong></span>
+        <div v-if="myIdentityInfo" class="lgv-mystart-pill">
+          <span>★ {{ t('myStartCurrent') }} <strong>{{ myIdentityInfo.name }}</strong></span>
           <button type="button" @click="showMyStartModal = true">{{ t('myStartChange') }}</button>
         </div>
 
-        <div v-if="selectedNodeData" class="lgv-details-body">
+        <!-- Partner Focus View -->
+        <div v-if="selectedSpouseContext" class="lgv-details-body">
+          <h2>{{ selectedSpouseContext.spouse.name }}</h2>
+          <div class="lgv-badges">
+            <span class="lgv-badge lgv-partner-code-badge">
+              {{ t('badgePartnerCode') }}: {{ selectedSpouseContext.code }}
+            </span>
+            <span class="lgv-badge">
+              {{ selectedSpouseContext.spouse.is_unmarried ? t('partner') : t('spouse') }}
+            </span>
+          </div>
+
+          <!-- Instant Relationship Banner to "Me" -->
+          <div v-if="quickRelToSelected" class="lgv-quick-rel">
+            <div>
+              <strong>🔗 {{ quickRelToSelected.label }}</strong>
+              <div class="lgv-quick-rel-sub">{{ quickRelToSelected.explanation }}</div>
+            </div>
+            <button type="button" @click="openRelationshipModal(selectedSpouseContext.code)">→</button>
+          </div>
+
+          <!-- Vital Data (Partner) -->
+          <div
+            v-if="
+              selectedSpouseContext.spouse.birth_date ||
+              selectedSpouseContext.spouse.birth_place ||
+              selectedSpouseContext.spouse.baptism_date ||
+              selectedSpouseContext.spouse.baptism_place ||
+              selectedSpouseContext.spouse.death_date ||
+              selectedSpouseContext.spouse.death_place ||
+              selectedSpouseContext.spouse.occupation ||
+              selectedSpouseContext.spouse.residence ||
+              selectedSpouseContext.spouse.religion ||
+              selectedSpouseFatherRef ||
+              selectedSpouseMotherRef
+            "
+            class="lgv-sec-title"
+          >
+            {{ t('secBio') }}
+          </div>
+          <div class="lgv-info-grid">
+            <template v-if="selectedSpouseContext.spouse.birth_date || selectedSpouseContext.spouse.birth_place">
+              <div class="lgv-k">{{ t('birth') }}:</div>
+              <div class="lgv-v">{{ [localizeViewerDate(selectedSpouseContext.spouse.birth_date, currentLang), selectedSpouseContext.spouse.birth_place ? `${t('inPlace')} ${selectedSpouseContext.spouse.birth_place}` : ''].filter(Boolean).join(' ') }}</div>
+            </template>
+            <template v-if="selectedSpouseContext.spouse.baptism_date || selectedSpouseContext.spouse.baptism_place">
+              <div class="lgv-k">{{ t('baptism') }}:</div>
+              <div class="lgv-v">{{ [localizeViewerDate(selectedSpouseContext.spouse.baptism_date, currentLang), selectedSpouseContext.spouse.baptism_place ? `${t('inPlace')} ${selectedSpouseContext.spouse.baptism_place}` : ''].filter(Boolean).join(' ') }}</div>
+            </template>
+            <template v-if="selectedSpouseContext.spouse.death_date || selectedSpouseContext.spouse.death_place">
+              <div class="lgv-k">{{ t('death') }}:</div>
+              <div class="lgv-v">{{ [localizeViewerDate(selectedSpouseContext.spouse.death_date, currentLang), selectedSpouseContext.spouse.death_place ? `${t('inPlace')} ${selectedSpouseContext.spouse.death_place}` : ''].filter(Boolean).join(' ') }}</div>
+            </template>
+            <template v-if="selectedSpouseContext.spouse.occupation">
+              <div class="lgv-k">{{ t('occupation') }}:</div>
+              <div class="lgv-v">{{ selectedSpouseContext.spouse.occupation }}</div>
+            </template>
+            <template v-if="selectedSpouseContext.spouse.religion">
+              <div class="lgv-k">{{ t('religion') }}:</div>
+              <div class="lgv-v">{{ selectedSpouseContext.spouse.religion }}</div>
+            </template>
+            <template v-if="selectedSpouseContext.spouse.residence">
+              <div class="lgv-k">{{ t('residence') }}:</div>
+              <div class="lgv-v">{{ selectedSpouseContext.spouse.residence }}</div>
+            </template>
+            <template v-if="selectedSpouseFatherRef">
+              <div class="lgv-k">{{ t('father') }}:</div>
+              <div class="lgv-v">
+                <button
+                  v-if="selectedSpouseFatherRef.isInTree"
+                  type="button"
+                  class="lgv-parent-link"
+                  @click="jumpToHenry(selectedSpouseFatherRef.code)"
+                >
+                  [{{ selectedSpouseFatherRef.code }}] {{ selectedSpouseFatherRef.name }} ↗
+                </button>
+                <template v-else>{{ selectedSpouseFatherRef.name }}</template>
+              </div>
+            </template>
+            <template v-if="selectedSpouseMotherRef">
+              <div class="lgv-k">{{ t('mother') }}:</div>
+              <div class="lgv-v">
+                <button
+                  v-if="selectedSpouseMotherRef.isInTree"
+                  type="button"
+                  class="lgv-parent-link"
+                  @click="jumpToHenry(selectedSpouseMotherRef.code)"
+                >
+                  [{{ selectedSpouseMotherRef.code }}] {{ selectedSpouseMotherRef.name }} ↗
+                </button>
+                <template v-else>{{ selectedSpouseMotherRef.name }}</template>
+              </div>
+            </template>
+          </div>
+
+          <div v-if="selectedSpouseContext.spouse.notes" class="lgv-notes-box">
+            <div class="lgv-sec-title">{{ t('secNotes') }}</div>
+            <p>{{ selectedSpouseContext.spouse.notes }}</p>
+          </div>
+
+          <!-- Partnership back to Anchor Descendant -->
+          <div class="lgv-sec-title">{{ t('secMarriages') }}</div>
+          <div
+            class="lgv-spouse-card clickable"
+            @click="jumpToHenry(selectedSpouseContext.anchorNode.henry_code)"
+          >
+            <div class="lgv-sp-title">
+              {{ selectedSpouseContext.spouse.is_unmarried ? '⚯' : (selectedSpouseContext.spouse.divorce_date ? '⚮' : '⚭') }}
+              <span class="lgv-sp-code">[{{ selectedSpouseContext.anchorNode.henry_code }}]</span>
+              {{ selectedSpouseContext.anchorNode.name }} ↗
+            </div>
+            <div
+              v-if="!selectedSpouseContext.spouse.is_unmarried && (selectedSpouseContext.spouse.marriage_date || selectedSpouseContext.spouse.marriage_place)"
+              class="lgv-sp-meta"
+              :title="t('marriage')"
+            >
+              ⚭ {{ [localizeViewerDate(selectedSpouseContext.spouse.marriage_date, currentLang), selectedSpouseContext.spouse.marriage_place ? `${t('inPlace')} ${selectedSpouseContext.spouse.marriage_place}` : ''].filter(Boolean).join(' ') }}
+            </div>
+            <div
+              v-if="!selectedSpouseContext.spouse.is_unmarried && selectedSpouseContext.spouse.divorce_date"
+              class="lgv-sp-meta"
+              :title="t('divorce')"
+            >
+              ⚮ {{ formatDivorceOrSeparationText(selectedSpouseContext.spouse.divorce_date, 'divorced') }}
+            </div>
+            <div
+              v-if="selectedSpouseContext.spouse.is_unmarried && selectedSpouseContext.spouse.separation_date"
+              class="lgv-sp-meta"
+              :title="t('separated')"
+            >
+              ⚮ {{ formatDivorceOrSeparationText(selectedSpouseContext.spouse.separation_date, 'separated') }}
+            </div>
+          </div>
+
+          <!-- Shared Children -->
+          <div v-if="selectedSpouseSharedChildren.length > 0">
+            <div class="lgv-sec-title">{{ t('secSharedChildren') }} ({{ selectedSpouseSharedChildren.length }})</div>
+            <div class="lgv-children-list">
+              <button
+                v-for="ch in selectedSpouseSharedChildren"
+                :key="ch.henry_code"
+                type="button"
+                class="lgv-child-btn"
+                :class="{ linked: ch.isLinked }"
+                @click="jumpToHenry(ch.henry_code)"
+              >
+                <div class="lgv-child-name">[{{ ch.henry_code }}] {{ ch.name }}</div>
+                <div v-if="ch.birth_date || ch.death_date" class="lgv-child-dates">
+                  <span v-if="ch.birth_date" class="lgv-date-token">
+                    *&#160;{{ localizeViewerDate(ch.birth_date, currentLang) }}
+                  </span>
+                  <span v-if="ch.birth_date && ch.death_date" class="lgv-date-sep" aria-hidden="true">·</span>
+                  <span v-if="ch.death_date" class="lgv-date-token">
+                    †&#160;{{ localizeViewerDate(ch.death_date, currentLang) }}
+                  </span>
+                </div>
+                <div v-if="ch.isLinked" class="lgv-child-ref">
+                  ↪ {{ ch.via_parent_code ? `${t('childListedUnder')} [${ch.via_parent_code}] ${ch.via_parent_name}`.trim() : `${t('seeLabel')} [${ch.henry_code}]` }}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Feedback Button (pre-selected on Spouse tab) -->
+          <button
+            v-if="activePayload.meta.enableFeedbackForm"
+            type="button"
+            class="lgv-feedback-cta"
+            @click="openFeedbackModal(selectedSpouseContext.spouseIdx)"
+          >
+            ✏️ {{ t('feedbackOpenBtn') }}
+          </button>
+        </div>
+
+        <div v-else-if="selectedNodeData" class="lgv-details-body">
           <h2>{{ selectedNodeData.name }}</h2>
           <div class="lgv-badges">
             <span class="lgv-badge">{{ t('badgeHenry') }}: {{ selectedNodeData.henry_code }}</span>
@@ -2097,13 +2703,33 @@ onBeforeUnmount(() => {
               <div class="lgv-k">{{ t('residence') }}:</div>
               <div class="lgv-v">{{ selectedNodeData.residence }}</div>
             </template>
-            <template v-if="selectedNodeData.father">
+            <template v-if="selectedFatherRef">
               <div class="lgv-k">{{ t('father') }}:</div>
-              <div class="lgv-v">{{ selectedNodeData.father }}</div>
+              <div class="lgv-v">
+                <button
+                  v-if="selectedFatherRef.isInTree"
+                  type="button"
+                  class="lgv-parent-link"
+                  @click="jumpToHenry(selectedFatherRef.code)"
+                >
+                  [{{ selectedFatherRef.code }}] {{ selectedFatherRef.name }} ↗
+                </button>
+                <template v-else>{{ selectedFatherRef.name }}</template>
+              </div>
             </template>
-            <template v-if="selectedNodeData.mother">
+            <template v-if="selectedMotherRef">
               <div class="lgv-k">{{ t('mother') }}:</div>
-              <div class="lgv-v">{{ selectedNodeData.mother }}</div>
+              <div class="lgv-v">
+                <button
+                  v-if="selectedMotherRef.isInTree"
+                  type="button"
+                  class="lgv-parent-link"
+                  @click="jumpToHenry(selectedMotherRef.code)"
+                >
+                  [{{ selectedMotherRef.code }}] {{ selectedMotherRef.name }} ↗
+                </button>
+                <template v-else>{{ selectedMotherRef.name }}</template>
+              </div>
             </template>
           </div>
 
@@ -2118,26 +2744,63 @@ onBeforeUnmount(() => {
             <div
               v-for="(sp, idx) in selectedNodeData.spouses"
               :key="idx"
-              class="lgv-spouse-card"
+              class="lgv-spouse-card clickable"
               :class="{ highlight: highlightedSpouseIdx === idx }"
+              role="button"
+              tabindex="0"
+              :title="t('openPartnerDetails')"
+              @click="openSpouseCard(selectedNodeData, sp, idx)"
+              @keydown.enter="openSpouseCard(selectedNodeData, sp, idx)"
             >
               <div class="lgv-sp-title">
-                {{ sp.is_unmarried ? '⚯' : (sp.divorce_date ? '⚮' : '⚭') }} {{ sp.name }}
+                <template v-if="selectedNodeData.spouses.length > 1">({{ idx + 1 }}) </template>{{ sp.is_unmarried ? '⚯' : (sp.divorce_date ? '⚮' : '⚭') }}
+                <span class="lgv-sp-code">[{{ sp.implex_code || getSpouseDisplayCode(selectedNodeData.henry_code, sp, idx) }}]</span>
+                {{ sp.name }} ↗
               </div>
-              <div v-if="sp.marriage_date || sp.marriage_place" class="lgv-sp-meta">
-                {{ t('marriage') }}: {{ [localizeViewerDate(sp.marriage_date, currentLang), sp.marriage_place ? `${t('inPlace')} ${sp.marriage_place}` : ''].filter(Boolean).join(' ') }}
+              <div
+                v-if="!sp.is_unmarried && (sp.marriage_date || sp.marriage_place)"
+                class="lgv-sp-meta"
+                :title="t('marriage')"
+              >
+                ⚭ {{ [localizeViewerDate(sp.marriage_date, currentLang), sp.marriage_place ? `${t('inPlace')} ${sp.marriage_place}` : ''].filter(Boolean).join(' ') }}
               </div>
-              <div v-if="sp.birth_date || sp.birth_place" class="lgv-sp-meta">
+              <div
+                v-if="!sp.is_unmarried && sp.divorce_date"
+                class="lgv-sp-meta"
+                :title="t('divorce')"
+              >
+                ⚮ {{ formatDivorceOrSeparationText(sp.divorce_date, 'divorced') }}
+              </div>
+              <div
+                v-if="sp.is_unmarried && sp.separation_date"
+                class="lgv-sp-meta"
+                :title="t('separated')"
+              >
+                ⚮ {{ formatDivorceOrSeparationText(sp.separation_date, 'separated') }}
+              </div>
+              <div
+                v-if="hasSpouseRelationshipMeta(sp) && hasSpouseVitalMeta(sp)"
+                class="lgv-sp-divider"
+              ></div>
+              <div
+                v-if="sp.birth_date || sp.birth_place"
+                class="lgv-sp-meta"
+                :title="t('birth')"
+              >
                 * {{ [localizeViewerDate(sp.birth_date, currentLang), sp.birth_place ? `${t('inPlace')} ${sp.birth_place}` : ''].filter(Boolean).join(' ') }}
               </div>
-              <div v-if="sp.death_date || sp.death_place" class="lgv-sp-meta">
+              <div
+                v-if="sp.death_date || sp.death_place"
+                class="lgv-sp-meta"
+                :title="t('death')"
+              >
                 † {{ [localizeViewerDate(sp.death_date, currentLang), sp.death_place ? `${t('inPlace')} ${sp.death_place}` : ''].filter(Boolean).join(' ') }}
               </div>
               <button
                 v-if="sp.implex_code"
                 type="button"
                 class="lgv-link-btn"
-                @click="jumpToHenry(sp.implex_code)"
+                @click.stop="jumpToHenry(sp.implex_code)"
               >
                 ↪ {{ t('seeLabel') }} [{{ sp.implex_code }}] {{ sp.implex_name }}
               </button>
@@ -2145,18 +2808,30 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Children -->
-          <div v-if="selectedNodeData.children && selectedNodeData.children.length > 0">
-            <div class="lgv-sec-title">{{ t('secChildren') }} ({{ selectedNodeData.children.length }})</div>
+          <div v-if="selectedNodeAllChildren.length > 0">
+            <div class="lgv-sec-title">{{ t('secChildren') }} ({{ selectedNodeAllChildren.length }})</div>
             <div class="lgv-children-list">
               <button
-                v-for="ch in selectedNodeData.children"
+                v-for="ch in selectedNodeAllChildren"
                 :key="ch.henry_code"
                 type="button"
                 class="lgv-child-btn"
+                :class="{ linked: ch.isLinked }"
                 @click="jumpToHenry(ch.henry_code)"
               >
-                <span>[{{ ch.henry_code }}] {{ ch.name }}</span>
-                <span class="lgv-child-dates">{{ extractDatesLine(ch) }}</span>
+                <div class="lgv-child-name">[{{ ch.henry_code }}] {{ ch.name }}</div>
+                <div v-if="ch.birth_date || ch.death_date" class="lgv-child-dates">
+                  <span v-if="ch.birth_date" class="lgv-date-token">
+                    *&#160;{{ localizeViewerDate(ch.birth_date, currentLang) }}
+                  </span>
+                  <span v-if="ch.birth_date && ch.death_date" class="lgv-date-sep" aria-hidden="true">·</span>
+                  <span v-if="ch.death_date" class="lgv-date-token">
+                    †&#160;{{ localizeViewerDate(ch.death_date, currentLang) }}
+                  </span>
+                </div>
+                <div v-if="ch.isLinked" class="lgv-child-ref">
+                  ↪ {{ ch.via_parent_code ? `${t('childListedUnder')} [${ch.via_parent_code}] ${ch.via_parent_name}`.trim() : `${t('seeLabel')} [${ch.henry_code}]` }}
+                </div>
               </button>
             </div>
           </div>
@@ -2166,7 +2841,7 @@ onBeforeUnmount(() => {
             v-if="activePayload.meta.enableFeedbackForm"
             type="button"
             class="lgv-feedback-cta"
-            @click="openFeedbackModal"
+            @click="openFeedbackModal()"
           >
             ✏️ {{ t('feedbackOpenBtn') }}
           </button>
@@ -2202,15 +2877,18 @@ onBeforeUnmount(() => {
             <input v-model="myStartQuery" type="text" class="lgv-input" :placeholder="t('relSelectPerson')" />
             <div class="lgv-picker-list">
               <button
-                v-for="p in myStartFiltered"
-                :key="p.henry_code"
+                v-for="c in myStartFiltered"
+                :key="c.code"
                 type="button"
                 class="lgv-picker-row"
-                :class="{ selected: p.henry_code === myHenryCode }"
-                @click="setMyStart(p.henry_code)"
+                :class="{ selected: c.code === myIdentityInfo?.code }"
+                @click="setMyStart(c.code)"
               >
-                <strong>[{{ p.henry_code }}] {{ p.name }}</strong>
-                <span>{{ extractDatesLine(p) }}</span>
+                <strong>[{{ c.code }}] {{ c.name }}</strong>
+                <span v-if="c.kind === 'spouse'" class="lgv-picker-sub">
+                  {{ c.is_unmarried ? t('partner') : t('spouse') }} · {{ t('spouseOf') }} [{{ c.anchorCode }}] {{ c.anchorName }}
+                </span>
+                <span v-else>{{ extractDatesLine(c) }}</span>
               </button>
             </div>
             <button v-if="myHenryCode" type="button" class="lgv-btn-secondary" @click="setMyStart('')">
@@ -2259,18 +2937,21 @@ onBeforeUnmount(() => {
                       {{ t('noResults') }}
                     </div>
                     <button
-                      v-for="(p, idx) in relFromFiltered"
-                      :key="p.henry_code"
+                      v-for="(c, idx) in relFromFiltered"
+                      :key="c.code"
                       type="button"
                       class="lgv-combobox-item"
-                      :class="{ selected: p.henry_code === relFromCode, active: idx === relFromActiveIdx }"
-                      @mousedown.prevent="pickRelPerson('from', p)"
+                      :class="{ selected: c.code === relFromCode, active: idx === relFromActiveIdx }"
+                      @mousedown.prevent="pickRelPerson('from', c)"
                     >
                       <span class="lgv-combobox-main">
-                        <span class="lgv-code-pill">[{{ p.henry_code }}]</span>
-                        <strong>{{ p.name }}</strong>
+                        <span :class="c.kind === 'spouse' ? 'lgv-spouse-pill' : 'lgv-code-pill'">[{{ c.code }}]</span>
+                        <strong>{{ c.name }}</strong>
                       </span>
-                      <span v-if="extractDatesLine(p)" class="lgv-combobox-sub">{{ extractDatesLine(p) }}</span>
+                      <span v-if="c.kind === 'spouse'" class="lgv-combobox-sub">
+                        {{ c.is_unmarried ? t('partner') : t('spouse') }} · {{ t('spouseOf') }} [{{ c.anchorCode }}] {{ c.anchorName }}
+                      </span>
+                      <span v-else-if="extractDatesLine(c)" class="lgv-combobox-sub">{{ extractDatesLine(c) }}</span>
                     </button>
                   </div>
                 </div>
@@ -2313,18 +2994,21 @@ onBeforeUnmount(() => {
                         {{ t('noResults') }}
                       </div>
                       <button
-                        v-for="(p, idx) in relToFiltered"
-                        :key="p.henry_code"
+                        v-for="(c, idx) in relToFiltered"
+                        :key="c.code"
                         type="button"
                         class="lgv-combobox-item"
-                        :class="{ selected: p.henry_code === relToCode, active: idx === relToActiveIdx }"
-                        @mousedown.prevent="pickRelPerson('to', p)"
+                        :class="{ selected: c.code === relToCode, active: idx === relToActiveIdx }"
+                        @mousedown.prevent="pickRelPerson('to', c)"
                       >
                         <span class="lgv-combobox-main">
-                          <span class="lgv-code-pill">[{{ p.henry_code }}]</span>
-                          <strong>{{ p.name }}</strong>
+                          <span :class="c.kind === 'spouse' ? 'lgv-spouse-pill' : 'lgv-code-pill'">[{{ c.code }}]</span>
+                          <strong>{{ c.name }}</strong>
                         </span>
-                        <span v-if="extractDatesLine(p)" class="lgv-combobox-sub">{{ extractDatesLine(p) }}</span>
+                        <span v-if="c.kind === 'spouse'" class="lgv-combobox-sub">
+                          {{ c.is_unmarried ? t('partner') : t('spouse') }} · {{ t('spouseOf') }} [{{ c.anchorCode }}] {{ c.anchorName }}
+                        </span>
+                        <span v-else-if="extractDatesLine(c)" class="lgv-combobox-sub">{{ extractDatesLine(c) }}</span>
                       </button>
                     </div>
                   </div>
@@ -2472,7 +3156,7 @@ onBeforeUnmount(() => {
                 v-if="activePayload.meta.enableFeedbackForm"
                 type="button"
                 class="lgv-btn-primary"
-                @click="openFeedbackModal"
+                @click="openFeedbackModal()"
               >
                 ✏️ {{ t('feedbackOpenBtn') }}
               </button>
@@ -3381,6 +4065,12 @@ onBeforeUnmount(() => {
   font-size: 10.5px;
   fill: #475569;
   font-style: italic;
+  cursor: pointer;
+}
+
+.lgv-tree-canvas :deep(.viewer-node-spouse:hover) {
+  text-decoration: underline;
+  fill: #2563eb;
 }
 
 .lgv-zoom-controls {
@@ -3583,6 +4273,23 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.lgv-parent-link {
+  display: inline;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #2563eb;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lgv-parent-link:hover {
+  text-decoration: underline;
+  color: #1d4ed8;
+}
+
 .lgv-notes-box p {
   margin: 0;
   font-size: 12.5px;
@@ -3602,6 +4309,16 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.lgv-spouse-card.clickable {
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.lgv-spouse-card.clickable:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
 .lgv-spouse-card.highlight {
   background: #fffbeb;
   border-color: #f59e0b;
@@ -3612,9 +4329,35 @@ onBeforeUnmount(() => {
   color: #0f172a;
 }
 
+.lgv-sp-code {
+  font-size: 11px;
+  font-weight: 600;
+  color: #2563eb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  margin-right: 3px;
+}
+
+.lgv-partner-code-badge {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.lgv-picker-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
 .lgv-sp-meta {
   color: #475569;
   margin-top: 2px;
+}
+
+.lgv-sp-divider {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 5px 0 4px;
 }
 
 .lgv-link-btn {
@@ -3636,9 +4379,9 @@ onBeforeUnmount(() => {
 
 .lgv-child-btn {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   padding: 6px 8px;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
@@ -3648,9 +4391,37 @@ onBeforeUnmount(() => {
   text-align: left;
 }
 
+.lgv-child-btn.linked {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.lgv-child-name {
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
 .lgv-child-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
   font-size: 11px;
   color: #64748b;
+}
+
+.lgv-date-token {
+  white-space: nowrap;
+}
+
+.lgv-date-sep {
+  color: #94a3b8;
+}
+
+.lgv-child-ref {
+  font-size: 11px;
+  color: #92400e;
 }
 
 .lgv-feedback-cta {

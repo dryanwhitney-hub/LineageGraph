@@ -9,6 +9,12 @@ import {
   matchesLineageBranchFilter,
   type ResolvedLineageBranch,
 } from '../domain/lineage/branchHierarchy';
+import {
+  buildDesktopPartnerCodeMap,
+  getPrimaryPartnerCodes,
+  matchesPersonCodeQuery,
+  type PartnerCodeIndex,
+} from '../domain/lineage/partnerCodes';
 
 export interface ProbandData {
   henry_code: string;
@@ -988,8 +994,16 @@ export function usePersons(
     }
   }
 
+  const activePartnerCodeIndex = computed<PartnerCodeIndex>(() =>
+    buildDesktopPartnerCodeMap(persons.value, activeProbandTab.value)
+  );
+
   function getCode(p: Person) {
     return activeProbandTab.value ? p.proband_data[activeProbandTab.value]?.henry_code : null;
+  }
+
+  function getPartnerCodes(personId: string): string[] {
+    return getPrimaryPartnerCodes(personId, activePartnerCodeIndex.value);
   }
 
   function getGen(p: Person) {
@@ -1263,9 +1277,23 @@ export function usePersons(
   });
 
   const displayPersons = computed(() => {
+    const q = tableQuickSearch.value.trim().toLowerCase();
+    const pIndex = activePartnerCodeIndex.value;
     let filtered = persons.value;
-    if (activeProbandTab.value)
-      filtered = filtered.filter(p => p.proband_data[activeProbandTab.value!]);
+
+    if (activeProbandTab.value) {
+      filtered = filtered.filter(p => {
+        if (p.proband_data[activeProbandTab.value!]) return true;
+        // Include married-in partners when quick search explicitly matches one of their partner codes
+        if (q) {
+          const pCodes = pIndex.codesByPersonId.get(p.id);
+          if (pCodes && pCodes.some(c => c.toLowerCase().includes(q.replace(/[\[\]]/g, '').trim()))) {
+            return true;
+          }
+        }
+        return false;
+      });
+    }
 
     if (activeProbandTab.value && tableBranchFilter.value && resolvedTableBranchIndex.value) {
       const idx = resolvedTableBranchIndex.value;
@@ -1279,15 +1307,13 @@ export function usePersons(
       filtered = filtered.filter(p => idSet.has(p.id));
     }
 
-    const q = tableQuickSearch.value.trim().toLowerCase();
     if (q) {
       filtered = filtered.filter(p => {
-        const hc = getCode(p) || '';
         return (
           p.id.toLowerCase().includes(q) ||
           (p.surname || '').toLowerCase().includes(q) ||
           (p.given_name || '').toLowerCase().includes(q) ||
-          hc.toLowerCase().includes(q) ||
+          matchesPersonCodeQuery(p, q, activeProbandTab.value, pIndex, true) ||
           (p.birth_date || '').toLowerCase().includes(q) ||
           (p.birth_place || '').toLowerCase().includes(q) ||
           (p.death_date || '').toLowerCase().includes(q) ||
@@ -1380,7 +1406,8 @@ export function usePersons(
       p =>
         p.id.toLowerCase().includes(query) ||
         (p.surname || '').toLowerCase().includes(query) ||
-        (p.given_name || '').toLowerCase().includes(query)
+        (p.given_name || '').toLowerCase().includes(query) ||
+        matchesPersonCodeQuery(p, query, activeProbandTab.value, activePartnerCodeIndex.value, true)
     );
   });
 
@@ -2517,6 +2544,8 @@ export function usePersons(
     syncDynamicColumns,
     sortBy,
     getCode,
+    getPartnerCodes,
+    activePartnerCodeIndex,
     getGen,
     getPersonBranch,
     getPersonAttr,

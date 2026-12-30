@@ -154,7 +154,12 @@ export interface ExportPersonInput {
 
 export interface ExportSpouseNode {
   order: number;
+  partner_code: string;
+  person_id?: string;
+  sex?: string;
   name: string;
+  first_name?: string;
+  last_name?: string;
   is_unmarried: boolean;
   is_separated: boolean;
   separation_date: string;
@@ -163,12 +168,19 @@ export interface ExportSpouseNode {
   divorce_date: string;
   birth_date: string;
   birth_place: string;
+  baptism_date?: string;
+  baptism_place?: string;
   death_date: string;
   death_place: string;
+  occupation?: string;
+  religion?: string;
+  residence?: string;
+  notes?: string;
   father: string;
   mother: string;
   implex_code: string;
   implex_name: string;
+  shared_child_codes?: string[];
 }
 
 export interface ExportBranchSummary {
@@ -182,6 +194,16 @@ export interface ExportBranchSummary {
   parent_branch_id: string | null;
   ancestor_branch_ids: string[];
   total_count: number;
+}
+
+export interface ExportLinkedChild {
+  id: string;
+  henry_code: string;
+  name: string;
+  birth_date: string;
+  death_date: string;
+  via_parent_code: string;
+  via_parent_name: string;
 }
 
 export interface ExportTreeNode {
@@ -216,6 +238,7 @@ export interface ExportTreeNode {
   continued_code: string;
   continued_name: string;
   children: ExportTreeNode[];
+  linked_children?: ExportLinkedChild[];
 }
 
 export interface ExportStats {
@@ -407,6 +430,7 @@ export function buildInteractiveExportTree(
   // otherwise under mother; if both are in treeMembers, mother's branch is marked path_stopped -> continued under father).
   const henryCodeMap = new Map<string, { code: string; generation: number; branch: string | number }>();
   const treeChildrenIds = new Map<string, string[]>();
+  const treeParentIdByChild = new Map<string, string>();
   const continuedUnderIdMap = new Map<string, string>();
   const visited = new Set<string>();
 
@@ -477,6 +501,7 @@ export function buildInteractiveExportTree(
 
     for (let idx = 0; idx < continuingChildren.length; idx++) {
       const childId = continuingChildren[idx];
+      treeParentIdByChild.set(childId, currId);
       const nextCode = generateNextHenryCode(code, idx + 1);
       const nextGen = generation + 1;
       const nextBranch: string | number = generation === 1 ? idx + 1 : branch;
@@ -518,6 +543,55 @@ export function buildInteractiveExportTree(
       if (motherStr && mCode) motherStr += ` [${mCode}]`;
     }
 
+    const childIds = treeChildrenIds.get(personId) || [];
+    const childIdSet = new Set(childIds);
+    const childNodes = childIds
+      .filter(cid => henryCodeMap.has(cid))
+      .map(cid => buildNode(cid));
+
+    // Children of this person who are listed under the other parent in the tree (e.g. patrilineal implex)
+    const rawCandidateChildren = childrenByParent.get(personId) || [];
+    const linkedChildIds = Array.from(
+      new Set(
+        rawCandidateChildren.filter(
+          cid => cid !== personId && !childIdSet.has(cid) && henryCodeMap.has(cid)
+        )
+      )
+    );
+    linkedChildIds.sort((aId, bId) => {
+      const pA = personMap.get(aId);
+      const pB = personMap.get(bId);
+      const kA = parseBirthSortKey(pA?.birth_date);
+      const kB = parseBirthSortKey(pB?.birth_date);
+      for (let i = 0; i < 3; i++) {
+        if (kA[i] !== kB[i]) return kA[i] - kB[i];
+      }
+      return aId.localeCompare(bId);
+    });
+    const linkedChildren: ExportLinkedChild[] = linkedChildIds.map(cid => {
+      const cPerson = personMap.get(cid);
+      const cCode = henryCodeMap.get(cid)!.code;
+      const viaParentId = treeParentIdByChild.get(cid);
+      const viaParentCode = viaParentId ? henryCodeMap.get(viaParentId)?.code || '' : '';
+      const viaParentPerson = viaParentId ? personMap.get(viaParentId) : undefined;
+      return {
+        id: cid,
+        henry_code: cCode,
+        name: getFullName(cPerson, 'Unbekannt'),
+        birth_date: cPerson?.birth_date || '',
+        death_date: cPerson?.death_date || '',
+        via_parent_code: viaParentCode,
+        via_parent_name: viaParentPerson ? getFullName(viaParentPerson, '') : '',
+      };
+    });
+
+    const allOwnChildIdsInTree = Array.from(
+      new Set([
+        ...childIds.filter(cid => henryCodeMap.has(cid)),
+        ...linkedChildIds,
+      ])
+    );
+
     // Spouses
     const spousesList: ExportSpouseNode[] = (p.spouses || []).map((spConn, idx) => {
       const isUnmarried = Boolean(spConn.is_unmarried);
@@ -527,13 +601,23 @@ export function buildInteractiveExportTree(
       const spPerson = personMap.get(spConn.id);
       const spName = getFullName(spPerson, 'Unbekannt');
       const spCode = henryCodeMap.get(spConn.id)?.code || '';
+      const order = idx + 1;
+      const partnerCode = `${hInfo.code}-${order}`;
 
       let spFatherStr = '';
       let spMotherStr = '';
       if (spPerson) {
         const spParents = resolveFatherMother(spPerson, personMap);
-        if (spParents.father) spFatherStr = getFullName(spParents.father, '');
-        if (spParents.mother) spMotherStr = getFullName(spParents.mother, '');
+        if (spParents.father) {
+          spFatherStr = getFullName(spParents.father, '');
+          const sfCode = henryCodeMap.get(spParents.father.id)?.code;
+          if (spFatherStr && sfCode) spFatherStr += ` [${sfCode}]`;
+        }
+        if (spParents.mother) {
+          spMotherStr = getFullName(spParents.mother, '');
+          const smCode = henryCodeMap.get(spParents.mother.id)?.code;
+          if (spMotherStr && smCode) spMotherStr += ` [${smCode}]`;
+        }
       }
 
       const rawDivDate = (spConn.divorce_date || '').trim();
@@ -541,9 +625,23 @@ export function buildInteractiveExportTree(
       const rawSepDate = (spConn.separation_date || '').trim();
       const separationDateVal = isUnmarried ? rawSepDate || (spConn.is_separated ? 'Y' : '') : '';
 
+      const sharedChildCodes = allOwnChildIdsInTree
+        .filter(cid => {
+          const cp = personMap.get(cid);
+          if (!cp) return false;
+          const { father: cf, mother: cm } = resolveFatherMother(cp, personMap);
+          return cf?.id === spConn.id || cm?.id === spConn.id;
+        })
+        .map(cid => henryCodeMap.get(cid)!.code);
+
       return {
-        order: idx + 1,
+        order,
+        partner_code: partnerCode,
+        person_id: spConn.id,
+        sex: spPerson?.sex || '',
         name: spName,
+        first_name: spPerson?.given_name || '',
+        last_name: spPerson?.surname || '',
         is_unmarried: isUnmarried,
         is_separated: Boolean(isUnmarried && (spConn.is_separated || rawSepDate)),
         separation_date: separationDateVal,
@@ -552,12 +650,21 @@ export function buildInteractiveExportTree(
         divorce_date: divorceDateVal,
         birth_date: spPerson?.birth_date || '',
         birth_place: spPerson?.birth_place || '',
+        baptism_date: readGedcomSub(spPerson?.gedcom_extra, 'CHR', 'DATE'),
+        baptism_place: readGedcomSub(spPerson?.gedcom_extra, 'CHR', 'PLAC'),
         death_date: spPerson?.death_date || '',
         death_place: spPerson?.death_place || '',
+        occupation: readGedcomSub(spPerson?.gedcom_extra, 'OCCU', '_val'),
+        religion: readGedcomSub(spPerson?.gedcom_extra, 'RELI', '_val'),
+        residence:
+          readGedcomSub(spPerson?.gedcom_extra, 'RESI', '_val') ||
+          readGedcomSub(spPerson?.gedcom_extra, 'RESI', 'PLAC'),
+        notes: readGedcomSub(spPerson?.gedcom_extra, 'NOTE', '_val'),
         father: spFatherStr,
         mother: spMotherStr,
         implex_code: spCode && spCode !== cleanStartCode ? spCode : '',
         implex_name: spName,
+        ...(sharedChildCodes.length > 0 ? { shared_child_codes: sharedChildCodes } : {}),
       };
     });
 
@@ -576,11 +683,6 @@ export function buildInteractiveExportTree(
         implexCount++;
       }
     }
-
-    const childIds = treeChildrenIds.get(personId) || [];
-    const childNodes = childIds
-      .filter(cid => henryCodeMap.has(cid))
-      .map(cid => buildNode(cid));
 
     const assignedBranch = branchIndex?.personToBranchMap.get(personId);
     const assignedBranchName = assignedBranch
@@ -625,6 +727,7 @@ export function buildInteractiveExportTree(
       continued_code: continuedCode,
       continued_name: continuedName,
       children: childNodes,
+      ...(linkedChildren.length > 0 ? { linked_children: linkedChildren } : {}),
     };
   }
 

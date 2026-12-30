@@ -19,6 +19,10 @@ import {
   type LineageBranchIndex,
   type ResolvedLineageBranch,
 } from '../../domain/lineage/branchHierarchy';
+import {
+  buildDesktopPartnerCodeMap,
+  matchesPersonCodeQuery,
+} from '../../domain/lineage/partnerCodes';
 
 const props = withDefaults(
   defineProps<{
@@ -43,6 +47,7 @@ const props = withDefaults(
     femalePersons?: Person[];
     getColLabel: (col: ColumnConfig) => string;
     getCode: (person: Person) => string | null;
+    getPartnerCodes?: (personId: string) => string[];
     getGen: (person: Person) => number | null;
     getPersonAttr: (person: Person, key: string) => any;
     setPersonAttr: (person: Person, key: string, value: string) => void;
@@ -58,6 +63,7 @@ const props = withDefaults(
     allPersons: () => [],
     malePersons: () => [],
     femalePersons: () => [],
+    getPartnerCodes: () => [],
   }
 );
 
@@ -672,6 +678,10 @@ function toggleAddPopover(
   }
 }
 
+const tablePartnerCodeIndex = computed(() =>
+  buildDesktopPartnerCodeMap(personPool.value, props.activeProbandTab)
+);
+
 function getFilteredFatherCandidates(currentPerson: Person): Person[] {
   const q = popoverSearch.value.toLowerCase().trim();
   const pool =
@@ -684,7 +694,8 @@ function getFilteredFatherCandidates(currentPerson: Person): Person[] {
       p =>
         p.id.toLowerCase().includes(q) ||
         (p.surname || '').toLowerCase().includes(q) ||
-        (p.given_name || '').toLowerCase().includes(q)
+        (p.given_name || '').toLowerCase().includes(q) ||
+        matchesPersonCodeQuery(p, q, props.activeProbandTab, tablePartnerCodeIndex.value, true)
     );
   }
   return list.slice(0, 50);
@@ -702,7 +713,8 @@ function getFilteredMotherCandidates(currentPerson: Person): Person[] {
       p =>
         p.id.toLowerCase().includes(q) ||
         (p.surname || '').toLowerCase().includes(q) ||
-        (p.given_name || '').toLowerCase().includes(q)
+        (p.given_name || '').toLowerCase().includes(q) ||
+        matchesPersonCodeQuery(p, q, props.activeProbandTab, tablePartnerCodeIndex.value, true)
     );
   }
   return list.slice(0, 50);
@@ -717,7 +729,8 @@ function getFilteredPartnerCandidates(person: Person): Person[] {
       p =>
         p.id.toLowerCase().includes(q) ||
         (p.surname || '').toLowerCase().includes(q) ||
-        (p.given_name || '').toLowerCase().includes(q)
+        (p.given_name || '').toLowerCase().includes(q) ||
+        matchesPersonCodeQuery(p, q, props.activeProbandTab, tablePartnerCodeIndex.value, true)
     );
   }
   return list.slice(0, 50);
@@ -732,7 +745,8 @@ function getFilteredChildCandidates(person: Person): Person[] {
       p =>
         p.id.toLowerCase().includes(q) ||
         (p.surname || '').toLowerCase().includes(q) ||
-        (p.given_name || '').toLowerCase().includes(q)
+        (p.given_name || '').toLowerCase().includes(q) ||
+        matchesPersonCodeQuery(p, q, props.activeProbandTab, tablePartnerCodeIndex.value, true)
     );
   }
   return list.slice(0, 50);
@@ -1135,7 +1149,14 @@ watch(
             <td>
               <template v-if="!isEditing || !col.editable">
                 <span v-if="col.key === 'henry_code'">
-                  <strong>{{ getCode(person) || '-' }}</strong>
+                  <strong v-if="getCode(person)">{{ getCode(person) }}</strong>
+                  <span
+                    v-else-if="getPartnerCodes && getPartnerCodes(person.id).length > 0"
+                    class="partner-code-cell"
+                  >
+                    {{ getPartnerCodes(person.id).join(', ') }}
+                  </span>
+                  <strong v-else>-</strong>
                 </span>
                 <span v-else-if="col.key === 'generation'">{{ getGen(person) ?? '-' }}</span>
                 <span v-else-if="col.key === 'branch'" class="branch-table-cell">
@@ -1962,6 +1983,17 @@ watch(
   padding: 1px 5px;
   border-radius: 4px;
   flex-shrink: 0;
+}
+
+.partner-code-cell {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .bf-label {

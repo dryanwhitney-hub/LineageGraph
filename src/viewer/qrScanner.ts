@@ -38,13 +38,15 @@ export function parseQrHenryCode(rawInput: string): string | null {
     }
   }
 
-  const lgMatch = raw.match(/^LG:(?:HENRY:)?([^\s]+)$/i);
+  const lgMatch = raw.match(/^LG:(?:HENRY:)?([^\s/#?&]+)$/i);
   if (lgMatch && lgMatch[1]) {
     return lgMatch[1].trim();
   }
 
-  if (/^[0-9A-Za-z]+(?:[.\-][0-9A-Za-z]+)*$/.test(raw) && raw.length <= 40) {
-    return raw;
+  // Matches Henry codes (e.g. 1.2.3, 1A.2) and partner codes (e.g. 121-1, 1A.2-2)
+  const cleaned = raw.replace(/\/+$/, '');
+  if (/^[0-9A-Za-z]+(?:[.\-][0-9A-Za-z]+)*$/.test(cleaned) && cleaned.length <= 40) {
+    return cleaned;
   }
 
   return null;

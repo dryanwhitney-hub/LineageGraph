@@ -156,6 +156,7 @@ const {
   getColLabel,
   sortBy,
   getCode,
+  getPartnerCodes,
   getGen,
   getPersonAttr,
   setPersonAttr,
@@ -1292,6 +1293,7 @@ onUnmounted(() => {
         :female-persons="femalePersons"
         :get-col-label="getColLabel"
         :get-code="getCode"
+        :get-partner-codes="getPartnerCodes"
         :get-gen="getGen"
         :get-person-attr="getPersonAttr"
         :set-person-attr="setPersonAttr"
@@ -1480,6 +1482,7 @@ onUnmounted(() => {
         :shortest-path-search-results="shortestPathSearchResults"
         :get-col-label="getColLabel"
         :get-code="getCode"
+        :get-partner-codes="getPartnerCodes"
         :get-gen="getGen"
         :get-person-attr="getPersonAttr"
         :set-person-attr="setPersonAttr"

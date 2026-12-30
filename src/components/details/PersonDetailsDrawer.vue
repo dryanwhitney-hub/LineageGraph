@@ -48,6 +48,7 @@ const props = defineProps<{
   shortestPathIncludeSpouses: boolean;
   getColLabel: (col: ColumnConfig) => string;
   getCode: (person: Person) => string | null;
+  getPartnerCodes?: (personId: string) => string[];
   getGen: (person: Person) => number | null;
   getPersonAttr: (person: Person, key: string) => any;
   setPersonAttr: (person: Person, key: string, value: string) => void;
@@ -827,6 +828,12 @@ function handleRemoveChild(childId: string) {
             <span class="meta-badge" v-if="getCode(selectedPerson)">
               {{ t('col_henry') }}: {{ getCode(selectedPerson) }}
             </span>
+            <span
+              class="meta-badge partner-code-meta-badge"
+              v-else-if="getPartnerCodes && getPartnerCodes(selectedPerson.id).length > 0"
+            >
+              {{ t('col_henry') }}: {{ getPartnerCodes(selectedPerson.id).join(', ') }}
+            </span>
             <span class="meta-badge" v-if="getGen(selectedPerson) !== null">
               {{ t('col_gen') }} {{ getGen(selectedPerson) }}
             </span>
@@ -1277,7 +1284,14 @@ function handleRemoveChild(childId: string) {
                 <td class="attr-val-cell">
                   <template v-if="!effectiveIsEditing || !col.editable">
                     <span v-if="col.key === 'henry_code'">
-                      <strong>{{ getCode(selectedPerson) || '-' }}</strong>
+                      <strong v-if="getCode(selectedPerson)">{{ getCode(selectedPerson) }}</strong>
+                      <strong
+                        v-else-if="getPartnerCodes && getPartnerCodes(selectedPerson.id).length > 0"
+                        class="partner-code-inline"
+                      >
+                        {{ getPartnerCodes(selectedPerson.id).join(', ') }}
+                      </strong>
+                      <strong v-else>-</strong>
                     </span>
                     <span v-else-if="col.key === 'generation'">
                       {{ getGen(selectedPerson) ?? '-' }}
@@ -1691,7 +1705,7 @@ function handleRemoveChild(childId: string) {
                   class="badge clickable-henry"
                   :data-tooltip="t('jump_to_spouse_tooltip')"
                 >
-                  {{ getRelCode(sp.partner_id) || sp.partner_henry || '' }} ↪
+                  {{ getRelCode(sp.partner_id) || sp.partner_henry || (getPartnerCodes ? getPartnerCodes(sp.partner_id)[0] : '') || '' }} ↪
                 </span>
               </div>
               <div class="marriage-info">
@@ -2411,6 +2425,18 @@ function handleRemoveChild(childId: string) {
   color: #475569;
   border-color: #cbd5e1;
   font-family: monospace;
+}
+
+.meta-badge.partner-code-meta-badge {
+  background: #fff7ed;
+  color: #9a3412;
+  border-color: #fed7aa;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.partner-code-inline {
+  color: #9a3412;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .details-header-actions {

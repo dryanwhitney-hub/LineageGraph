@@ -1,5 +1,9 @@
 import { ref, computed, watch, type Ref } from 'vue';
 import type { Person, RootAncestorConfig } from './usePersons';
+import {
+  buildDesktopPartnerCodeMap,
+  matchesPersonCodeQuery,
+} from '../domain/lineage/partnerCodes';
 import { centerTreeOnPerson } from '../components/tree/TreeCanvasView.vue';
 
 export function getParentHenryCode(hCode: string, startCode: string): string | null {
@@ -205,6 +209,7 @@ export function useShortestPath(options: UseShortestPathOptions) {
     const query = shortestPathSearchQuery.value.toLowerCase().trim();
     if (!query || !selectedPerson.value) return [];
     const pid = activeProbandTab.value;
+    const pIndex = buildDesktopPartnerCodeMap(persons.value, pid);
     const pList =
       pid && !shortestPathIncludeSpouses.value
         ? persons.value.filter(p => p.proband_data[pid])
@@ -216,7 +221,7 @@ export function useShortestPath(options: UseShortestPathOptions) {
           (p.id.toLowerCase().includes(query) ||
             (p.surname || '').toLowerCase().includes(query) ||
             (p.given_name || '').toLowerCase().includes(query) ||
-            (pid && (p.proband_data[pid]?.henry_code || '').toLowerCase().includes(query)))
+            matchesPersonCodeQuery(p, query, pid, pIndex, false))
       )
       .slice(0, 10);
   });

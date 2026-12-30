@@ -60,6 +60,10 @@ import {
 import { getParentHenryCode } from '../../composables/useShortestPath';
 import { useLineageBranches } from '../../composables/useLineageBranches';
 import { formatBranchHierarchyTooltip } from '../../domain/lineage/branchHierarchy';
+import {
+  buildDesktopPartnerCodeMap,
+  matchesPersonCodeQuery,
+} from '../../domain/lineage/partnerCodes';
 
 const props = defineProps<{
   persons: Person[];
@@ -176,13 +180,25 @@ function resetZoomPan() {
   emit('update:currentTreeRootId', props.activeProbandTab ? null : props.freeInitialRootId);
 }
 
+const treePartnerCodeIndex = computed(() =>
+  buildDesktopPartnerCodeMap(props.persons, props.activeProbandTab)
+);
+
 const treeSearchResults = computed(() => {
   const rawQuery = treeSearchQuery.value.toLowerCase().trim();
   if (!rawQuery) return [];
   const cleanQuery = rawQuery.replace(/[\[\]]/g, '').trim();
+  const pIndex = treePartnerCodeIndex.value;
 
   const pList = props.activeProbandTab
-    ? props.persons.filter(p => p.proband_data[props.activeProbandTab!])
+    ? props.persons.filter(p => {
+        if (p.proband_data[props.activeProbandTab!]) return true;
+        // Allow finding married-in spouses by partner code alias even on a proband tab
+        const pCodes = pIndex.codesByPersonId.get(p.id);
+        return Boolean(
+          pCodes && cleanQuery && pCodes.some(c => c.toLowerCase().includes(cleanQuery))
+        );
+      })
     : props.persons;
 
   return pList
@@ -209,23 +225,9 @@ const treeSearchResults = computed(() => {
         return true;
       }
 
-      // 3. Henry-Code (im aktiven Stammahn oder über alle Probanden)
-      const activeHenry = props.activeProbandTab
-        ? p.proband_data[props.activeProbandTab]?.henry_code
-        : null;
-      if (activeHenry) {
-        const hLower = activeHenry.toLowerCase();
-        if (hLower.includes(cleanQuery) || `[${hLower}]`.includes(rawQuery)) {
-          return true;
-        }
-      }
-      for (const pb of Object.values(p.proband_data || {})) {
-        if (pb.henry_code) {
-          const hLower = pb.henry_code.toLowerCase();
-          if (hLower.includes(cleanQuery) || `[${hLower}]`.includes(rawQuery)) {
-            return true;
-          }
-        }
+      // 3. Henry-Code & Partner-Codes (inkl. Implex-Aliase)
+      if (matchesPersonCodeQuery(p, rawQuery, props.activeProbandTab, pIndex, true)) {
+        return true;
       }
 
       return false;
@@ -683,6 +685,9 @@ function handleSearchSelect(personId: string) {
             >
               {{ res.surname || 'N.N.' }}, {{ res.given_name || 'N.N.' }}
               <span v-if="getCode(res)">[{{ getCode(res) }}]</span>
+              <span v-else-if="(treePartnerCodeIndex.codesByPersonId.get(res.id) || []).length > 0">
+                [{{ (treePartnerCodeIndex.codesByPersonId.get(res.id) || [])[0] }}]
+              </span>
               <small v-else>({{ res.id }})</small>
             </li>
           </ul>
