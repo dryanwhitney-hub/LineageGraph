@@ -225,12 +225,19 @@ function buildCspSafePreviewHtml(rawHtml: string): string {
   const nextUrls: string[] = [];
 
   const transformed = rawHtml
-    ? rawHtml.replace(/<script>([\s\S]*?)<\/script>/g, (_match, scriptBody: string) => {
-        const blob = new Blob([scriptBody], { type: 'text/javascript;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        nextUrls.push(url);
-        return `<script src="${url}"><\/script>`;
-      })
+    ? (() => {
+        const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+        doc.querySelectorAll('script:not([src])').forEach(el => {
+          const type = (el.getAttribute('type') ?? '').trim().toLowerCase();
+          if (type && type !== 'text/javascript' && type !== 'application/javascript') return;
+          const blob = new Blob([el.textContent ?? ''], { type: 'text/javascript;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          nextUrls.push(url);
+          el.textContent = '';
+          el.setAttribute('src', url);
+        });
+        return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
+      })()
     : '';
 
   activePreviewBlobUrls = nextUrls;

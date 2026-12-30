@@ -287,6 +287,22 @@ export async function decryptLgviewEnvelope(
   return { payload, key };
 }
 
+function randomInt(max: number): number {
+  if (!Number.isInteger(max) || max <= 0 || max > 0x1_0000_0000) {
+    throw new RangeError(`Invalid randomInt bound: ${max}`);
+  }
+  if (max === 1) return 0;
+  const mask = 0xffff_ffff >>> Math.clz32(max - 1);
+  const buf = new Uint32Array(1);
+  while (true) {
+    crypto.getRandomValues(buf);
+    const val = (buf[0] & mask) >>> 0;
+    if (val < max) {
+      return val;
+    }
+  }
+}
+
 export function generateStrongPassphrase(): string {
   // Pure ASCII international words (no umlauts or diacritics) for easy typing on any phone keyboard
   const words = [
@@ -295,12 +311,11 @@ export function generateStrongPassphrase(): string {
     'River', 'Solar', 'Spark', 'Stone', 'Tiger', 'Vista',
     'Cloud', 'Forest', 'Garden', 'Island', 'Meadow', 'Silver',
   ];
-  const rand = crypto.getRandomValues(new Uint32Array(3));
-  const w1 = words[rand[0] % words.length];
-  let w2 = words[rand[1] % words.length];
-  if (w2 === w1) {
-    w2 = words[(rand[1] + 1) % words.length];
+  const i1 = randomInt(words.length);
+  let i2 = randomInt(words.length - 1);
+  if (i2 >= i1) {
+    i2 += 1;
   }
-  const num = 100 + (rand[2] % 900);
-  return `${w1}-${w2}-${num}`;
+  const num = 100 + randomInt(900);
+  return `${words[i1]}-${words[i2]}-${num}`;
 }
