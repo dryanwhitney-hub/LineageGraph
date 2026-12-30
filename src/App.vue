@@ -3,6 +3,8 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import LanguageSelector from './components/common/LanguageSelector.vue';
 import GlobalTooltip from './components/common/GlobalTooltip.vue';
+import PerfDiagnosticsHud from './components/common/PerfDiagnosticsHud.vue';
+import { initPerfDiagnostics, shouldShowDiagHud } from './utils/perfDiagnostics';
 import { formatDisplayDate } from './composables/useDateFormat';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -334,6 +336,7 @@ const {
     persons: () => persons.value,
     rootAncestors: () => rootAncestors.value,
     locale: () => locale.value,
+    isActiveView: () => currentView.value === 'research',
   }
 );
 
@@ -593,14 +596,17 @@ watch(currentView, newView => {
   }
   if (newView === 'research') {
     loadResearchTasks();
-    loadIsolatedBranches();
   }
 });
 
 watch([activeTree, persons], () => {
   if (currentView.value === 'research') {
     loadResearchTasks();
-    loadIsolatedBranches();
+    if (isolatedBranchesData.value !== null) {
+      loadIsolatedBranches();
+    }
+  } else {
+    isolatedBranchesData.value = null;
   }
 });
 
@@ -853,6 +859,7 @@ async function stopMcpFromNavbar() {
 }
 
 onMounted(async () => {
+  void initPerfDiagnostics();
   await initTrees();
   await runSyncPoll(true);
   await checkPostUpdateWhatsNew();
@@ -1510,6 +1517,7 @@ onUnmounted(() => {
       </div>
     </div>
     <GlobalTooltip />
+    <PerfDiagnosticsHud v-if="shouldShowDiagHud" />
   </main>
 </template>
 

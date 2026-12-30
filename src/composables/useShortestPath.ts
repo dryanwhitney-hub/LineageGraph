@@ -2,9 +2,31 @@ import { ref, computed, watch, type Ref } from 'vue';
 import type { Person, RootAncestorConfig } from './usePersons';
 import {
   buildDesktopPartnerCodeMap,
-  matchesPersonCodeQuery,
+  type PartnerCodeIndex,
 } from '../domain/lineage/partnerCodes';
 import { centerTreeOnPerson } from '../components/tree/TreeCanvasView.vue';
+import { measureSyncPerf } from '../utils/perfDiagnostics';
+
+export interface PersonGraphIndex {
+  byId: Map<string, Person>;
+  childrenByParentId: Map<string, string[]>;
+  spousesAndCoParentsById: Map<string, Set<string>>;
+}
+
+export interface ProbandPathIndex {
+  partnerCodeIndex: PartnerCodeIndex;
+  personByHenryCode: Map<string, Person>;
+  childrenByParentHenryCode: Map<string, string[]>;
+  searchEntries: Array<{
+    person: Person;
+    idLower: string;
+    surnameLower: string;
+    givenLower: string;
+    henryLower: string;
+    partnerAliasesLower: string[];
+    hasActiveProband: boolean;
+  }>;
+}
 
 export function getParentHenryCode(hCode: string, startCode: string): string | null {
   if (!hCode || hCode === startCode || hCode.length <= startCode.length) return null;
@@ -15,18 +37,84 @@ export function getParentHenryCode(hCode: string, startCode: string): string | n
   return hCode.slice(0, -1);
 }
 
+export function buildPersonGraphIndex(allPersons: Person[]): PersonGraphIndex {
+  const byId = new Map<string, Person>();
+  const childrenByParentId = new Map<string, string[]>();
+  const spousesAndCoParentsById = new Map<string, Set<string>>();
+
+  const addSpouseLink = (aId: string, bId: string) => {
+    if (!aId || !bId || aId === bId) return;
+    let setA = spousesAndCoParentsById.get(aId);
+    if (!setA) {
+      setA = new Set<string>();
+      spousesAndCoParentsById.set(aId, setA);
+    }
+    setA.add(bId);
+
+    let setB = spousesAndCoParentsById.get(bId);
+    if (!setB) {
+      setB = new Set<string>();
+      spousesAndCoParentsById.set(bId, setB);
+    }
+    setB.add(aId);
+  };
+
+  for (let i = 0; i < allPersons.length; i++) {
+    const p = allPersons[i];
+    byId.set(p.id, p);
+
+    const pIds = p.parent_ids;
+    for (let j = 0; j < pIds.length; j++) {
+      const parentId = pIds[j];
+      let kids = childrenByParentId.get(parentId);
+      if (!kids) {
+        kids = [];
+        childrenByParentId.set(parentId, kids);
+      }
+      kids.push(p.id);
+    }
+    if (pIds.length > 1) {
+      for (let a = 0; a < pIds.length; a++) {
+        for (let b = a + 1; b < pIds.length; b++) {
+          addSpouseLink(pIds[a], pIds[b]);
+        }
+      }
+    }
+
+    const spouses = p.spouses;
+    for (let j = 0; j < spouses.length; j++) {
+      addSpouseLink(p.id, spouses[j].id);
+    }
+  }
+
+  return { byId, childrenByParentId, spousesAndCoParentsById };
+}
+
 export function getTreeAncestorChain(
   person: Person,
   allPersons: Person[],
   pid: string,
-  startCode: string
+  startCode: string,
+  personByHenryCode?: Map<string, Person>
 ): Person[] {
+  let henryMap = personByHenryCode;
+  if (!henryMap) {
+    henryMap = new Map<string, Person>();
+    for (let i = 0; i < allPersons.length; i++) {
+      const p = allPersons[i];
+      const hc = p.proband_data[pid]?.henry_code;
+      if (hc) henryMap.set(hc, p);
+    }
+  }
+
   const chain: Person[] = [person];
+  const visitedCodes = new Set<string>();
   let currCode = person.proband_data[pid]?.henry_code;
-  while (currCode) {
+  while (currCode && !visitedCodes.has(currCode)) {
+    visitedCodes.add(currCode);
     const parentCode = getParentHenryCode(currCode, startCode);
     if (!parentCode) break;
-    const parent = allPersons.find(p => p.proband_data[pid]?.henry_code === parentCode);
+    const parent = henryMap.get(parentCode);
     if (!parent) break;
     chain.push(parent);
     currCode = parentCode;
@@ -37,19 +125,24 @@ export function getTreeAncestorChain(
 // Erstellt per Breitensuche (BFS) eine Map aller Vorfahren einer Person (ancestorId -> kürzeste Kette [person, ..., ancestor])
 export function buildAncestorPathsMap(
   startPerson: Person,
-  allPersons: Person[]
+  allPersons: Person[],
+  graphIndex?: PersonGraphIndex
 ): Map<string, Person[]> {
+  const byId = graphIndex?.byId ?? buildPersonGraphIndex(allPersons).byId;
   const map = new Map<string, Person[]>();
   const queue: { person: Person; chain: Person[] }[] = [
     { person: startPerson, chain: [startPerson] },
   ];
   map.set(startPerson.id, [startPerson]);
 
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    for (const parentId of current.person.parent_ids) {
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head++];
+    const parentIds = current.person.parent_ids;
+    for (let i = 0; i < parentIds.length; i++) {
+      const parentId = parentIds[i];
       if (!map.has(parentId)) {
-        const parentObj = allPersons.find(p => p.id === parentId);
+        const parentObj = byId.get(parentId);
         if (parentObj) {
           const nextChain = [...current.chain, parentObj];
           map.set(parentId, nextChain);
@@ -61,82 +154,129 @@ export function buildAncestorPathsMap(
   return map;
 }
 
-// Findet per Breitensuche (BFS) den kürzesten Pfad zwischen zwei Personen unter Einbeziehung von Eltern-, Kind- und Ehepartner-Verbindungen
+// Findet per Breitensuche (BFS) in O(N + E) den kürzesten Pfad zwischen zwei Personen
+// unter Einbeziehung von Eltern-, Kind- und Ehepartner-/Co-Eltern-Verbindungen.
 export function findShortestPathWithSpouses(
   personA: Person,
   personB: Person,
   allPersons: Person[],
   pid: string | null,
-  startCode: string
+  startCode: string,
+  graphIndex?: PersonGraphIndex,
+  probandIndex?: Pick<ProbandPathIndex, 'personByHenryCode' | 'childrenByParentHenryCode'>
 ): Person[] {
   if (personA.id === personB.id) return [personA];
 
-  const personById = new Map<string, Person>();
-  allPersons.forEach(p => personById.set(p.id, p));
+  const g = graphIndex ?? buildPersonGraphIndex(allPersons);
+  const { byId, childrenByParentId, spousesAndCoParentsById } = g;
+
+  let personByHenryCode = probandIndex?.personByHenryCode;
+  let childrenByParentHenryCode = probandIndex?.childrenByParentHenryCode;
+  if (pid && (!personByHenryCode || !childrenByParentHenryCode)) {
+    personByHenryCode = new Map<string, Person>();
+    childrenByParentHenryCode = new Map<string, string[]>();
+    for (let i = 0; i < allPersons.length; i++) {
+      const p = allPersons[i];
+      const hc = p.proband_data[pid]?.henry_code;
+      if (hc) {
+        personByHenryCode.set(hc, p);
+        const parentHc = getParentHenryCode(hc, startCode);
+        if (parentHc) {
+          let kids = childrenByParentHenryCode.get(parentHc);
+          if (!kids) {
+            kids = [];
+            childrenByParentHenryCode.set(parentHc, kids);
+          }
+          kids.push(p.id);
+        }
+      }
+    }
+  }
 
   const visited = new Set<string>([personA.id]);
-  const queue: { person: Person; path: Person[] }[] = [{ person: personA, path: [personA] }];
+  const prevById = new Map<string, string>();
+  const queue: string[] = [personA.id];
 
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const u = current.person;
+  const reconstructPath = (endId: string): Person[] => {
+    const rev: Person[] = [];
+    let cur: string | undefined = endId;
+    while (cur !== undefined) {
+      const obj = byId.get(cur);
+      if (obj) rev.push(obj);
+      cur = prevById.get(cur);
+    }
+    rev.reverse();
+    return rev;
+  };
 
-    if (u.id === personB.id) {
-      return current.path;
+  let head = 0;
+  while (head < queue.length) {
+    const uId = queue[head++];
+    const u = byId.get(uId);
+    if (!u) continue;
+
+    if (uId === personB.id) {
+      return reconstructPath(uId);
     }
 
-    const neighborIds: string[] = [];
+    const tryVisit = (nId: string): Person[] | null => {
+      if (visited.has(nId) || !byId.has(nId)) return null;
+      visited.add(nId);
+      prevById.set(nId, uId);
+      if (nId === personB.id) {
+        return reconstructPath(nId);
+      }
+      queue.push(nId);
+      return null;
+    };
 
     // 1. Eltern
-    u.parent_ids.forEach(parentId => neighborIds.push(parentId));
-    if (pid) {
+    const pIds = u.parent_ids;
+    for (let i = 0; i < pIds.length; i++) {
+      const found = tryVisit(pIds[i]);
+      if (found) return found;
+    }
+    if (pid && personByHenryCode) {
       const uCode = u.proband_data[pid]?.henry_code;
       if (uCode) {
         const pCode = getParentHenryCode(uCode, startCode);
         if (pCode) {
-          const hp = allPersons.find(p => p.proband_data[pid]?.henry_code === pCode);
-          if (hp) neighborIds.push(hp.id);
+          const hp = personByHenryCode.get(pCode);
+          if (hp) {
+            const found = tryVisit(hp.id);
+            if (found) return found;
+          }
         }
       }
     }
 
     // 2. Kinder
-    allPersons.forEach(c => {
-      if (c.parent_ids.includes(u.id)) {
-        neighborIds.push(c.id);
-      } else if (pid) {
-        const uCode = u.proband_data[pid]?.henry_code;
-        const cCode = c.proband_data[pid]?.henry_code;
-        if (uCode && cCode && getParentHenryCode(cCode, startCode) === uCode) {
-          neighborIds.push(c.id);
+    const directChildren = childrenByParentId.get(uId);
+    if (directChildren) {
+      for (let i = 0; i < directChildren.length; i++) {
+        const found = tryVisit(directChildren[i]);
+        if (found) return found;
+      }
+    }
+    if (pid && childrenByParentHenryCode) {
+      const uCode = u.proband_data[pid]?.henry_code;
+      if (uCode) {
+        const henryChildren = childrenByParentHenryCode.get(uCode);
+        if (henryChildren) {
+          for (let i = 0; i < henryChildren.length; i++) {
+            const found = tryVisit(henryChildren[i]);
+            if (found) return found;
+          }
         }
       }
-    });
+    }
 
     // 3. Ehepartner & Co-Elternteile
-    u.spouses.forEach(s => neighborIds.push(s.id));
-    allPersons.forEach(other => {
-      if (other.spouses.some(s => s.id === u.id)) {
-        neighborIds.push(other.id);
-      }
-      if (other.parent_ids.includes(u.id)) {
-        other.parent_ids.forEach(coParentId => {
-          if (coParentId !== u.id) neighborIds.push(coParentId);
-        });
-      }
-    });
-
-    for (const nId of neighborIds) {
-      if (!visited.has(nId)) {
-        const nObj = personById.get(nId);
-        if (nObj) {
-          visited.add(nId);
-          const nextPath = [...current.path, nObj];
-          if (nId === personB.id) {
-            return nextPath;
-          }
-          queue.push({ person: nObj, path: nextPath });
-        }
+    const spouses = spousesAndCoParentsById.get(uId);
+    if (spouses) {
+      for (const spId of spouses) {
+        const found = tryVisit(spId);
+        if (found) return found;
       }
     }
   }
@@ -159,7 +299,15 @@ export function isParentChildStep(
   return false;
 }
 
-export function areSpousesOrCoParents(a: Person, b: Person, allPersons: Person[]): boolean {
+export function areSpousesOrCoParents(
+  a: Person,
+  b: Person,
+  allPersons: Person[],
+  graphIndex?: PersonGraphIndex
+): boolean {
+  if (graphIndex) {
+    return Boolean(graphIndex.spousesAndCoParentsById.get(a.id)?.has(b.id));
+  }
   if (a.spouses.some(s => s.id === b.id) || b.spouses.some(s => s.id === a.id)) return true;
   return allPersons.some(c => c.parent_ids.includes(a.id) && c.parent_ids.includes(b.id));
 }
@@ -205,25 +353,125 @@ export function useShortestPath(options: UseShortestPathOptions) {
   const shortestPathEndpoints = ref<{ aId: string; bId: string } | null>(null);
   const shortestPathSearchQuery = ref<string>('');
 
+  // Memoizierter Graph-Index: wird nur bei Änderung der Personenliste neu aufgebaut
+  const personGraphIndex = computed<PersonGraphIndex>(() =>
+    measureSyncPerf(
+      'shortestPath.buildGraphIndex',
+      () => buildPersonGraphIndex(persons.value),
+      persons.value.length
+    )
+  );
+
+  // Memoizierter Probanden-, PartnerCode- und Such-Index: niemals bei Tastenanschlägen neu berechnet!
+  const probandPathIndex = computed<ProbandPathIndex>(() =>
+    measureSyncPerf(
+      'shortestPath.buildSearchIndex',
+      () => {
+        const list = persons.value;
+        const pid = activeProbandTab.value;
+        const startCode = getActiveStartCode();
+        const partnerCodeIndex = buildDesktopPartnerCodeMap(list, pid);
+        const personByHenryCode = new Map<string, Person>();
+        const childrenByParentHenryCode = new Map<string, string[]>();
+        const searchEntries: ProbandPathIndex['searchEntries'] = new Array(list.length);
+
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          const pData = pid ? p.proband_data[pid] : undefined;
+          const hc = pData?.henry_code || '';
+          if (pid && hc) {
+            personByHenryCode.set(hc, p);
+            const parentHc = getParentHenryCode(hc, startCode);
+            if (parentHc) {
+              let kids = childrenByParentHenryCode.get(parentHc);
+              if (!kids) {
+                kids = [];
+                childrenByParentHenryCode.set(parentHc, kids);
+              }
+              kids.push(p.id);
+            }
+          }
+
+          const rawAliases = partnerCodeIndex.allAliasesByPersonId.get(p.id);
+          const partnerAliasesLower = rawAliases
+            ? rawAliases.map(a => a.toLowerCase())
+            : [];
+
+          searchEntries[i] = {
+            person: p,
+            idLower: p.id.toLowerCase(),
+            surnameLower: (p.surname || '').toLowerCase(),
+            givenLower: (p.given_name || '').toLowerCase(),
+            henryLower: hc.toLowerCase(),
+            partnerAliasesLower,
+            hasActiveProband: Boolean(pData),
+          };
+        }
+
+        return {
+          partnerCodeIndex,
+          personByHenryCode,
+          childrenByParentHenryCode,
+          searchEntries,
+        };
+      },
+      persons.value.length
+    )
+  );
+
   const shortestPathSearchResults = computed(() => {
-    const query = shortestPathSearchQuery.value.toLowerCase().trim();
-    if (!query || !selectedPerson.value) return [];
-    const pid = activeProbandTab.value;
-    const pIndex = buildDesktopPartnerCodeMap(persons.value, pid);
-    const pList =
-      pid && !shortestPathIncludeSpouses.value
-        ? persons.value.filter(p => p.proband_data[pid])
-        : persons.value;
-    return pList
-      .filter(
-        p =>
-          p.id !== selectedPerson.value!.id &&
-          (p.id.toLowerCase().includes(query) ||
-            (p.surname || '').toLowerCase().includes(query) ||
-            (p.given_name || '').toLowerCase().includes(query) ||
-            matchesPersonCodeQuery(p, query, pid, pIndex, false))
-      )
-      .slice(0, 10);
+    const rawQuery = shortestPathSearchQuery.value.toLowerCase().trim();
+    const sel = selectedPerson.value;
+    if (!rawQuery || !sel) return [];
+
+    return measureSyncPerf(
+      'shortestPath.search',
+      () => {
+        const pid = activeProbandTab.value;
+        const requireActiveProband = Boolean(pid && !shortestPathIncludeSpouses.value);
+        const cleanCodeQuery = rawQuery.replace(/[\[\]]/g, '').trim();
+        const entries = probandPathIndex.value.searchEntries;
+        const selId = sel.id;
+        const results: Person[] = [];
+
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i];
+          if (e.person.id === selId) continue;
+          if (requireActiveProband && !e.hasActiveProband) continue;
+
+          let matched =
+            e.surnameLower.includes(rawQuery) ||
+            e.givenLower.includes(rawQuery) ||
+            e.idLower.includes(rawQuery);
+
+          if (!matched && cleanCodeQuery) {
+            if (
+              e.henryLower &&
+              (e.henryLower.includes(cleanCodeQuery) || `[${e.henryLower}]`.includes(rawQuery))
+            ) {
+              matched = true;
+            } else if (e.partnerAliasesLower.length > 0) {
+              for (let j = 0; j < e.partnerAliasesLower.length; j++) {
+                const alias = e.partnerAliasesLower[j];
+                if (alias.includes(cleanCodeQuery) || `[${alias}]`.includes(rawQuery)) {
+                  matched = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (matched) {
+            results.push(e.person);
+            if (results.length >= 10) break;
+          }
+        }
+
+        return results;
+      },
+      persons.value.length,
+      { include_spouses: String(shortestPathIncludeSpouses.value) }
+    );
   });
 
   function clearPartnerPath() {
@@ -232,146 +480,175 @@ export function useShortestPath(options: UseShortestPathOptions) {
   }
 
   function showPartnerPath(partnerAId: string, partnerBId: string) {
-    const personA = persons.value.find(p => p.id === partnerAId);
-    const personB = persons.value.find(p => p.id === partnerBId);
-    if (!personA || !personB) return;
+    measureSyncPerf(
+      'shortestPath.compute',
+      () => {
+        const graph = personGraphIndex.value;
+        const pIndex = probandPathIndex.value;
+        const personA = graph.byId.get(partnerAId);
+        const personB = graph.byId.get(partnerBId);
+        if (!personA || !personB) return;
 
-    shortestPathEndpoints.value = { aId: partnerAId, bId: partnerBId };
+        shortestPathEndpoints.value = { aId: partnerAId, bId: partnerBId };
 
-    const pid = activeProbandTab.value;
-    const startCode = getActiveStartCode();
+        const pid = activeProbandTab.value;
+        const startCode = getActiveStartCode();
 
-    let lcaPerson: Person | null = null;
-    let fullPath: Person[] = [];
+        let lcaPerson: Person | null = null;
+        let fullPath: Person[] = [];
 
-    if (shortestPathIncludeSpouses.value) {
-      fullPath = findShortestPathWithSpouses(personA, personB, persons.value, pid, startCode);
-      if (fullPath.length > 0) {
-        // Relative Generationsebene entlang des Pfades bestimmen (Elternteil = -1, Kind = +1, Ehepartner = 0)
-        const levels: number[] = [0];
-        for (let i = 0; i < fullPath.length - 1; i++) {
-          const curr = fullPath[i];
-          const next = fullPath[i + 1];
-          if (isParentChildStep(next, curr, pid, startCode)) {
-            levels.push(levels[i] - 1);
-          } else if (isParentChildStep(curr, next, pid, startCode)) {
-            levels.push(levels[i] + 1);
+        if (shortestPathIncludeSpouses.value) {
+          fullPath = findShortestPathWithSpouses(
+            personA,
+            personB,
+            persons.value,
+            pid,
+            startCode,
+            graph,
+            pIndex
+          );
+          if (fullPath.length > 0) {
+            // Relative Generationsebene entlang des Pfades bestimmen (Elternteil = -1, Kind = +1, Ehepartner = 0)
+            const levels: number[] = [0];
+            for (let i = 0; i < fullPath.length - 1; i++) {
+              const curr = fullPath[i];
+              const next = fullPath[i + 1];
+              if (isParentChildStep(next, curr, pid, startCode)) {
+                levels.push(levels[i] - 1);
+              } else if (isParentChildStep(curr, next, pid, startCode)) {
+                levels.push(levels[i] + 1);
+              } else {
+                levels.push(levels[i]);
+              }
+            }
+            const minLevel = Math.min(...levels);
+            const topCandidates = fullPath.filter((_, idx) => levels[idx] === minLevel);
+            lcaPerson =
+              (pid ? topCandidates.find(p => p.proband_data[pid]?.henry_code) : undefined) ||
+              topCandidates.find(p =>
+                fullPath.some(
+                  other => other.id !== p.id && isParentChildStep(p, other, pid, startCode)
+                )
+              ) ||
+              topCandidates[0];
           } else {
-            levels.push(levels[i]);
+            lcaPerson = personA;
+            fullPath = [personA, personB];
           }
-        }
-        const minLevel = Math.min(...levels);
-        const topCandidates = fullPath.filter((_, idx) => levels[idx] === minLevel);
-        lcaPerson =
-          (pid ? topCandidates.find(p => p.proband_data[pid]?.henry_code) : undefined) ||
-          topCandidates.find(p =>
-            fullPath.some(
-              other => other.id !== p.id && isParentChildStep(p, other, pid, startCode)
-            )
-          ) ||
-          topCandidates[0];
-      } else {
-        lcaPerson = personA;
-        fullPath = [personA, personB];
-      }
-    } else {
-      // Nur Blutsverwandtschaft (Eltern-Kind-Linien ohne Ehepartner-Abkürzung)
-      if (pid && personA.proband_data[pid]?.henry_code && personB.proband_data[pid]?.henry_code) {
-        const chainA = getTreeAncestorChain(personA, persons.value, pid, startCode);
-        const chainB = getTreeAncestorChain(personB, persons.value, pid, startCode);
+        } else {
+          // Nur Blutsverwandtschaft (Eltern-Kind-Linien ohne Ehepartner-Abkürzung)
+          if (pid && personA.proband_data[pid]?.henry_code && personB.proband_data[pid]?.henry_code) {
+            const chainA = getTreeAncestorChain(
+              personA,
+              persons.value,
+              pid,
+              startCode,
+              pIndex.personByHenryCode
+            );
+            const chainB = getTreeAncestorChain(
+              personB,
+              persons.value,
+              pid,
+              startCode,
+              pIndex.personByHenryCode
+            );
 
-        const setBIds = new Set(chainB.map(p => p.id));
-        lcaPerson =
-          chainA.find(p => setBIds.has(p.id)) ||
-          persons.value.find(p => p.id === pid) ||
-          chainA[chainA.length - 1];
+            const setBIds = new Set(chainB.map(p => p.id));
+            lcaPerson =
+              chainA.find(p => setBIds.has(p.id)) ||
+              graph.byId.get(pid) ||
+              chainA[chainA.length - 1];
 
-        const idxA = chainA.findIndex(p => p.id === lcaPerson!.id);
-        const idxB = chainB.findIndex(p => p.id === lcaPerson!.id);
+            const idxA = chainA.findIndex(p => p.id === lcaPerson!.id);
+            const idxB = chainB.findIndex(p => p.id === lcaPerson!.id);
 
-        const pathAtoLCA = idxA >= 0 ? chainA.slice(0, idxA + 1) : chainA;
-        const pathLCAtoB =
-          idxB > 0
-            ? chainB.slice(0, idxB).reverse()
-            : idxB === -1
-              ? chainB.slice().reverse()
-              : [];
+            const pathAtoLCA = idxA >= 0 ? chainA.slice(0, idxA + 1) : chainA;
+            const pathLCAtoB =
+              idxB > 0
+                ? chainB.slice(0, idxB).reverse()
+                : idxB === -1
+                  ? chainB.slice().reverse()
+                  : [];
 
-        fullPath = [...pathAtoLCA, ...pathLCAtoB];
-      } else {
-        // Allgemeine Suche nach dem nächsten gemeinsamen Vorfahren über Eltern-Kind-Kanten
-        const ancMapA = buildAncestorPathsMap(personA, persons.value);
-        const ancMapB = buildAncestorPathsMap(personB, persons.value);
+            fullPath = [...pathAtoLCA, ...pathLCAtoB];
+          } else {
+            // Allgemeine Suche nach dem nächsten gemeinsamen Vorfahren über Eltern-Kind-Kanten
+            const ancMapA = buildAncestorPathsMap(personA, persons.value, graph);
+            const ancMapB = buildAncestorPathsMap(personB, persons.value, graph);
 
-        let bestLcaId: string | null = null;
-        let bestDist = Infinity;
+            let bestLcaId: string | null = null;
+            let bestDist = Infinity;
 
-        ancMapA.forEach((chainA, ancId) => {
-          const chainB = ancMapB.get(ancId);
-          if (chainB) {
-            const totalDist = chainA.length + chainB.length;
-            if (totalDist < bestDist) {
-              bestDist = totalDist;
-              bestLcaId = ancId;
+            ancMapA.forEach((chainA, ancId) => {
+              const chainB = ancMapB.get(ancId);
+              if (chainB) {
+                const totalDist = chainA.length + chainB.length;
+                if (totalDist < bestDist) {
+                  bestDist = totalDist;
+                  bestLcaId = ancId;
+                }
+              }
+            });
+
+            if (bestLcaId) {
+              const chainA = ancMapA.get(bestLcaId)!;
+              const chainB = ancMapB.get(bestLcaId)!;
+              lcaPerson = chainA[chainA.length - 1];
+              fullPath = [...chainA, ...chainB.slice(0, -1).reverse()];
+            } else {
+              lcaPerson = personA;
+              fullPath = [personA, personB];
             }
           }
-        });
-
-        if (bestLcaId) {
-          const chainA = ancMapA.get(bestLcaId)!;
-          const chainB = ancMapB.get(bestLcaId)!;
-          lcaPerson = chainA[chainA.length - 1];
-          fullPath = [...chainA, ...chainB.slice(0, -1).reverse()];
-        } else {
-          lcaPerson = personA;
-          fullPath = [personA, personB];
         }
-      }
-    }
 
-    if (!lcaPerson) return;
+        if (!lcaPerson) return;
 
-    activePartnerPath.value = fullPath;
-    currentView.value = 'tree';
-    currentTreeRootId.value = lcaPerson.id;
-    pan.value = { x: 0, y: 0 };
+        activePartnerPath.value = fullPath;
+        currentView.value = 'tree';
+        currentTreeRootId.value = lcaPerson.id;
+        pan.value = { x: 0, y: 0 };
 
-    expandedNodes.value.clear();
-    expandedSideNodes.value.clear();
-    expandedFromChildMap.value.clear();
+        expandedNodes.value.clear();
+        expandedSideNodes.value.clear();
+        expandedFromChildMap.value.clear();
 
-    const pathIdSet = new Set(fullPath.map(p => p.id));
+        const pathIdSet = new Set(fullPath.map(p => p.id));
 
-    fullPath.forEach(p => {
-      const hasOwnChildInPath = fullPath.some(
-        other => other.id !== p.id && isParentChildStep(p, other, pid, startCode)
-      );
-      const hasSpouseChildInPath =
-        shortestPathIncludeSpouses.value &&
-        fullPath.some(
-          sp =>
-            sp.id !== p.id &&
-            areSpousesOrCoParents(p, sp, persons.value) &&
+        fullPath.forEach(p => {
+          const hasOwnChildInPath = fullPath.some(
+            other => other.id !== p.id && isParentChildStep(p, other, pid, startCode)
+          );
+          const hasSpouseChildInPath =
+            shortestPathIncludeSpouses.value &&
             fullPath.some(
-              other =>
-                other.id !== sp.id &&
-                other.id !== p.id &&
-                isParentChildStep(sp, other, pid, startCode)
-            )
-        );
-      if (hasOwnChildInPath || hasSpouseChildInPath) {
-        expandedNodes.value.set(p.id, true);
-      }
+              sp =>
+                sp.id !== p.id &&
+                areSpousesOrCoParents(p, sp, persons.value, graph) &&
+                fullPath.some(
+                  other =>
+                    other.id !== sp.id &&
+                    other.id !== p.id &&
+                    isParentChildStep(sp, other, pid, startCode)
+                )
+            );
+          if (hasOwnChildInPath || hasSpouseChildInPath) {
+            expandedNodes.value.set(p.id, true);
+          }
 
-      const hasSpouseInPath = fullPath.some(
-        other => other.id !== p.id && areSpousesOrCoParents(p, other, persons.value)
-      );
-      if (hasSpouseInPath && pathIdSet.has(p.id)) {
-        const side = expandedSideNodes.value.get(p.id) || { spouses: false, parents: false };
-        side.spouses = true;
-        expandedSideNodes.value.set(p.id, side);
-      }
-    });
+          const hasSpouseInPath = fullPath.some(
+            other => other.id !== p.id && areSpousesOrCoParents(p, other, persons.value, graph)
+          );
+          if (hasSpouseInPath && pathIdSet.has(p.id)) {
+            const side = expandedSideNodes.value.get(p.id) || { spouses: false, parents: false };
+            side.spouses = true;
+            expandedSideNodes.value.set(p.id, side);
+          }
+        });
+      },
+      persons.value.length,
+      { include_spouses: String(shortestPathIncludeSpouses.value) }
+    );
   }
 
   function startShortestPathTo(targetId: string) {
@@ -382,7 +659,9 @@ export function useShortestPath(options: UseShortestPathOptions) {
 
   // Öffnet nur den gewählten Eintrag und die dazu nötigen Generationen im Stammbaum (ohne "Kürzesten Pfad")
   function jumpToTreePerson(personId: string) {
-    const target = persons.value.find(p => p.id === personId);
+    const graph = personGraphIndex.value;
+    const pIndex = probandPathIndex.value;
+    const target = graph.byId.get(personId);
     if (!target) return;
 
     clearPartnerPath();
@@ -401,7 +680,7 @@ export function useShortestPath(options: UseShortestPathOptions) {
     const partnerHasActiveCode = !!(
       pid &&
       target.spouses.some(s => {
-        const sp = persons.value.find(p => p.id === s.id);
+        const sp = graph.byId.get(s.id);
         return sp && pid && sp.proband_data[pid]?.henry_code;
       })
     );
@@ -414,7 +693,7 @@ export function useShortestPath(options: UseShortestPathOptions) {
           break;
         }
         const spMatch = target.spouses.some(s => {
-          const sp = persons.value.find(p => p.id === s.id);
+          const sp = graph.byId.get(s.id);
           return sp && sp.proband_data[ra.person_id]?.henry_code;
         });
         if (spMatch) {
@@ -433,48 +712,50 @@ export function useShortestPath(options: UseShortestPathOptions) {
     }
 
     const tCode = pid ? target.proband_data[pid]?.henry_code : null;
+    const activeHenryMap = pid === activeProbandTab.value ? pIndex.personByHenryCode : undefined;
 
     if (pid && tCode) {
       currentTreeRootId.value = null;
-      const chain = getTreeAncestorChain(target, persons.value, pid, startCode);
-      // Alle Vorfahren-Generationen vom Stammahnen bis zum Elternteil von target öffnen, damit target sichtbar ist
+      const chain = getTreeAncestorChain(target, persons.value, pid, startCode, activeHenryMap);
       chain.slice(1).forEach(anc => {
         expandedNodes.value.set(anc.id, true);
       });
       expandedNodes.value.set(target.id, true);
     } else if (pid) {
-      // Falls target selbst keinen Henry-Code hat, prüfen ob ein Ehepartner im Baum des Stammahnen liegt
       const partnerWithCode = target.spouses
-        .map(s => persons.value.find(p => p.id === s.id))
+        .map(s => graph.byId.get(s.id))
         .find(p => p && p.proband_data[pid]?.henry_code);
       if (partnerWithCode) {
         currentTreeRootId.value = null;
-        const chain = getTreeAncestorChain(partnerWithCode, persons.value, pid, startCode);
+        const chain = getTreeAncestorChain(
+          partnerWithCode,
+          persons.value,
+          pid,
+          startCode,
+          activeHenryMap
+        );
         chain.slice(1).forEach(anc => {
           expandedNodes.value.set(anc.id, true);
         });
         expandedSideNodes.value.set(partnerWithCode.id, { spouses: true, parents: false });
         expandedNodes.value.set(target.id, true);
       } else {
-        // Nicht in diesem Probanden auffindbar -> In freie Ansicht wechseln
         if (setProbandTab) {
           setProbandTab(null);
         } else {
           activeProbandTab.value = null;
         }
-        setupFreeTreeForTarget(target);
+        setupFreeTreeForTarget(target, graph);
       }
     } else {
-      // Freie Ansicht: Automatisch die Wurzel dieses Zweiges ermitteln und öffnen
-      setupFreeTreeForTarget(target);
+      setupFreeTreeForTarget(target, graph);
     }
 
-    // Bildschirmausschnitt so setzen, dass der neu markierte Eintrag zentriert/fokussiert wird
     centerTreeOnPerson(target.id, pan);
   }
 
-  function setupFreeTreeForTarget(target: Person) {
-    const ancMap = buildAncestorPathsMap(target, persons.value);
+  function setupFreeTreeForTarget(target: Person, graph?: PersonGraphIndex) {
+    const ancMap = buildAncestorPathsMap(target, persons.value, graph ?? personGraphIndex.value);
     let oldestAncestorId = target.id;
     let maxDepth = 0;
     ancMap.forEach((chain, ancId) => {
@@ -489,7 +770,6 @@ export function useShortestPath(options: UseShortestPathOptions) {
 
     const chain = ancMap.get(oldestAncestorId);
     if (chain) {
-      // chain ist [target, ..., oldestAncestor]
       chain.forEach(anc => {
         expandedNodes.value.set(anc.id, true);
       });
@@ -516,4 +796,3 @@ export function useShortestPath(options: UseShortestPathOptions) {
     jumpToTreePerson,
   };
 }
-

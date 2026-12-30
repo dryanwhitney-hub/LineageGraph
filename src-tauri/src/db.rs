@@ -175,6 +175,11 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
         );
 
         CREATE INDEX IF NOT EXISTS idx_individuals_henry ON individuals(henry_code);
+        CREATE INDEX IF NOT EXISTS idx_individuals_surname ON individuals(surname);
+        CREATE INDEX IF NOT EXISTS idx_families_husband ON families(husband_id);
+        CREATE INDEX IF NOT EXISTS idx_families_wife ON families(wife_id);
+        CREATE INDEX IF NOT EXISTS idx_parent_child_child ON parent_child(child_id);
+        CREATE INDEX IF NOT EXISTS idx_proband_henry_person ON proband_henry_codes(person_id);
 
         CREATE TABLE IF NOT EXISTS design_layouts (
             id TEXT PRIMARY KEY,

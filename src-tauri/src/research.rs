@@ -1381,24 +1381,46 @@ pub fn upsert_isolated_branch_state(
     Ok(())
 }
 
+/// Vorab normalisiertes Personen-Profil für schnelles paarweises Matching (O(1) Lookup statt
+/// wiederholter String-/Phonetik-Normalisierung in verschachtelten Schleifen).
+struct PersonMatchProfile {
+    surnames: Vec<(String, String, String, bool)>,
+    given_tokens: HashSet<String>,
+    birth_year: Option<i32>,
+    death_year: Option<i32>,
+}
+
+impl PersonMatchProfile {
+    fn from_person(p: &Person) -> Self {
+        Self {
+            surnames: collect_person_surnames(p),
+            given_tokens: collect_given_name_tokens(p),
+            birth_year: p.birth_date.as_deref().and_then(extract_year),
+            death_year: p.death_date.as_deref().and_then(extract_year),
+        }
+    }
+}
+
 fn evaluate_pair_suggestion(
     iso_p: &Person,
+    iso_prof: &PersonMatchProfile,
     target_p: &Person,
+    target_prof: &PersonMatchProfile,
     target_scope: &str,
     target_branch_id: Option<usize>,
     iso_is_missing_parents: bool,
     target_is_missing_parents: bool,
 ) -> Option<SuggestedConnection> {
-    let iso_surnames = collect_person_surnames(iso_p);
-    let target_surnames = collect_person_surnames(target_p);
+    let iso_surnames = &iso_prof.surnames;
+    let target_surnames = &target_prof.surnames;
     if iso_surnames.is_empty() || target_surnames.is_empty() {
         return None;
     }
 
     // Besten Nachnamen-Treffer ermitteln (Exakt > Alternativname > Phonetik)
     let mut best_sn_match: Option<(u32, MatchReasonItem, String)> = None;
-    for (orig_a, base_a, phon_a, alt_a) in &iso_surnames {
-        for (_orig_b, base_b, phon_b, alt_b) in &target_surnames {
+    for (orig_a, base_a, phon_a, alt_a) in iso_surnames {
+        for (_orig_b, base_b, phon_b, alt_b) in target_surnames {
             if base_a == base_b {
                 let (pts, code) = if *alt_a || *alt_b {
                     (32, "alt_name_match")
@@ -1437,16 +1459,16 @@ fn evaluate_pair_suggestion(
 
     let (sn_score, sn_reason, sn_label) = best_sn_match?;
 
-    let iso_given = collect_given_name_tokens(iso_p);
-    let target_given = collect_given_name_tokens(target_p);
+    let iso_given = &iso_prof.given_tokens;
+    let target_given = &target_prof.given_tokens;
     let given_exact = !iso_given.is_empty() && iso_given == target_given;
-    let given_overlap = !iso_given.is_empty() && !target_given.is_empty() && !iso_given.is_disjoint(&target_given);
-    let given_conflict = !iso_given.is_empty() && !target_given.is_empty() && iso_given.is_disjoint(&target_given);
+    let given_overlap = !iso_given.is_empty() && !target_given.is_empty() && !iso_given.is_disjoint(target_given);
+    let given_conflict = !iso_given.is_empty() && !target_given.is_empty() && iso_given.is_disjoint(target_given);
 
-    let iso_by = iso_p.birth_date.as_deref().and_then(extract_year);
-    let iso_dy = iso_p.death_date.as_deref().and_then(extract_year);
-    let target_by = target_p.birth_date.as_deref().and_then(extract_year);
-    let target_dy = target_p.death_date.as_deref().and_then(extract_year);
+    let iso_by = iso_prof.birth_year;
+    let iso_dy = iso_prof.death_year;
+    let target_by = target_prof.birth_year;
+    let target_dy = target_prof.death_year;
 
     let birth_diff_signed = match (iso_by, target_by) {
         (Some(y1), Some(y2)) => Some(y1 - y2),
@@ -2144,14 +2166,19 @@ pub fn find_isolated_branches(
         }
     }
 
-    // 5. Pass 2: Indizes für Hauptstamm & andere Inseln aufbauen (normalisierter & phonetischer Nachname)
+    // 5. Pass 2: Profile einmalig vorab normalisieren + Phonetik-Indizes für Hauptstamm & Inseln aufbauen
+    let match_profiles: HashMap<&str, PersonMatchProfile> = all_persons
+        .iter()
+        .map(|p| (p.id.as_str(), PersonMatchProfile::from_person(p)))
+        .collect();
+
     let mut main_by_phonetic: HashMap<String, Vec<&Person>> = HashMap::new();
     for &pid in &main_comp_persons {
-        if let Some(p) = person_map.get(pid) {
+        if let (Some(p), Some(prof)) = (person_map.get(pid), match_profiles.get(pid)) {
             let mut inserted_keys = HashSet::new();
-            for (_orig, _base, phon, _is_alt) in collect_person_surnames(p) {
+            for (_orig, _base, phon, _is_alt) in &prof.surnames {
                 if !phon.is_empty() && inserted_keys.insert(phon.clone()) {
-                    main_by_phonetic.entry(phon).or_default().push(p);
+                    main_by_phonetic.entry(phon.clone()).or_default().push(p);
                 }
             }
         }
@@ -2160,11 +2187,14 @@ pub fn find_isolated_branches(
     let mut iso_by_phonetic: HashMap<String, Vec<(&Person, usize)>> = HashMap::new();
     for branch in &raw_branches {
         for ps in &branch.persons {
-            if let Some(&p) = person_map.get(ps.id.as_str()) {
+            if let (Some(&p), Some(prof)) = (
+                person_map.get(ps.id.as_str()),
+                match_profiles.get(ps.id.as_str()),
+            ) {
                 let mut inserted_keys = HashSet::new();
-                for (_orig, _base, phon, _is_alt) in collect_person_surnames(p) {
+                for (_orig, _base, phon, _is_alt) in &prof.surnames {
                     if !phon.is_empty() && inserted_keys.insert(phon.clone()) {
-                        iso_by_phonetic.entry(phon).or_default().push((p, branch.id));
+                        iso_by_phonetic.entry(phon.clone()).or_default().push((p, branch.id));
                     }
                 }
             }
@@ -2260,25 +2290,33 @@ pub fn find_isolated_branches(
             }
 
             // B) Hauptstamm- und Insel-zu-Insel-Kandidaten über Phonetik-Index
-            let mut checked_phons = HashSet::new();
-            for (_orig, _base, phon, _is_alt) in collect_person_surnames(iso_p) {
-                if phon.is_empty() || !checked_phons.insert(phon.clone()) {
+            let Some(iso_prof) = match_profiles.get(iso_p.id.as_str()) else {
+                continue;
+            };
+            let mut checked_phons: HashSet<&str> = HashSet::new();
+            for (_orig, _base, phon, _is_alt) in &iso_prof.surnames {
+                if phon.is_empty() || !checked_phons.insert(phon.as_str()) {
                     continue;
                 }
 
                 // Gegen Hauptstamm
-                if let Some(candidates) = main_by_phonetic.get(&phon) {
+                if let Some(candidates) = main_by_phonetic.get(phon.as_str()) {
                     for &main_p in candidates {
                         let pair_key = (iso_p.id.clone(), main_p.id.clone());
                         if seen_pairs.contains(&pair_key) {
                             continue;
                         }
+                        let Some(main_prof) = match_profiles.get(main_p.id.as_str()) else {
+                            continue;
+                        };
                         let target_missing_parents = main_p.father_id.is_none()
                             && main_p.mother_id.is_none()
                             && main_p.parent_ids.is_empty();
                         if let Some(sugg) = evaluate_pair_suggestion(
                             iso_p,
+                            iso_prof,
                             main_p,
+                            main_prof,
                             "main_tree",
                             None,
                             iso_missing_parents,
@@ -2291,7 +2329,7 @@ pub fn find_isolated_branches(
                 }
 
                 // Gegen andere isolierte Inseln
-                if let Some(iso_candidates) = iso_by_phonetic.get(&phon) {
+                if let Some(iso_candidates) = iso_by_phonetic.get(phon.as_str()) {
                     for &(other_p, other_branch_id) in iso_candidates {
                         if other_branch_id == branch.id {
                             continue;
@@ -2300,12 +2338,17 @@ pub fn find_isolated_branches(
                         if seen_pairs.contains(&pair_key) {
                             continue;
                         }
+                        let Some(other_prof) = match_profiles.get(other_p.id.as_str()) else {
+                            continue;
+                        };
                         let target_missing_parents = other_p.father_id.is_none()
                             && other_p.mother_id.is_none()
                             && other_p.parent_ids.is_empty();
                         if let Some(sugg) = evaluate_pair_suggestion(
                             iso_p,
+                            iso_prof,
                             other_p,
+                            other_prof,
                             "isolated_branch",
                             Some(other_branch_id),
                             iso_missing_parents,

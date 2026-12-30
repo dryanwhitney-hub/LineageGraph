@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type {
@@ -240,8 +240,46 @@ const displayedGroupedPersons = computed<PersonTaskGroup[]>(() => {
   return groupedPersons.value.filter(grp => grp.open_count > 0);
 });
 
+// Inkrementelle DOM-Pagination: verhindert das gleichzeitige Mounten von 5.000+ komplexen Karten
+const GROUPED_PAGE_STEP = 60;
+const LIST_PAGE_STEP = 80;
+const visibleGroupedLimit = ref<number>(GROUPED_PAGE_STEP);
+const visibleListLimit = ref<number>(LIST_PAGE_STEP);
+
+watch(
+  [() => props.tasks, hideCompleted, () => props.sortBy, viewMode],
+  () => {
+    visibleGroupedLimit.value = GROUPED_PAGE_STEP;
+    visibleListLimit.value = LIST_PAGE_STEP;
+  }
+);
+
+const paginatedGroupedPersons = computed<PersonTaskGroup[]>(() =>
+  displayedGroupedPersons.value.slice(0, visibleGroupedLimit.value)
+);
+
+const remainingGroupedCount = computed<number>(() =>
+  Math.max(0, displayedGroupedPersons.value.length - visibleGroupedLimit.value)
+);
+
+const paginatedTasks = computed<ResearchTaskDto[]>(() =>
+  props.tasks.slice(0, visibleListLimit.value)
+);
+
+const remainingListCount = computed<number>(() =>
+  Math.max(0, props.tasks.length - visibleListLimit.value)
+);
+
+const personByIdMap = computed<Map<string, Person>>(() => {
+  const map = new Map<string, Person>();
+  for (const p of props.persons) {
+    map.set(p.id, p);
+  }
+  return map;
+});
+
 function getPersonNames(personId: string, fallbackName: string): { given: string; surname: string } {
-  const p = props.persons.find(cand => cand.id === personId);
+  const p = personByIdMap.value.get(personId);
   if (p) {
     return {
       given: p.given_name || '',
@@ -301,9 +339,7 @@ function filterByPerson(personId: string, scope: 'single_person' | 'person_ances
   emit('update:scopeType', scope);
 }
 
-onMounted(() => {
-  emit('refresh');
-});
+// Initiales Laden erfolgt zentral beim View-Wechsel in App.vue (kein redundanter Doppel-Call bei Mount).
 
 // Local editing state for task notes
 const editingNotesTaskId = ref<string | null>(null);
@@ -779,7 +815,7 @@ function getGapTypeName(type: string) {
       <!-- ANSICHT 1: PERSONEN-FORSCHUNGSDOSSIERS (Kompakt, scannbar, zentralisierte Portale) -->
       <div v-else-if="viewMode === 'grouped'" class="grouped-dossiers-list">
         <div
-          v-for="grp in displayedGroupedPersons"
+          v-for="grp in paginatedGroupedPersons"
           :key="grp.person_id"
           class="person-dossier-card"
           :class="{
@@ -1044,12 +1080,31 @@ function getGapTypeName(type: string) {
             </div>
           </div>
         </div>
+        <div v-if="remainingGroupedCount > 0" class="research-load-more-bar">
+          <span class="load-more-info">
+            {{ paginatedGroupedPersons.length }} / {{ displayedGroupedPersons.length }}
+          </span>
+          <button
+            type="button"
+            class="btn-load-more"
+            @click="visibleGroupedLimit += GROUPED_PAGE_STEP"
+          >
+            + {{ Math.min(GROUPED_PAGE_STEP, remainingGroupedCount) }}
+          </button>
+          <button
+            type="button"
+            class="btn-load-more secondary"
+            @click="visibleGroupedLimit = displayedGroupedPersons.length"
+          >
+            Alle ({{ displayedGroupedPersons.length }})
+          </button>
+        </div>
       </div>
 
       <!-- ANSICHT 2: FLACHE EINZELLISTE (Für Gesamtübersicht nach Priorität) -->
       <div v-else class="task-cards-list">
         <div
-          v-for="task in tasks"
+          v-for="task in paginatedTasks"
           :key="task.id"
           class="task-card"
           :class="[
@@ -1193,6 +1248,25 @@ function getGapTypeName(type: string) {
               🔍 {{ t('research.openDrawer', 'Details öffnen') }}
             </button>
           </div>
+        </div>
+        <div v-if="remainingListCount > 0" class="research-load-more-bar">
+          <span class="load-more-info">
+            {{ paginatedTasks.length }} / {{ tasks.length }}
+          </span>
+          <button
+            type="button"
+            class="btn-load-more"
+            @click="visibleListLimit += LIST_PAGE_STEP"
+          >
+            + {{ Math.min(LIST_PAGE_STEP, remainingListCount) }}
+          </button>
+          <button
+            type="button"
+            class="btn-load-more secondary"
+            @click="visibleListLimit = tasks.length"
+          >
+            Alle ({{ tasks.length }})
+          </button>
         </div>
       </div>
     </main>
@@ -2640,5 +2714,43 @@ function getGapTypeName(type: string) {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+.research-load-more-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  margin-top: 0.5rem;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+}
+.load-more-info {
+  font-size: 0.82rem;
+  color: #64748b;
+  font-weight: 600;
+}
+.btn-load-more {
+  padding: 0.42rem 0.9rem;
+  border-radius: 6px;
+  border: 1px solid #0284c7;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-load-more:hover {
+  background: #0369a1;
+}
+.btn-load-more.secondary {
+  background: #ffffff;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+.btn-load-more.secondary:hover {
+  background: #f1f5f9;
 }
 </style>

@@ -18,6 +18,7 @@ pub mod mcp_analytics;
 pub mod mcp_staging;
 pub mod mcp_chronicle;
 pub mod mcp_docs;
+pub mod diagnostics;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -438,6 +439,7 @@ pub struct AppState {
     pub instance_id: String,
     pub hostname: String,
     pub mcp_runtime: Mutex<mcp_server::McpServerRuntime>,
+    pub diagnostics: std::sync::Arc<diagnostics::DiagnosticsState>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -1560,9 +1562,35 @@ async fn open_storage_directory(state: State<'_, AppState>) -> Result<(), String
 }
 
 #[tauri::command]
-fn get_all_persons(state: State<AppState>) -> Result<Vec<Person>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    get_all_persons_internal(&conn)
+async fn get_all_persons(state: State<'_, AppState>) -> Result<Vec<Person>, String> {
+    let db = std::sync::Arc::clone(&state.db);
+    let diag = std::sync::Arc::clone(&state.diagnostics);
+    tauri::async_runtime::spawn_blocking(move || {
+        let record = diag.is_recording();
+        let t0 = std::time::Instant::now();
+        let conn = db.lock().map_err(|e| e.to_string())?;
+        let t_lock = t0.elapsed().as_secs_f64() * 1000.0;
+        let t_load_start = std::time::Instant::now();
+        let result = get_all_persons_internal(&conn);
+        if record {
+            let t_load = t_load_start.elapsed().as_secs_f64() * 1000.0;
+            let total = t0.elapsed().as_secs_f64() * 1000.0;
+            let mut phases = HashMap::new();
+            phases.insert("mutex_wait_ms".to_string(), t_lock);
+            phases.insert("db_load_ms".to_string(), t_load);
+            diag.record_event(
+                "rust",
+                "get_all_persons",
+                total,
+                result.as_ref().ok().map(|v| v.len()),
+                Some(phases),
+                None,
+            );
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 pub fn get_all_persons_internal(conn: &Connection) -> Result<Vec<Person>, String> {
@@ -6911,14 +6939,50 @@ async fn open_user_guide(
 }
 
 #[tauri::command]
-fn analyze_research_gaps(
-    state: State<AppState>,
+async fn analyze_research_gaps(
+    state: State<'_, AppState>,
     scope: research::ResearchScope,
     settings: research::ResearchSettings,
 ) -> Result<Vec<research::ResearchTaskDto>, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let all_persons = get_all_persons_internal(&conn)?;
-    research::analyze_gaps(&conn, &all_persons, &scope, &settings)
+    let db = std::sync::Arc::clone(&state.db);
+    let diag = std::sync::Arc::clone(&state.diagnostics);
+    tauri::async_runtime::spawn_blocking(move || {
+        let record = diag.is_recording();
+        let t0 = std::time::Instant::now();
+        let conn = db.lock().map_err(|e| e.to_string())?;
+        let t_lock = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t_load_start = std::time::Instant::now();
+        let all_persons = get_all_persons_internal(&conn)?;
+        let t_load = t_load_start.elapsed().as_secs_f64() * 1000.0;
+
+        let t_algo_start = std::time::Instant::now();
+        let result = research::analyze_gaps(&conn, &all_persons, &scope, &settings);
+        if record {
+            let t_algo = t_algo_start.elapsed().as_secs_f64() * 1000.0;
+            let total = t0.elapsed().as_secs_f64() * 1000.0;
+            let mut phases = HashMap::new();
+            phases.insert("mutex_wait_ms".to_string(), t_lock);
+            phases.insert("db_load_ms".to_string(), t_load);
+            phases.insert("algo_ms".to_string(), t_algo);
+            let mut meta = HashMap::new();
+            meta.insert("scope_type".to_string(), scope.scope_type.clone());
+            if let Ok(ref tasks) = result {
+                meta.insert("tasks_out".to_string(), tasks.len().to_string());
+            }
+            diag.record_event(
+                "rust",
+                "analyze_research_gaps",
+                total,
+                Some(all_persons.len()),
+                Some(phases),
+                Some(meta),
+            );
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -6946,13 +7010,49 @@ fn update_research_task_status(
 }
 
 #[tauri::command]
-fn get_isolated_branches(
-    state: State<AppState>,
+async fn get_isolated_branches(
+    state: State<'_, AppState>,
     active_proband_id: Option<String>,
 ) -> Result<research::IsolatedBranchesResultDto, String> {
-    let conn = state.db.lock().map_err(|e| e.to_string())?;
-    let all_persons = get_all_persons_internal(&conn)?;
-    research::find_isolated_branches(&conn, &all_persons, active_proband_id.as_deref())
+    let db = std::sync::Arc::clone(&state.db);
+    let diag = std::sync::Arc::clone(&state.diagnostics);
+    tauri::async_runtime::spawn_blocking(move || {
+        let record = diag.is_recording();
+        let t0 = std::time::Instant::now();
+        let conn = db.lock().map_err(|e| e.to_string())?;
+        let t_lock = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t_load_start = std::time::Instant::now();
+        let all_persons = get_all_persons_internal(&conn)?;
+        let t_load = t_load_start.elapsed().as_secs_f64() * 1000.0;
+
+        let t_algo_start = std::time::Instant::now();
+        let result = research::find_isolated_branches(&conn, &all_persons, active_proband_id.as_deref());
+        if record {
+            let t_algo = t_algo_start.elapsed().as_secs_f64() * 1000.0;
+            let total = t0.elapsed().as_secs_f64() * 1000.0;
+            let mut phases = HashMap::new();
+            phases.insert("mutex_wait_ms".to_string(), t_lock);
+            phases.insert("db_load_ms".to_string(), t_load);
+            phases.insert("algo_ms".to_string(), t_algo);
+            let mut meta = HashMap::new();
+            if let Ok(ref dto) = result {
+                meta.insert("branches".to_string(), dto.branches.len().to_string());
+                meta.insert("components".to_string(), dto.total_components.to_string());
+            }
+            diag.record_event(
+                "rust",
+                "get_isolated_branches",
+                total,
+                Some(all_persons.len()),
+                Some(phases),
+                Some(meta),
+            );
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -7235,6 +7335,65 @@ fn reject_ai_staging_proposal(
     Ok(pending)
 }
 
+#[tauri::command]
+fn get_diagnostics_status(state: State<AppState>) -> Result<diagnostics::DiagnosticsStatusDto, String> {
+    let journal_mode = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|conn| {
+            conn.query_row("PRAGMA journal_mode;", [], |row| row.get::<_, String>(0))
+                .ok()
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+    let is_net = state
+        .app_dir
+        .lock()
+        .map(|d| db::is_network_path(&d))
+        .unwrap_or(false);
+    Ok(state.diagnostics.status_dto(journal_mode, is_net))
+}
+
+#[tauri::command]
+fn get_diagnostics_events(state: State<AppState>) -> Vec<diagnostics::PerfEventEntry> {
+    state.diagnostics.get_events()
+}
+
+#[tauri::command]
+fn record_frontend_perf_event(
+    state: State<AppState>,
+    source: String,
+    operation: String,
+    duration_ms: f64,
+    item_count: Option<usize>,
+    phases_ms: Option<HashMap<String, f64>>,
+    meta: Option<HashMap<String, String>>,
+) {
+    state.diagnostics.record_event(
+        &source,
+        &operation,
+        duration_ms,
+        item_count,
+        phases_ms,
+        meta,
+    );
+}
+
+#[tauri::command]
+fn set_diagnostics_paused(state: State<AppState>, paused: bool) {
+    state.diagnostics.set_paused(paused);
+}
+
+#[tauri::command]
+fn clear_diagnostics_events(state: State<AppState>) {
+    state.diagnostics.clear_events();
+}
+
+#[tauri::command]
+fn reload_diagnostics_config(state: State<AppState>) -> diagnostics::DiagnosticsConfig {
+    state.diagnostics.reload_config()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -7308,6 +7467,9 @@ pub fn run() {
                 );
             }
 
+            let diagnostics_state =
+                std::sync::Arc::new(diagnostics::DiagnosticsState::new(default_app_dir.clone()));
+
             app.manage(AppState {
                 db: db_arc,
                 default_app_dir,
@@ -7317,6 +7479,7 @@ pub fn run() {
                 instance_id: uuid::Uuid::new_v4().simple().to_string(),
                 hostname: detect_hostname(),
                 mcp_runtime: Mutex::new(mcp_runtime),
+                diagnostics: diagnostics_state,
             });
             Ok(())
         })
@@ -7466,7 +7629,13 @@ pub fn run() {
             upsert_person_association,
             delete_person_association,
             upsert_person_external_id,
-            delete_person_external_id
+            delete_person_external_id,
+            get_diagnostics_status,
+            get_diagnostics_events,
+            record_frontend_perf_event,
+            set_diagnostics_paused,
+            clear_diagnostics_events,
+            reload_diagnostics_config
         ])
         .run(tauri::generate_context!())
         .expect("Tauri Error");

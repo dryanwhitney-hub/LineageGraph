@@ -1,5 +1,6 @@
 import { ref, computed, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import { timedInvoke, measureSyncPerf } from '../utils/perfDiagnostics';
 import type { Person, RootAncestorConfig } from './usePersons';
 import { useLineageBranches } from './useLineageBranches';
 import {
@@ -24,6 +25,7 @@ export interface UseResearchAssistantOptions {
   persons?: () => Person[];
   rootAncestors?: () => RootAncestorConfig[];
   locale?: () => string;
+  isActiveView?: () => boolean;
 }
 
 export function useResearchAssistant(
@@ -123,10 +125,14 @@ export function useResearchAssistant(
         person_ids: scopeType.value === 'person_ids' ? scopePersonIds.value : null,
       };
 
-      const result = await invoke<ResearchTaskDto[]>('analyze_research_gaps', {
-        scope,
-        settings: settings.value,
-      });
+      const result = await timedInvoke<ResearchTaskDto[]>(
+        'analyze_research_gaps',
+        {
+          scope,
+          settings: settings.value,
+        },
+        { scope_type: String(scopeType.value) }
+      );
 
       tasks.value = result;
     } catch (err: any) {
@@ -202,69 +208,75 @@ export function useResearchAssistant(
     };
   });
 
-  const filteredTasks = computed(() => {
-    let list = tasks.value;
+  const filteredTasks = computed(() =>
+    measureSyncPerf(
+      'research.filterTasks',
+      () => {
+        let list = tasks.value;
 
-    // Filter Lineage Branch (bei Probanden-Scope & gesetztem activeProbandId)
-    if (
-      isProbandScope.value &&
-      activeProbandId() &&
-      selectedBranchId.value !== 'all' &&
-      resolvedBranchIndex.value
-    ) {
-      const idx = resolvedBranchIndex.value;
-      const bId = selectedBranchId.value;
-      const incSub = includeSubBranches.value;
-      list = list.filter((t) => matchesLineageBranchFilter(t.person_id, idx, bId, incSub));
-    }
+        // Filter Lineage Branch (bei Probanden-Scope & gesetztem activeProbandId)
+        if (
+          isProbandScope.value &&
+          activeProbandId() &&
+          selectedBranchId.value !== 'all' &&
+          resolvedBranchIndex.value
+        ) {
+          const idx = resolvedBranchIndex.value;
+          const bId = selectedBranchId.value;
+          const incSub = includeSubBranches.value;
+          list = list.filter((t) => matchesLineageBranchFilter(t.person_id, idx, bId, incSub));
+        }
 
-    // Filter Gap Type
-    if (selectedGapType.value !== 'all') {
-      list = list.filter((t) => t.gap_type === selectedGapType.value);
-    }
+        // Filter Gap Type
+        if (selectedGapType.value !== 'all') {
+          list = list.filter((t) => t.gap_type === selectedGapType.value);
+        }
 
-    // Filter Status
-    if (selectedStatus.value !== 'all') {
-      list = list.filter((t) => t.status === selectedStatus.value);
-    }
+        // Filter Status
+        if (selectedStatus.value !== 'all') {
+          list = list.filter((t) => t.status === selectedStatus.value);
+        }
 
-    // Filter Search Query
-    if (searchQuery.value.trim()) {
-      const q = searchQuery.value.trim().toLowerCase();
-      list = list.filter(
-        (t) =>
-          t.person_name.toLowerCase().includes(q) ||
-          t.title.toLowerCase().includes(q) ||
-          t.description.toLowerCase().includes(q) ||
-          (t.proband_code && t.proband_code.toLowerCase().includes(q)) ||
-          (t.notes && t.notes.toLowerCase().includes(q)) ||
-          (t.person_birth_place && t.person_birth_place.toLowerCase().includes(q)) ||
-          (t.person_death_place && t.person_death_place.toLowerCase().includes(q))
-      );
-    }
+        // Filter Search Query
+        if (searchQuery.value.trim()) {
+          const q = searchQuery.value.trim().toLowerCase();
+          list = list.filter(
+            (t) =>
+              t.person_name.toLowerCase().includes(q) ||
+              t.title.toLowerCase().includes(q) ||
+              t.description.toLowerCase().includes(q) ||
+              (t.proband_code && t.proband_code.toLowerCase().includes(q)) ||
+              (t.notes && t.notes.toLowerCase().includes(q)) ||
+              (t.person_birth_place && t.person_birth_place.toLowerCase().includes(q)) ||
+              (t.person_death_place && t.person_death_place.toLowerCase().includes(q))
+          );
+        }
 
-    // Sorting
-    return [...list].sort((a, b) => {
-      if (sortBy.value === 'priority') {
-        // First sort by status urgency (in_progress, open, completed, ignored)
-        const statusOrder: Record<string, number> = { in_progress: 0, open: 1, completed: 2, ignored: 3 };
-        const orderDiff = (statusOrder[a.status] ?? 4) - (statusOrder[b.status] ?? 4);
-        if (orderDiff !== 0) return orderDiff;
-        return b.priority_score - a.priority_score;
-      } else if (sortBy.value === 'name') {
-        return a.person_name.localeCompare(b.person_name);
-      } else if (sortBy.value === 'generation') {
-        return (a.generation ?? 999) - (b.generation ?? 999);
-      }
-      return 0;
-    });
-  });
+        // Sorting
+        return [...list].sort((a, b) => {
+          if (sortBy.value === 'priority') {
+            // First sort by status urgency (in_progress, open, completed, ignored)
+            const statusOrder: Record<string, number> = { in_progress: 0, open: 1, completed: 2, ignored: 3 };
+            const orderDiff = (statusOrder[a.status] ?? 4) - (statusOrder[b.status] ?? 4);
+            if (orderDiff !== 0) return orderDiff;
+            return b.priority_score - a.priority_score;
+          } else if (sortBy.value === 'name') {
+            return a.person_name.localeCompare(b.person_name);
+          } else if (sortBy.value === 'generation') {
+            return (a.generation ?? 999) - (b.generation ?? 999);
+          }
+          return 0;
+        });
+      },
+      tasks.value.length
+    )
+  );
 
   const loadIsolatedBranches = async () => {
     isLoadingBranches.value = true;
     errorBranches.value = null;
     try {
-      const result = await invoke<IsolatedBranchesResultDto>('get_isolated_branches', {
+      const result = await timedInvoke<IsolatedBranchesResultDto>('get_isolated_branches', {
         activeProbandId: activeProbandId() || null,
       });
       isolatedBranchesData.value = result;
@@ -317,17 +329,33 @@ export function useResearchAssistant(
     }
   };
 
-  // Watch scope type or active proband / person changes to auto-reload
-  watch([scopeType, activeProbandId, selectedPersonId], () => {
+  const isViewActive = () => (options?.isActiveView ? options.isActiveView() : true);
+  const isPersonScoped = (st: ScopeType) =>
+    st === 'single_person' || st === 'person_ancestors' || st === 'person_descendants';
+
+  // Nur neu laden, wenn der Forschungsassistent aktiv sichtbar ist (verhindert unnötige Hintergrund-IPC-Last)
+  watch([scopeType, activeProbandId], () => {
     if (scopeType.value !== 'person_ids') {
       scopePersonIds.value = [];
       scopeLabel.value = null;
     }
-    loadTasks();
+    if (isViewActive()) {
+      loadTasks();
+    }
+  });
+
+  watch(selectedPersonId, () => {
+    if (isViewActive() && isPersonScoped(scopeType.value)) {
+      loadTasks();
+    }
   });
 
   watch(activeProbandId, () => {
-    loadIsolatedBranches();
+    if (isViewActive() && isolatedBranchesData.value !== null) {
+      loadIsolatedBranches();
+    } else {
+      isolatedBranchesData.value = null;
+    }
   });
 
   return {
