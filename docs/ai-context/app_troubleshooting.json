@@ -34,8 +34,14 @@
         ]
       },
       "related_guide_sections": {
-        "de": ["294-datenschutz-stufen-tier-0-bis-tier-3", "275-erkennung-und-analyse-isolierter-zweige-insel-finder"],
-        "en": ["294-privacy-tiers-tier-0-to-tier-3", "275-detecting-and-analyzing-isolated-branches-island-finder"]
+        "de": [
+          "294-datenschutz-stufen-tier-0-bis-tier-3",
+          "275-erkennung-und-analyse-isolierter-zweige-insel-finder"
+        ],
+        "en": [
+          "294-privacy-tiers-tier-0-to-tier-3",
+          "275-detecting-and-analyzing-isolated-branches-island-finder"
+        ]
       }
     },
     {
@@ -71,8 +77,16 @@
         ]
       },
       "related_guide_sections": {
-        "de": ["251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen", "253-differentieller-3-wege-merge-mit-konfliktlösung", "32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist"],
-        "en": ["251-importing-gedcom-files-new-project-vs-replace", "253-differential-3-way-merge-with-conflict-resolution", "32-why-protection-against-kinship-loops-is-essential"]
+        "de": [
+          "251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen",
+          "253-differentieller-3-wege-merge-mit-konfliktlösung",
+          "32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist"
+        ],
+        "en": [
+          "251-importing-gedcom-files-new-project-vs-replace",
+          "253-differential-3-way-merge-with-conflict-resolution",
+          "32-why-protection-against-kinship-loops-is-essential"
+        ]
       }
     },
     {
@@ -106,8 +120,16 @@
         ]
       },
       "related_guide_sections": {
-        "de": ["246-hierarchische-stamm--und-zweig-layouts-zweig-designs", "247-zielzonen-auto-placement--prüfungen", "291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen"],
-        "en": ["246-hierarchical-master-and-subtree-layouts-branch-designs", "247-target-zones-auto-placement--reviews", "291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes"]
+        "de": [
+          "246-hierarchische-stamm--und-zweig-layouts-zweig-designs",
+          "247-zielzonen-auto-placement--prüfungen",
+          "291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen"
+        ],
+        "en": [
+          "246-hierarchical-master-and-subtree-layouts-branch-designs",
+          "247-target-zones-auto-placement--reviews",
+          "291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes"
+        ]
       }
     },
     {
@@ -139,8 +161,16 @@
         ]
       },
       "related_guide_sections": {
-        "de": ["13-stammbäume-sicher-entfernen", "16-speicherort-netzlaufwerke-backups--datumsformat", "43-gemeinsame-forschung-im-netzwerk"],
-        "en": ["13-safely-deleting-family-trees", "16-storage-location-network-drives-backups--date-format", "43-collaborative-research-on-a-network"]
+        "de": [
+          "13-stammbäume-sicher-entfernen",
+          "16-speicherort-netzlaufwerke-backups--datumsformat",
+          "43-gemeinsame-forschung-im-netzwerk"
+        ],
+        "en": [
+          "13-safely-deleting-family-trees",
+          "16-storage-location-network-drives-backups--date-format",
+          "43-collaborative-research-on-a-network"
+        ]
       }
     },
     {
@@ -170,45 +200,53 @@
         ]
       },
       "related_guide_sections": {
-        "de": ["261-gedcom-teilmengen-exportieren", "265-druckfertige-buchchroniken-mit-latex-erzeugen", "42-modularer-aufbau-eines-mehrbändigen-familienbuchs"],
-        "en": ["261-exporting-gedcom-subsets", "265-generating-print-ready-book-chronicles-with-latex", "42-modular-multi-volume-family-book"]
+        "de": [
+          "261-gedcom-teilmengen-exportieren",
+          "264-druckfertige-buchchroniken-mit-latex-erzeugen",
+          "42-modularer-aufbau-eines-mehrbändigen-familienbuchs"
+        ],
+        "en": [
+          "261-exporting-gedcom-subsets",
+          "264-generating-print-ready-book-chronicles-with-latex",
+          "42-modular-multi-volume-family-book"
+        ]
       }
     },
     {
-      "id": "mobile_sharing_and_html_ios",
+      "id": "mobile_sharing_pwa_lgview",
       "title": {
-        "de": "Mobiles Teilen (.lgview / PWA .zip) & leere HTML-Vorschau auf iOS",
-        "en": "Mobile sharing (.lgview / PWA .zip) & blank HTML preview on iOS"
+        "de": "Mobiles Teilen (.lgview / PWA .zip), Passphrase & Offline-Betrieb",
+        "en": "Mobile sharing (.lgview / PWA .zip), passphrase & offline mode"
       },
       "symptoms": {
         "de": [
-          "Interaktive HTML-Chronik (.html) zeigt auf iPhone/iPad (iOS Quick Look, WhatsApp, Mail, Dateien) nur einen leeren Rahmen ohne Personen und reagiert nicht auf Klicks",
           ".lgview-Datei lässt sich auf dem Smartphone nicht direkt per Tippen öffnen oder Passphrase wird abgewiesen",
           "Offline-Modus oder Kamera-/QR-Scanner funktionieren bei selbst gehostetem Web-Paket (.zip) nicht"
         ],
         "en": [
-          "Interactive HTML chronicle (.html) shows only an empty frame without persons on iPhone/iPad (iOS Quick Look, WhatsApp, Mail, Files) and controls do not respond",
           ".lgview file cannot be opened directly by tapping in a messenger/file manager or passphrase is rejected",
           "Offline mode or camera/QR scanner does not work in a self-hosted web package (.zip)"
         ]
       },
       "app_behavior_and_checks": {
         "de": [
-          "iOS Quick Look deaktiviert aus Sicherheitsgründen jegliches JavaScript in lokal geöffneten .html-Dateien; für iOS und Android stattdessen im Export-Center den Tab 'Teilen & Mobil (iOS / Android)' (.lgview oder statisches Web-Paket .zip) verwenden",
           ".lgview-Dateien werden nicht als natives OS-Dokument geöffnet, sondern im PWA-Viewer geladen: auf iOS erst in 'Dateien' sichern und über den Viewer-Dateidialog auswählen (optional 'Zum Home-Bildschirm' für Offline-Betrieb), auf Android über Chrome/Edge/Samsung Internet oder das Teilen-Menü (share_target), auf dem Desktop per Drag & Drop",
           "Die AES-256-GCM-Entschlüsselung prüft die Passphrase zeichengenau (Groß-/Kleinschreibung, keine versehentlichen Leerzeichen); ohne gültige Passphrase ist keine Wiederherstellung möglich",
           "Selbst gehostete .zip-Web-Pakete müssen über HTTPS ausgeliefert werden (z. B. GitHub Pages, Cloudflare Pages, eigener HTTPS-Webserver), nicht über lokale file://-Pfade, da Browser sonst Service Worker und Kamera-API sperren"
         ],
         "en": [
-          "iOS Quick Look disables JavaScript in locally opened .html files for security; for iOS and Android use Export Center -> 'Share & Mobile (iOS / Android)' (.lgview or static web package .zip) instead",
           ".lgview files are loaded inside the PWA Viewer rather than opened natively by the OS: on iOS save to 'Files' and pick inside the viewer (optionally 'Add to Home Screen' for offline use), on Android open via Chrome/Edge/Samsung Internet or the Android Share sheet (share_target), and on Desktop via Drag & Drop",
           "AES-256-GCM decryption verifies the passphrase exactly (case-sensitive, no stray whitespace); recovery without the passphrase is impossible",
           "Self-hosted .zip web packages must be served over HTTPS (e.g. GitHub Pages, Cloudflare Pages, own HTTPS server) rather than local file:// URLs, otherwise browsers disable the Service Worker and camera API"
         ]
       },
       "related_guide_sections": {
-        "de": ["266-plattformübergreifendes-teilen--mobil-ios--android--pwa", "263-interaktive-html-chronik-für-den-webbrowser"],
-        "en": ["266-cross-platform-sharing--mobile-ios--android--pwa", "263-interactive-html-chronicle-for-web-browsers"]
+        "de": [
+          "265-plattformübergreifendes-teilen--mobil-ios--android--pwa"
+        ],
+        "en": [
+          "265-cross-platform-sharing--mobile-ios--android--pwa"
+        ]
       }
     },
     {
@@ -246,8 +284,16 @@
         ]
       },
       "related_guide_sections": {
-        "de": ["293-mcp-server-client-profile--werkzeuge", "295-ki-vorschlagskorb-human-in-the-loop", "296-zugriffsprotokoll-audit-log--not-aus"],
-        "en": ["293-mcp-server-client-profiles--tools", "295-ai-suggestion-basket-human-in-the-loop", "296-access-log-audit-log--emergency-stop"]
+        "de": [
+          "293-mcp-server-client-profile--werkzeuge",
+          "295-ki-vorschlagskorb-human-in-the-loop",
+          "296-zugriffsprotokoll-audit-log--not-aus"
+        ],
+        "en": [
+          "293-mcp-server-client-profiles--tools",
+          "295-ai-suggestion-basket-human-in-the-loop",
+          "296-access-log-audit-log--emergency-stop"
+        ]
       }
     }
   ]

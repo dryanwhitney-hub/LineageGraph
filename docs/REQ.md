@@ -71,7 +71,7 @@ graph TD
 
     CAT_EXP --> REQ_EXP_001["REQ-EXP-001: Scoped GEDCOM Export"]:::req
     CAT_EXP --> REQ_EXP_002["REQ-EXP-002: Structured CSV Export"]:::req
-    CAT_EXP --> REQ_EXP_003["REQ-EXP-003: Self-Contained HTML Chronicle"]:::req
+    CAT_EXP --> REQ_EXP_003["REQ-EXP-003: Legacy HTML Chronicle (Removed)"]:::req
     CAT_EXP --> REQ_EXP_004["REQ-EXP-004: High-Res Image/Vector Export"]:::req
     CAT_EXP --> REQ_EXP_005["REQ-EXP-005: 2+1 LaTeX Chronicle & Book Sync"]:::req
     CAT_EXP --> REQ_EXP_006["REQ-EXP-006: Zero-Knowledge PWA Sharing (.lgview & Web ZIP)"]:::req
@@ -482,19 +482,9 @@ graph TD
   3. Full plain-text name resolution for father and mother instead of raw IDs, plus toggle between rendered table preview and `.csv` raw text.
 - **Technical Specification:** See [SPEC-EXP-002 in SPEC.md](./SPEC.md#spec-exp-002---req-exp-002)
 
-#### REQ-EXP-003: Self-Contained Interactive HTML Chronicle
-- **Title & Summary:** Generation of a standalone, installation-free single-file HTML chronicle with search, trees, branch focus, interactive details drawer, and optional feedback form.
-- **Business Value:** Effortless sharing of research results with relatives without software installation, including bidirectional relationship navigation.
-- **Acceptance Criteria & Business Rules:**
-  1. All CSS, JavaScript (including D3 engine), and data structures are bundled into a single `.html` file with zero external CDN or network requests.
-  2. Fully functional client-side full-text search and tree navigation in the browser.
-  3. Collapsible details drawer (`#sidebar`) on both mobile and desktop with clickable jump links (`jumpToHenry`) for parents, implex references, and child lists.
-  4. Primary target: desktop web browsers (Windows/macOS/Linux offline `file://`) and static web servers; UI displays a clear notice pointing mobile/iOS users (where iOS Quick Look disables JavaScript) to the Zero-Knowledge PWA sharing tab (`REQ-EXP-006`).
-  5. Touch & viewport hardening: `viewport-fit=cover`, minimum `44x44px` controls on mobile, `100dvh`, safe-area insets (`env(safe-area-inset-*)`), `touch-action: none` on SVG, full-width mobile search covering both persons and spouses, and compact touch menu (`[☰ Menu]`).
-  6. Resilient state & CSP-safe preview: isolated `<script type="application/json">` data islands, `safeStorage` wrapper, zero inline `onclick` handlers (central event delegation), and Blob-URL script loading for the in-app preview under strict Tauri v2 production CSP.
-  7. Multilingual export generation (`de`, `en`, `fr`, `pt`) via `ExportLanguageSelect.vue` and `tLocale`, full locale-adapted date display, optional fitted background image with opacity control, plus Desktop/Mobile preview switcher in `HtmlExportPane.vue`.
-  8. Optional creator metadata (name, contact/email), embedded favicon (`faviconIconLight.ts`), and an optional integrated **Info & Feedback** form enabling readers to report corrections/additions (person data, spouse, child, general note) via `mailto:` or clipboard copy.
-  9. **Central Branches, Unmarried Partnerships & Sex X in HTML Export:** When central branches are defined for the exported root ancestor, the chronicle shows an interactive **🌿 Branches** menu (jump to branch anchor, isolated branch focus with *Show all branches* reset), color-coded lineage links, node rings, anchor pill-badges, and a tinted branch badge in the details drawer for branches with a validated hex color (falling back to the default neutral styling when no branch color is defined). Unmarried partnerships (`⚯`, separation label/date) and Sex `X` are rendered distinctly.
+#### REQ-EXP-003: Self-Contained Interactive HTML Chronicle *(Removed / Superseded)*
+- **Status:** **Retired and removed in WP 0.** Superseded by Cross-Platform Zero-Knowledge PWA Sharing (`REQ-EXP-006`).
+- **Title & Summary:** The legacy single-file interactive HTML chronicle exporter (`HtmlExportPane.vue`, `htmlExport.ts`, bundled `d3.v7.min.ts`) has been completely removed from the UI, codebase, and locales because local `.html` files are blocked from running JavaScript in iOS Quick Look and lacked encryption/privacy controls. The shared Henry-code tree builder (`ExportPersonInput`, `ExportTreeNode`, `buildInteractiveExportTree`) was extracted into `src/utils/exportTreeBuilder.ts` for reuse by `REQ-EXP-006` and other export panes.
 - **Technical Specification:** See [SPEC-EXP-003 in SPEC.md](./SPEC.md#spec-exp-003---req-exp-003)
 
 #### REQ-EXP-004: High-Resolution Image & Vector Tree Export

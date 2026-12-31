@@ -33,7 +33,7 @@ export function formatPartnerCode(parentHenryCode: string, order: number): strin
  * Builds an index of partner codes relative to a specific proband (`probandId`).
  *
  * When a descendant has multiple partnerships, `<order>` follows the exact order of `p.spouses`
- * (matching `buildInteractiveExportTree` in `htmlExport.ts` and `csv_export.rs`).
+ * (matching `buildInteractiveExportTree` in `exportTreeBuilder.ts` and `csv_export.rs`).
  */
 export function buildDesktopPartnerCodeMap(
   persons: PartnerCodePersonLike[],

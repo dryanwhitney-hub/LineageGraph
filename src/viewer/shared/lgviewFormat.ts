@@ -1,4 +1,4 @@
-import type { ExportBranchSummary, ExportTreeNode } from '../../utils/htmlExport';
+import type { ExportBranchSummary, ExportTreeNode } from '../../utils/exportTreeBuilder';
 import type { PrivacyLevel } from './privacyFilter';
 
 export const LGVIEW_MAGIC = 'LGVIEW1' as const;

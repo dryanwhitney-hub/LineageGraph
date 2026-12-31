@@ -22,8 +22,12 @@
         "en": "Create persons with automatic IDs, bulk-edit in table mode, link relationships, and apply protection flags (RESN)."
       },
       "preconditions": {
-        "de": ["Aktiver Stammbaum ist geöffnet"],
-        "en": ["An active family tree is open"]
+        "de": [
+          "Aktiver Stammbaum ist geöffnet"
+        ],
+        "en": [
+          "An active family tree is open"
+        ]
       },
       "mcp_tools_applicable": [],
       "ui_only_steps": {
@@ -39,8 +43,14 @@
         ]
       },
       "user_guide_sections": {
-        "de": ["21-personen--und-familiendaten-verwalten", "32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist"],
-        "en": ["21-managing-persons-and-family-data", "32-why-protection-against-kinship-loops-is-essential"]
+        "de": [
+          "21-personen--und-familiendaten-verwalten",
+          "32-warum-der-schutz-vor-verwandtschaftsschleifen-unverzichtbar-ist"
+        ],
+        "en": [
+          "21-managing-persons-and-family-data",
+          "32-why-protection-against-kinship-loops-is-essential"
+        ]
       },
       "pitfalls": {
         "de": [
@@ -66,13 +76,29 @@
         "en": "Organize probands and central branches/sub-branches, compute Henry numbers, and find the shortest kinship path."
       },
       "preconditions": {
-        "de": ["Aktiver Stammbaum mit verknüpften Familienbeziehungen"],
-        "en": ["Active family tree with linked family relationships"]
+        "de": [
+          "Aktiver Stammbaum mit verknüpften Familienbeziehungen"
+        ],
+        "en": [
+          "Active family tree with linked family relationships"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "tree_get_anonymized_overview", "min_tier": "tier1_anonymized", "requires_flag": null },
-        { "tool": "graph_find_kinship_path", "min_tier": "tier2_pseudonymized", "requires_flag": null },
-        { "tool": "chronicle_list_branches", "min_tier": "tier2b_historical_public", "requires_flag": null }
+        {
+          "tool": "tree_get_anonymized_overview",
+          "min_tier": "tier1_anonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "graph_find_kinship_path",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "chronicle_list_branches",
+          "min_tier": "tier2b_historical_public",
+          "requires_flag": null
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -85,8 +111,12 @@
         ]
       },
       "user_guide_sections": {
-        "de": ["22-genealogische-ordnungen--verwandtschaftsanalyse"],
-        "en": ["22-genealogical-numbering--kinship-analysis"]
+        "de": [
+          "22-genealogische-ordnungen--verwandtschaftsanalyse"
+        ],
+        "en": [
+          "22-genealogical-numbering--kinship-analysis"
+        ]
       },
       "pitfalls": {
         "de": [
@@ -112,15 +142,41 @@
         "en": "Import GEDCOM/GEDZIP files safely as a new project or replacement and then audit plausibility, gaps, and duplicates."
       },
       "preconditions": {
-        "de": ["Gültige GEDCOM- (5.5–7.0.x) oder GEDZIP-Datei (.gdz)", "Vor dem Ersetzen bestehender Daten Backup anlegen"],
-        "en": ["Valid GEDCOM (5.5–7.0.x) or GEDZIP (.gdz) file", "Create a backup before replacing existing data"]
+        "de": [
+          "Gültige GEDCOM- (5.5–7.0.x) oder GEDZIP-Datei (.gdz)",
+          "Vor dem Ersetzen bestehender Daten Backup anlegen"
+        ],
+        "en": [
+          "Valid GEDCOM (5.5–7.0.x) or GEDZIP (.gdz) file",
+          "Create a backup before replacing existing data"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "tree_get_anonymized_overview", "min_tier": "tier1_anonymized", "requires_flag": null },
-        { "tool": "quality_scan_plausibility", "min_tier": "tier2_pseudonymized", "requires_flag": null },
-        { "tool": "research_list_gaps", "min_tier": "tier2_pseudonymized", "requires_flag": null },
-        { "tool": "research_list_islands", "min_tier": "tier2_pseudonymized", "requires_flag": null },
-        { "tool": "staging_propose_anomaly_fix", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+        {
+          "tool": "tree_get_anonymized_overview",
+          "min_tier": "tier1_anonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "quality_scan_plausibility",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "research_list_gaps",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "research_list_islands",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "staging_propose_anomaly_fix",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": "allow_staging_proposals"
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -133,8 +189,14 @@
         ]
       },
       "user_guide_sections": {
-        "de": ["251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen", "41-datenbereinigung-nach-einem-gedcom-import"],
-        "en": ["251-importing-gedcom-files-new-project-vs-replace", "41-data-cleanup-after-a-gedcom-import"]
+        "de": [
+          "251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen",
+          "41-datenbereinigung-nach-einem-gedcom-import"
+        ],
+        "en": [
+          "251-importing-gedcom-files-new-project-vs-replace",
+          "41-data-cleanup-after-a-gedcom-import"
+        ]
       },
       "pitfalls": {
         "de": [
@@ -160,12 +222,26 @@
         "en": "Compare external GEDCOM updates using the staging/reconciliation wizard, review matches, and resolve conflicts selectively."
       },
       "preconditions": {
-        "de": ["Aktiver Stammbaum geöffnet", "Zweite GEDCOM-Datei mit Ergänzungen/Änderungen vorhanden"],
-        "en": ["Active family tree is open", "Second GEDCOM file containing updates is available"]
+        "de": [
+          "Aktiver Stammbaum geöffnet",
+          "Zweite GEDCOM-Datei mit Ergänzungen/Änderungen vorhanden"
+        ],
+        "en": [
+          "Active family tree is open",
+          "Second GEDCOM file containing updates is available"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "quality_find_name_duplicates", "min_tier": "tier2b_historical_public", "requires_flag": null },
-        { "tool": "staging_propose_duplicate_pair", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+        {
+          "tool": "quality_find_name_duplicates",
+          "min_tier": "tier2b_historical_public",
+          "requires_flag": null
+        },
+        {
+          "tool": "staging_propose_duplicate_pair",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": "allow_staging_proposals"
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -215,13 +291,31 @@
         "en": "Build hierarchical chart layouts with card profiles, sibling groups, target zones, crests, and image exports (PNG/JPG/SVG)."
       },
       "preconditions": {
-        "de": ["Aktiver Stammbaum geöffnet", "Optional gewünschte Zielform (z. B. Wandposter-Format) bekannt"],
-        "en": ["Active family tree is open", "Optional target poster shape/format defined"]
+        "de": [
+          "Aktiver Stammbaum geöffnet",
+          "Optional gewünschte Zielform (z. B. Wandposter-Format) bekannt"
+        ],
+        "en": [
+          "Active family tree is open",
+          "Optional target poster shape/format defined"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "design_list_documents", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "design_get_wireframe_svg", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "design_preview_layout_solution", "min_tier": "tier0_zero_pii", "requires_flag": null }
+        {
+          "tool": "design_list_documents",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "design_get_wireframe_svg",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "design_preview_layout_solution",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -236,8 +330,16 @@
         ]
       },
       "user_guide_sections": {
-        "de": ["24-stammbaum-design-studio", "264-stammbaum-bilder-exportieren-png--jpg--svg", "44-vom-datenbestand-zum-wandposter"],
-        "en": ["24-family-tree-design-studio", "264-exporting-family-tree-images-png--jpg--svg", "44-from-dataset-to-wall-poster"]
+        "de": [
+          "24-stammbaum-design-studio",
+          "263-stammbaum-bilder-exportieren-png--jpg--svg",
+          "44-vom-datenbestand-zum-wandposter"
+        ],
+        "en": [
+          "24-family-tree-design-studio",
+          "263-exporting-family-tree-images-png--jpg--svg",
+          "44-from-dataset-to-wall-poster"
+        ]
       },
       "pitfalls": {
         "de": [
@@ -263,15 +365,41 @@
         "en": "Fetch anonymized layout envelopes (.lgai.json v1) and wireframe SVGs via MCP, dry-run validate solutions, and apply them safely."
       },
       "preconditions": {
-        "de": ["Mindestens ein Design-Studio-Dokument existiert", "Für das Anwenden: MCP-Profil-Flag allow_design_write aktiv"],
-        "en": ["At least one Design Studio document exists", "To apply changes: MCP profile flag allow_design_write enabled"]
+        "de": [
+          "Mindestens ein Design-Studio-Dokument existiert",
+          "Für das Anwenden: MCP-Profil-Flag allow_design_write aktiv"
+        ],
+        "en": [
+          "At least one Design Studio document exists",
+          "To apply changes: MCP profile flag allow_design_write enabled"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "design_list_documents", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "design_get_layout_envelope", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "design_get_wireframe_svg", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "design_preview_layout_solution", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "design_apply_layout_solution", "min_tier": "tier0_zero_pii", "requires_flag": "allow_design_write" }
+        {
+          "tool": "design_list_documents",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "design_get_layout_envelope",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "design_get_wireframe_svg",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "design_preview_layout_solution",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "design_apply_layout_solution",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": "allow_design_write"
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -323,13 +451,31 @@
         "en": "Identify missing birth/death/parent records and isolated branches, prioritize research tasks, and append research hints."
       },
       "preconditions": {
-        "de": ["Aktiver Stammbaum geöffnet", "Für das Anhängen von Hinweisen: allow_research_task_notes aktiv"],
-        "en": ["Active family tree is open", "To append hints: allow_research_task_notes enabled"]
+        "de": [
+          "Aktiver Stammbaum geöffnet",
+          "Für das Anhängen von Hinweisen: allow_research_task_notes aktiv"
+        ],
+        "en": [
+          "Active family tree is open",
+          "To append hints: allow_research_task_notes enabled"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "research_list_gaps", "min_tier": "tier2_pseudonymized", "requires_flag": null },
-        { "tool": "research_list_islands", "min_tier": "tier2_pseudonymized", "requires_flag": null },
-        { "tool": "research_add_task_advice", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_research_task_notes" }
+        {
+          "tool": "research_list_gaps",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "research_list_islands",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": null
+        },
+        {
+          "tool": "research_add_task_advice",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": "allow_research_task_notes"
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -375,12 +521,26 @@
         "en": "Find probable name duplicates, queue candidates in the AI Suggestion Basket, and merge them safely via the UI merge dialog."
       },
       "preconditions": {
-        "de": ["Aktiver Stammbaum geöffnet", "Für Klarnamen-Dublettenscan: Tier 2b oder Tier 3"],
-        "en": ["Active family tree is open", "For clear-name duplicate scan: Tier 2b or Tier 3"]
+        "de": [
+          "Aktiver Stammbaum geöffnet",
+          "Für Klarnamen-Dublettenscan: Tier 2b oder Tier 3"
+        ],
+        "en": [
+          "Active family tree is open",
+          "For clear-name duplicate scan: Tier 2b or Tier 3"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "quality_find_name_duplicates", "min_tier": "tier2b_historical_public", "requires_flag": null },
-        { "tool": "staging_propose_duplicate_pair", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+        {
+          "tool": "quality_find_name_duplicates",
+          "min_tier": "tier2b_historical_public",
+          "requires_flag": null
+        },
+        {
+          "tool": "staging_propose_duplicate_pair",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": "allow_staging_proposals"
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -393,8 +553,14 @@
         ]
       },
       "user_guide_sections": {
-        "de": ["276-datenbankbereinigung--selektiver-personen-merge", "295-ki-vorschlagskorb-human-in-the-loop"],
-        "en": ["276-database-cleanup--selective-person-merge", "295-ai-suggestion-basket-human-in-the-loop"]
+        "de": [
+          "276-datenbankbereinigung--selektiver-personen-merge",
+          "295-ki-vorschlagskorb-human-in-the-loop"
+        ],
+        "en": [
+          "276-database-cleanup--selective-person-merge",
+          "295-ai-suggestion-basket-human-in-the-loop"
+        ]
       },
       "pitfalls": {
         "de": [
@@ -408,53 +574,57 @@
       }
     },
     {
-      "id": "export_gedcom_csv_html",
+      "id": "export_gedcom_csv",
       "category": "export_and_chronicle",
       "execution_mode": "ui_only",
       "title": {
-        "de": "GEDCOM-Teilmengen, CSV & interaktive HTML-Chronik exportieren",
-        "en": "Export GEDCOM subsets, CSV & interactive HTML chronicle"
+        "de": "GEDCOM-Teilmengen & CSV exportieren",
+        "en": "Export GEDCOM subsets & CSV"
       },
       "summary": {
-        "de": "Gefilterte Exporte für Austausch, Tabellenkalkulation oder Browser-Chronik im Export-Center erzeugen.",
-        "en": "Generate scoped exports for interchange, spreadsheets, or browser-based chronicles in the Export Center."
+        "de": "Gefilterte Exporte für Datenaustausch oder Tabellenkalkulation im Export-Center erzeugen.",
+        "en": "Generate scoped exports for data interchange or spreadsheets in the Export Center."
       },
       "preconditions": {
-        "de": ["Aktiver Stammbaum geöffnet", "Gewünschter Exportumfang (Alle, Nachkommen, Vorfahren oder Auswahl) festgelegt"],
-        "en": ["Active family tree is open", "Target export scope (All, Descendants, Ancestors, or specific list) selected"]
+        "de": [
+          "Aktiver Stammbaum geöffnet",
+          "Gewünschter Exportumfang (Alle, Nachkommen, Vorfahren oder Auswahl) festgelegt"
+        ],
+        "en": [
+          "Active family tree is open",
+          "Target export scope (All, Descendants, Ancestors, or specific list) selected"
+        ]
       },
       "mcp_tools_applicable": [],
       "ui_only_steps": {
         "de": [
-          "Export-Center öffnen und Zielformat (GEDCOM 7.0/.gdz, CSV mit BOM/Trennzeichen oder HTML-Chronik) wählen",
+          "Export-Center öffnen und Zielformat (GEDCOM 7.0/.gdz oder CSV mit BOM/Trennzeichen) wählen",
           "Umfang (Scoped-Export) und Speicherort festlegen und Export ausführen"
         ],
         "en": [
-          "Open the Export Center and choose format (GEDCOM 7.0/.gdz, CSV with BOM/delimiter, or HTML chronicle)",
+          "Open the Export Center and choose format (GEDCOM 7.0/.gdz or CSV with BOM/delimiter)",
           "Select the export scope and output path, then run the export"
         ]
       },
       "user_guide_sections": {
         "de": [
           "261-gedcom-teilmengen-exportieren",
-          "262-tabellen-export-als-csv-für-excel",
-          "263-interaktive-html-chronik-für-den-webbrowser"
+          "262-tabellen-export-als-csv-für-excel"
         ],
         "en": [
           "261-exporting-gedcom-subsets",
-          "262-exporting-tables-as-csv-for-excel",
-          "263-interactive-html-chronicle-for-web-browsers"
+          "262-exporting-tables-as-csv-for-excel"
         ]
       },
       "pitfalls": {
         "de": [
           "Vor der Weitergabe von Exporten an Dritte Datenschutzanforderungen beachten (aktuelle Rechtslage ggf. online prüfen)",
-          "Lokale .html-Dateien funktionieren auf iOS (Quick Look) nicht interaktiv — für iOS/Android stattdessen den Tab 'Teilen & Mobil' (.lgview / statisches Web-Paket .zip) nutzen",
+          "Für die interaktive Weitergabe an Verwandte den Tab 'Teilen & Mobil (iOS / Android)' (.lgview / statisches Web-Paket .zip) nutzen",
           "Dateiexporte werden aus Sicherheitsgründen nur über die UI ausgeführt"
         ],
         "en": [
           "Verify privacy/legal requirements before sharing exports with third parties (check current legal guidance online)",
-          "Local .html files do not execute JavaScript in iOS Quick Look — use the 'Share & Mobile' tab (.lgview / static web package .zip) for iOS/Android instead",
+          "For interactive family sharing use the 'Share & Mobile (iOS / Android)' tab (.lgview / static web package .zip)",
           "File exports are intentionally restricted to the UI for safety"
         ]
       }
@@ -496,12 +666,10 @@
       },
       "user_guide_sections": {
         "de": [
-          "266-plattformübergreifendes-teilen--mobil-ios--android--pwa",
-          "263-interaktive-html-chronik-für-den-webbrowser"
+          "265-plattformübergreifendes-teilen--mobil-ios--android--pwa"
         ],
         "en": [
-          "266-cross-platform-sharing--mobile-ios--android--pwa",
-          "263-interactive-html-chronicle-for-web-browsers"
+          "265-cross-platform-sharing--mobile-ios--android--pwa"
         ]
       },
       "pitfalls": {
@@ -540,9 +708,21 @@
         ]
       },
       "mcp_tools_applicable": [
-        { "tool": "chronicle_list_branches", "min_tier": "tier2b_historical_public", "requires_flag": null },
-        { "tool": "chronicle_get_branch_dossier", "min_tier": "tier2b_historical_public", "requires_flag": null },
-        { "tool": "chronicle_propose_chapter_draft", "min_tier": "tier2b_historical_public", "requires_flag": "allow_staging_proposals" }
+        {
+          "tool": "chronicle_list_branches",
+          "min_tier": "tier2b_historical_public",
+          "requires_flag": null
+        },
+        {
+          "tool": "chronicle_get_branch_dossier",
+          "min_tier": "tier2b_historical_public",
+          "requires_flag": null
+        },
+        {
+          "tool": "chronicle_propose_chapter_draft",
+          "min_tier": "tier2b_historical_public",
+          "requires_flag": "allow_staging_proposals"
+        }
       ],
       "ui_only_steps": {
         "de": [
@@ -556,11 +736,11 @@
       },
       "user_guide_sections": {
         "de": [
-          "265-druckfertige-buchchroniken-mit-latex-erzeugen",
+          "264-druckfertige-buchchroniken-mit-latex-erzeugen",
           "42-modularer-aufbau-eines-mehrbändigen-familienbuchs"
         ],
         "en": [
-          "265-generating-print-ready-book-chronicles-with-latex",
+          "264-generating-print-ready-book-chronicles-with-latex",
           "42-modular-multi-volume-family-book"
         ]
       },
@@ -588,8 +768,12 @@
         "en": "Manage isolated SQLite databases, collaborate safely on network drives, create backups, and delete trees via two-step confirmation."
       },
       "preconditions": {
-        "de": ["Schreibzugriff auf lokalen Datenordner bzw. konfiguriertes Netzlaufwerk"],
-        "en": ["Write access to the local data folder or configured network share"]
+        "de": [
+          "Schreibzugriff auf lokalen Datenordner bzw. konfiguriertes Netzlaufwerk"
+        ],
+        "en": [
+          "Write access to the local data folder or configured network share"
+        ]
       },
       "mcp_tools_applicable": [],
       "ui_only_steps": {
@@ -642,15 +826,39 @@
         "en": "Create client profiles with appropriate privacy tiers, accept/reject AI drafts (ai_draft) in the suggestion basket, and audit accesses."
       },
       "preconditions": {
-        "de": ["Mindestens ein aktives Client-Profil angelegt"],
-        "en": ["At least one active client profile created"]
+        "de": [
+          "Mindestens ein aktives Client-Profil angelegt"
+        ],
+        "en": [
+          "At least one active client profile created"
+        ]
       },
       "mcp_tools_applicable": [
-        { "tool": "app_get_capabilities", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "staging_list_proposals", "min_tier": "tier0_zero_pii", "requires_flag": null },
-        { "tool": "staging_propose_extracted_records", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" },
-        { "tool": "staging_propose_anomaly_fix", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" },
-        { "tool": "staging_propose_duplicate_pair", "min_tier": "tier2_pseudonymized", "requires_flag": "allow_staging_proposals" }
+        {
+          "tool": "app_get_capabilities",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "staging_list_proposals",
+          "min_tier": "tier0_zero_pii",
+          "requires_flag": null
+        },
+        {
+          "tool": "staging_propose_extracted_records",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": "allow_staging_proposals"
+        },
+        {
+          "tool": "staging_propose_anomaly_fix",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": "allow_staging_proposals"
+        },
+        {
+          "tool": "staging_propose_duplicate_pair",
+          "min_tier": "tier2_pseudonymized",
+          "requires_flag": "allow_staging_proposals"
+        }
       ],
       "ui_only_steps": {
         "de": [

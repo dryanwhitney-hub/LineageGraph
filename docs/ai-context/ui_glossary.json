@@ -3,57 +3,138 @@
   "ui_areas": [
     {
       "id": "table_view",
-      "label": { "de": "Datentabelle", "en": "Data Table" },
-      "purpose": { "de": "Suchen, Filtern, Sortieren und tabellarischer Editier-Modus für Massenbearbeitung", "en": "Search, filter, sort, and table edit mode for bulk edits" },
-      "guide_section": { "de": "231-die-interaktive-datentabelle-nutzen", "en": "231-using-the-interactive-data-table" }
+      "label": {
+        "de": "Datentabelle",
+        "en": "Data Table"
+      },
+      "purpose": {
+        "de": "Suchen, Filtern, Sortieren und tabellarischer Editier-Modus für Massenbearbeitung",
+        "en": "Search, filter, sort, and table edit mode for bulk edits"
+      },
+      "guide_section": {
+        "de": "231-die-interaktive-datentabelle-nutzen",
+        "en": "231-using-the-interactive-data-table"
+      }
     },
     {
       "id": "tree_canvas",
-      "label": { "de": "Stammbaum-Canvas", "en": "Tree Canvas" },
-      "purpose": { "de": "Interaktive Baumansicht mit Zoom/Pan, Pfadsuche und Schnellzugriff auf Details", "en": "Interactive tree view with zoom/pan, kinship path search, and quick details" },
-      "guide_section": { "de": "232-der-interaktive-stammbaum-canvas", "en": "232-the-interactive-family-tree-canvas" }
+      "label": {
+        "de": "Stammbaum-Canvas",
+        "en": "Tree Canvas"
+      },
+      "purpose": {
+        "de": "Interaktive Baumansicht mit Zoom/Pan, Pfadsuche und Schnellzugriff auf Details",
+        "en": "Interactive tree view with zoom/pan, kinship path search, and quick details"
+      },
+      "guide_section": {
+        "de": "232-der-interaktive-stammbaum-canvas",
+        "en": "232-the-interactive-family-tree-canvas"
+      }
     },
     {
       "id": "details_drawer",
-      "label": { "de": "Eintragsdetail-Panel (Inspektor)", "en": "Entry Details Drawer (Inspector)" },
-      "purpose": { "de": "Bearbeitung von Lebensdaten, Eltern, Ehen, Kindern, RESN-Markierungen und GEDCOM-7.0-Tabs", "en": "Edit vital dates, parents, marriages, children, RESN flags, and GEDCOM 7.0 tabs" },
-      "guide_section": { "de": "233-das-eintragsdetail-panel-inspektor", "en": "233-the-entry-details-panel-inspector" }
+      "label": {
+        "de": "Eintragsdetail-Panel (Inspektor)",
+        "en": "Entry Details Drawer (Inspector)"
+      },
+      "purpose": {
+        "de": "Bearbeitung von Lebensdaten, Eltern, Ehen, Kindern, RESN-Markierungen und GEDCOM-7.0-Tabs",
+        "en": "Edit vital dates, parents, marriages, children, RESN flags, and GEDCOM 7.0 tabs"
+      },
+      "guide_section": {
+        "de": "233-das-eintragsdetail-panel-inspektor",
+        "en": "233-the-entry-details-panel-inspector"
+      }
     },
     {
       "id": "design_studio",
-      "label": { "de": "Design Studio", "en": "Design Studio" },
-      "purpose": { "de": "Hierarchische Master-/Zweig-Layouts, Zielzonen, Wappen, Pinning und .lgai.json-Austausch", "en": "Hierarchical master/subtree layouts, target zones, crests, pinning, and .lgai.json exchange" },
-      "guide_section": { "de": "24-stammbaum-design-studio", "en": "24-family-tree-design-studio" }
+      "label": {
+        "de": "Design Studio",
+        "en": "Design Studio"
+      },
+      "purpose": {
+        "de": "Hierarchische Master-/Zweig-Layouts, Zielzonen, Wappen, Pinning und .lgai.json-Austausch",
+        "en": "Hierarchical master/subtree layouts, target zones, crests, pinning, and .lgai.json exchange"
+      },
+      "guide_section": {
+        "de": "24-stammbaum-design-studio",
+        "en": "24-family-tree-design-studio"
+      }
     },
     {
       "id": "research_assistant",
-      "label": { "de": "Forschungsassistent", "en": "Research Assistant" },
-      "purpose": { "de": "Lücken-Finder, Archiv-Portal-Links, Insel-Finder und selektiver Personen-Merge", "en": "Gap finder, archive portal links, island finder, and selective person merge" },
-      "guide_section": { "de": "27-forschungsassistent--lücken-finder", "en": "27-research-assistant--gap-finder" }
+      "label": {
+        "de": "Forschungsassistent",
+        "en": "Research Assistant"
+      },
+      "purpose": {
+        "de": "Lücken-Finder, Archiv-Portal-Links, Insel-Finder und selektiver Personen-Merge",
+        "en": "Gap finder, archive portal links, island finder, and selective person merge"
+      },
+      "guide_section": {
+        "de": "27-forschungsassistent--lücken-finder",
+        "en": "27-research-assistant--gap-finder"
+      }
     },
     {
       "id": "statistics",
-      "label": { "de": "Statistik", "en": "Statistics" },
-      "purpose": { "de": "5-Tab-Auswertungen & D3-Diagramme: Demografie inkl. Lebende Verwandtschaft im Zeitverlauf, Familien, Namen & Orte, Qualität/Implex & Stamm-Vergleich sowie 8 Visuelle Analysen", "en": "5-tab analytics & D3 charts: Demographics incl. Living Relatives Over Time, Families, Names & Places, Quality/Implex & Branch Comparison, plus 8 Visual Analytics charts" },
-      "guide_section": { "de": "28-statistik--genealogische-auswertungen", "en": "28-statistics--genealogical-analytics" }
+      "label": {
+        "de": "Statistik",
+        "en": "Statistics"
+      },
+      "purpose": {
+        "de": "5-Tab-Auswertungen & D3-Diagramme: Demografie inkl. Lebende Verwandtschaft im Zeitverlauf, Familien, Namen & Orte, Qualität/Implex & Stamm-Vergleich sowie 8 Visuelle Analysen",
+        "en": "5-tab analytics & D3 charts: Demographics incl. Living Relatives Over Time, Families, Names & Places, Quality/Implex & Branch Comparison, plus 8 Visual Analytics charts"
+      },
+      "guide_section": {
+        "de": "28-statistik--genealogische-auswertungen",
+        "en": "28-statistics--genealogical-analytics"
+      }
     },
     {
       "id": "export_center",
-      "label": { "de": "Export-Center", "en": "Export Center" },
-      "purpose": { "de": "Teilen & Mobil (verschlüsselte .lgview & statisches PWA-Web-Paket .zip für iOS/Android/Desktop), Scoped GEDCOM/GEDZIP, CSV, HTML-Chronik, PNG/JPG/SVG-Poster und LaTeX-Familienbuch", "en": "Share & Mobile (encrypted .lgview & static PWA web package .zip for iOS/Android/Desktop), Scoped GEDCOM/GEDZIP, CSV, HTML chronicle, PNG/JPG/SVG posters, and LaTeX family book" },
-      "guide_section": { "de": "26-export-center--chronik-erstellung", "en": "26-export-center--chronicle-publishing" }
+      "label": {
+        "de": "Export-Center",
+        "en": "Export Center"
+      },
+      "purpose": {
+        "de": "Teilen & Mobil (verschlüsselte .lgview & statisches PWA-Web-Paket .zip für iOS/Android/Desktop), Scoped GEDCOM/GEDZIP, CSV, PNG/JPG/SVG-Poster und LaTeX-Familienbuch",
+        "en": "Share & Mobile (encrypted .lgview & static PWA web package .zip for iOS/Android/Desktop), Scoped GEDCOM/GEDZIP, CSV, PNG/JPG/SVG posters, and LaTeX family book"
+      },
+      "guide_section": {
+        "de": "26-export-center--chronik-erstellung",
+        "en": "26-export-center--chronicle-publishing"
+      }
     },
     {
       "id": "mcp_settings",
-      "label": { "de": "Einstellungen → MCP-Server", "en": "Settings → MCP Server" },
-      "purpose": { "de": "Client-Profile, Tokens, Port/Autostart, Audit-Log und Not-Aus", "en": "Client profiles, tokens, port/auto-start, audit log, and Emergency Stop" },
-      "guide_section": { "de": "293-mcp-server-client-profile--werkzeuge", "en": "293-mcp-server-client-profiles--tools" }
+      "label": {
+        "de": "Einstellungen → MCP-Server",
+        "en": "Settings → MCP Server"
+      },
+      "purpose": {
+        "de": "Client-Profile, Tokens, Port/Autostart, Audit-Log und Not-Aus",
+        "en": "Client profiles, tokens, port/auto-start, audit log, and Emergency Stop"
+      },
+      "guide_section": {
+        "de": "293-mcp-server-client-profile--werkzeuge",
+        "en": "293-mcp-server-client-profiles--tools"
+      }
     },
     {
       "id": "ai_staging_modal",
-      "label": { "de": "KI-Vorschlagskorb (Human-in-the-Loop)", "en": "AI Suggestion Basket (Human-in-the-Loop)" },
-      "purpose": { "de": "Prüfen, Übernehmen, Verwerfen oder im Merge-Dialog öffnen von ai_draft-Vorschlägen", "en": "Inspect, accept, reject, or open in Merge Dialog for ai_draft proposals" },
-      "guide_section": { "de": "295-ki-vorschlagskorb-human-in-the-loop", "en": "295-ai-suggestion-basket-human-in-the-loop" }
+      "label": {
+        "de": "KI-Vorschlagskorb (Human-in-the-Loop)",
+        "en": "AI Suggestion Basket (Human-in-the-Loop)"
+      },
+      "purpose": {
+        "de": "Prüfen, Übernehmen, Verwerfen oder im Merge-Dialog öffnen von ai_draft-Vorschlägen",
+        "en": "Inspect, accept, reject, or open in Merge Dialog for ai_draft proposals"
+      },
+      "guide_section": {
+        "de": "295-ki-vorschlagskorb-human-in-the-loop",
+        "en": "295-ai-suggestion-basket-human-in-the-loop"
+      }
     }
   ],
   "ui_vs_mcp_matrix": [
@@ -163,8 +244,8 @@
       "min_tier": null,
       "flag": null,
       "summary": {
-        "de": "GEDCOM/CSV/HTML/.lgview/.zip/Bild/LaTeX-Exporte, MCP-Profile/Tokens, Audit-Log-Verwaltung und Not-Aus",
-        "en": "GEDCOM/CSV/HTML/.lgview/.zip/image/LaTeX exports, MCP profiles/tokens, audit log management, and Emergency Stop"
+        "de": "GEDCOM/CSV/.lgview/.zip/Bild/LaTeX-Exporte, MCP-Profile/Tokens, Audit-Log-Verwaltung und Not-Aus",
+        "en": "GEDCOM/CSV/.lgview/.zip/image/LaTeX exports, MCP profiles/tokens, audit log management, and Emergency Stop"
       }
     }
   ],

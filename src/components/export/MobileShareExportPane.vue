@@ -8,7 +8,7 @@ import { FALLBACK_LOCALE, resolveLocale } from '../../locales/registry';
 import {
   buildInteractiveExportTree,
   type ExportPersonInput,
-} from '../../utils/htmlExport';
+} from '../../utils/exportTreeBuilder';
 import { useLineageBranches } from '../../composables/useLineageBranches';
 import type { Person } from '../../composables/usePersons';
 import {

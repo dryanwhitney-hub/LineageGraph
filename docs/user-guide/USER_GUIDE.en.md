@@ -50,16 +50,15 @@ This guide walks you step by step through every feature of the application. Line
   - [2.6 Export Center & Chronicle Publishing](#26-export-center--chronicle-publishing)
     - [2.6.1 Exporting GEDCOM Subsets](#261-exporting-gedcom-subsets)
     - [2.6.2 Exporting Tables as CSV for Excel](#262-exporting-tables-as-csv-for-excel)
-    - [2.6.3 Interactive HTML Chronicle for Web Browsers](#263-interactive-html-chronicle-for-web-browsers)
-    - [2.6.4 Exporting Family Tree Images (PNG / JPG / SVG)](#264-exporting-family-tree-images-png--jpg--svg)
-    - [2.6.5 Generating Print-Ready Book Chronicles with LaTeX](#265-generating-print-ready-book-chronicles-with-latex)
-      - [2.6.5.1 Appearance & Text Mask (LaTeX) in Detail](#2651-appearance--text-mask-latex-in-detail)
-      - [2.6.5.2 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)
-    - [2.6.6 Cross-Platform Sharing & Mobile (iOS / Android / PWA)](#266-cross-platform-sharing--mobile-ios--android--pwa)
-      - [2.6.6.1 Step-by-Step Export Process (2-Stage Workflow)](#2661-step-by-step-export-process-2-stage-workflow)
-      - [2.6.6.2 Using the .lgview File (iOS, Android & Desktop)](#2662-using-the-lgview-file-ios-android--desktop)
-      - [2.6.6.3 Using the Static Web Package (.zip) for Self-Hosting](#2663-using-the-static-web-package-zip-for-self-hosting)
-      - [2.6.6.4 All PWA Viewer Features (My Start, Relationship Finder & QR Scanner)](#2664-all-pwa-viewer-features-my-start-relationship-finder--qr-scanner)
+    - [2.6.3 Exporting Family Tree Images (PNG / JPG / SVG)](#263-exporting-family-tree-images-png--jpg--svg)
+    - [2.6.4 Generating Print-Ready Book Chronicles with LaTeX](#264-generating-print-ready-book-chronicles-with-latex)
+      - [2.6.4.1 Appearance & Text Mask (LaTeX) in Detail](#2641-appearance--text-mask-latex-in-detail)
+      - [2.6.4.2 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)](#2642-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)
+    - [2.6.5 Cross-Platform Sharing & Mobile (iOS / Android / PWA)](#265-cross-platform-sharing--mobile-ios--android--pwa)
+      - [2.6.5.1 Step-by-Step Export Process (2-Stage Workflow)](#2651-step-by-step-export-process-2-stage-workflow)
+      - [2.6.5.2 Using the .lgview File (iOS, Android & Desktop)](#2652-using-the-lgview-file-ios-android--desktop)
+      - [2.6.5.3 Using the Static Web Package (.zip) for Self-Hosting](#2653-using-the-static-web-package-zip-for-self-hosting)
+      - [2.6.5.4 All PWA Viewer Features (My Start, Relationship Finder & QR Scanner)](#2654-all-pwa-viewer-features-my-start-relationship-finder--qr-scanner)
   - [2.7 Research Assistant & Gap Finder](#27-research-assistant--gap-finder)
     - [2.7.1 Automatic Gap Detection & Genealogical Heuristics](#271-automatic-gap-detection--genealogical-heuristics)
     - [2.7.2 Contextual Research Recommendations & Configurable Online Archive Search](#272-contextual-research-recommendations--configurable-online-archive-search)
@@ -811,34 +810,7 @@ A formatted `.csv` file with resolved plain-text names for parents and spouses i
 
 ---
 
-### 2.6.3 Interactive HTML Chronicle for Web Browsers
-
-> **⚠️ Legacy Notice:** Interactive HTML Export is a **legacy feature** that is no longer actively maintained and will be removed in a future version of LineageGraph. For all new exports and cross-platform sharing (iOS, Android & Desktop), please use **📱 Share & Mobile (iOS / Android)** ([Section 2.6.6](#266-cross-platform-sharing--mobile-ios--android--pwa)).
-
-#### What does it do?
-Generates a completely self-contained, [interactive HTML chronicle](#glossar-html-chronik) as a single `.html` file for local desktop archiving or web-server publishing without software installation:
-* **Desktop computers:** Windows, macOS, and Linux in any modern browser (Edge, Chrome, Safari, Firefox)—including offline via double-click.
-* **Web servers / intranets:** Hostable as-is without external dependencies.
-* **Important note for iOS (iPhone & iPad) and mobile devices:** When local `.html` files are opened on iOS from messengers, email, or the Files app, Apple opens them in **iOS Quick Look with JavaScript disabled** (only the static frame renders without tree content). For **iPhone, iPad, Android, and messenger/email sharing**, use the **📱 Share & Mobile (iOS / Android)** tab ([Section 2.6.6](#266-cross-platform-sharing--mobile-ios--android--pwa)).
-
-#### How do I use it?
-1. Open the **Interactive HTML Export** tab.
-2. Select the desired root ancestor.
-3. Optionally enter German/English page titles, add a **background image** (fitted proportionally up to its original resolution) with an **opacity slider**, provide **Creator Name & Contact**, enable the **Feedback Form**, and choose the **Export Language** (`Deutsch`, `English`, `Français`, `Português`).
-4. Test the interactive live preview right in the pane (Desktop or Mobile mockup).
-5. Click **Save as HTML File**.
-
-#### What is the result?
-A single, 100% self-contained `.html` file with zero external CDN requests. It includes:
-* An interactive D3 vector tree with zoom/pan, `+`/`−`/`⌖` zoom controls, optional background image, and central branch color coding (**🌿 Branches** menu, colored connectors, node rings, and branch badges).
-* Instant full-text search across **persons and spouses** (with a spouse role badge and automatic spouse display/highlighting on click) and **locale-adapted date formatting** (`DE`, `EN`, `FR`, `PT`).
-* A collapsible details drawer with vital dates, marriages (`⚭` / `⚮`), unmarried partnerships (`⚯` with separation info), Sex `X`, implex jumps, and clickable child lists.
-* An optional embedded **Info & Feedback** form (*Report Correction / Addition*) generating an `Old → New` diff via `mailto:` or clipboard copy.
-* Embedded app favicon (`icon_light.png`) and copyright signature.
-
----
-
-### 2.6.4 Exporting Family Tree Images (PNG / JPG / SVG)
+### 2.6.3 Exporting Family Tree Images (PNG / JPG / SVG)
 
 #### What does it do?
 Exports your styled Design Studio tree as a crisp raster image for poster printing or as a lossless [vector graphic (SVG)](#glossar-svg).
@@ -859,7 +831,7 @@ A print-ready image file in high resolution.
 
 ---
 
-### 2.6.5 Generating Print-Ready Book Chronicles with LaTeX
+### 2.6.4 Generating Print-Ready Book Chronicles with LaTeX
 
 #### What does it do?
 For book-binding quality: generates a cleanly structured, multi-page family chronicle using the modern **2+1 file model** for the [LaTeX](#glossar-latex) typesetting system (`pdfLaTeX` and `LuaLaTeX`)—including an optional ancestors chapter, branch overview table, generation indentation, genealogical symbols (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), smart genealogical name normalization (birth, married, farm/AKA, call names, and `SPFX` surname prefixes), configurable parent and branch-code notices, and an automatic person & place index (`\index` / `imakeidx`).
@@ -876,7 +848,7 @@ The **2+1 model** strictly separates generated data from your own prose:
 1. Open the **Print Format (LaTeX)** tab.
 2. Under **Data Source & Lineage**, choose your starting point (**Root Ancestor**, saved **Design Studio** state, or **Other Line**), lineage policy (*Patrilinear*, *Matrilinear*, *Oldest Branch*), and maximum generation depth. Settings are saved automatically per root ancestor.
 3. Under **Branches & Sub-Branches**, select which branches to export, assign short codes (`short_code`), or create dedicated intro files (`texte/intros/...`) with one click.
-4. Open **⚙️ Appearance & Text Mask** to select a preset or customize layout, name formatting rules, fields, indexes, and optional AST masks—every option in this modal is documented in [Section 2.6.5.1](#2651-appearance--text-mask-latex-in-detail).
+4. Open **⚙️ Appearance & Text Mask** to select a preset or customize layout, name formatting rules, fields, indexes, and optional AST masks—every option in this modal is documented in [Section 2.6.4.1](#2641-appearance--text-mask-latex-in-detail).
 5. **Sync book directory (recommended):** Choose your project folder:
    * LineageGraph automatically detects any existing (even renamed) master `.tex` file. If none exists yet, create one under a custom filename via **Initialize Starter Project (Master `.tex`)…**.
    - Run **Sync to `export/`**: new or updated files under `export/` are written (with optional cleanup of obsolete `stamm_*.tex` files), while your master `.tex` file and `texte/intros/` remain untouched. For safety, LineageGraph writes exclusively to valid `.tex` files inside the selected target folder. Alternatively, export a standalone one-shot bundle.
@@ -886,7 +858,7 @@ A cleanly structured, endlessly updatable LaTeX book project: after adding new a
 
 ---
 
-#### 2.6.5.1 Appearance & Text Mask (LaTeX) in Detail
+#### 2.6.4.1 Appearance & Text Mask (LaTeX) in Detail
 
 Clicking **⚙️ Appearance & Text Mask** opens the configuration modal for your family book layout. It controls both the visual typography and the exact content of every person and partner entry.
 
@@ -940,7 +912,7 @@ Clicking **⚙️ Appearance & Text Mask** opens the configuration modal for you
 
 ---
 
-#### 2.6.5.2 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)
+#### 2.6.4.2 Opening LaTeX Files (.tex) and Typesetting PDFs (e.g. with MiKTeX & TeXstudio)
 
 ##### What is a .tex file?
 A `.tex` file is a plain-text source document for the **LaTeX** typesetting system. Unlike word processors such as Microsoft Word, LaTeX strictly separates content from layout and calculates margins, typography, hyphenation, and indexes automatically.
@@ -979,7 +951,7 @@ A print-ready **`main.pdf`** is produced alongside `main.tex`, complete with boo
 
 ---
 
-### 2.6.6 Cross-Platform Sharing & Mobile (iOS / Android / PWA)
+### 2.6.5 Cross-Platform Sharing & Mobile (iOS / Android / PWA)
 
 #### What does it do?
 The **📱 Share & Mobile (iOS / Android)** tab is the recommended primary workflow for sharing your family tree **cross-platform, privacy-compliant, and fully interactive** on **iPhone/iPad (iOS Safari), Android (Chrome, Edge, Samsung Internet, Firefox), and Desktop**—completely avoiding the **iOS Quick Look JavaScript restriction** of local `.html` files.
@@ -990,7 +962,7 @@ LineageGraph encrypts your exported tree client-side using **AES-256-GCM** (**PB
 
 ---
 
-#### 2.6.6.1 Step-by-Step Export Process (2-Stage Workflow)
+#### 2.6.5.1 Step-by-Step Export Process (2-Stage Workflow)
 
 The UI separates **preview-relevant settings** (left sidebar, live WYSIWYG preview on the right) from **security & sharing details** (compact Export Modal opened on save):
 
@@ -1015,7 +987,7 @@ The UI separates **preview-relevant settings** (left sidebar, live WYSIWYG previ
 
 ---
 
-#### 2.6.6.2 Using the `.lgview` File (iOS, Android & Desktop)
+#### 2.6.5.2 Using the `.lgview` File (iOS, Android & Desktop)
 
 Because the central Viewer PWA **stores zero family data on any server**, each recipient opens their `.lgview` file locally. Decryption happens solely in the device's browser memory and can optionally be cached locally (`IndexedDB`):
 
@@ -1036,7 +1008,7 @@ Because the central Viewer PWA **stores zero family data on any server**, each r
 
 ---
 
-#### 2.6.6.3 Using the Static Web Package (`.zip`) for Self-Hosting
+#### 2.6.5.3 Using the Static Web Package (`.zip`) for Self-Hosting
 
 If you have webspace, GitHub Pages, Cloudflare Pages, or Netlify and want a **1-click link without file picking**:
 
@@ -1049,7 +1021,7 @@ If you have webspace, GitHub Pages, Cloudflare Pages, or Netlify and want a **1-
 
 ---
 
-#### 2.6.6.4 All PWA Viewer Features (My Start, Relationship Finder & QR Scanner)
+#### 2.6.5.4 All PWA Viewer Features (My Start, Relationship Finder & QR Scanner)
 
 * **Clean Default View & Intuitive Navigation:**
   * On initial load, only the **root ancestor and the first descendant generation** are expanded so even large trees stay readable.
@@ -1373,7 +1345,7 @@ Four proposal types exist:
 > If the target record carries the **Locked** write-protection flag, the dialog displays a warning and blocks acceptance. Unlock it deliberately first if you wish to apply the change ([Section 2.1.6](#216-audit-proof-change-tracking)).
 
 #### What is the result?
-You keep full control: nothing an AI proposes alters your dataset without explicit approval. Approved chronicle drafts can be copied into your chapter introductions ([Section 2.6.5](#265-generating-print-ready-book-chronicles-with-latex)).
+You keep full control: nothing an AI proposes alters your dataset without explicit approval. Approved chronicle drafts can be copied into your chapter introductions ([Section 2.6.4](#264-generating-print-ready-book-chronicles-with-latex)).
 
 ---
 
@@ -1430,7 +1402,7 @@ When merging new GEDCOM data into an existing tree, follow these best practices:
    * Use **Table View** with **Edit Mode** for fast transcription from vital records.
    * Use the **Interactive Family Tree Canvas** for visual verification and spotting missing links.
 3. **Sharing Results:**
-   * For effortless family sharing: generate an **Interactive HTML Chronicle**—relatives can browse on any phone or computer without installing anything.
+   * For effortless family sharing: share your tree via **Share & Mobile (iOS / Android)** as an encrypted **`.lgview` file** or static **PWA web package (`.zip`)**—relatives can browse directly on phones, tablets, or desktops.
    * For milestone birthdays or reunions: design a crest poster in **Design Studio** and export high-resolution **PNG** or **SVG** artwork for printing.
 
 ---
@@ -1472,7 +1444,7 @@ All keyboard shortcuts in LineageGraph at a glance. On macOS, `⌘` replaces `Ct
 | `Esc` in search input | Clears the search |
 
 > [!NOTE] Note about `F5`
-> `F5` (*Build & View*) and `Ctrl + Click` are shortcuts of your TeX editor, not LineageGraph ([Section 2.6.5.2](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)). Inside the User Guide window, use the toolbar controls for font size, Table of Contents, guide language, and **Print / PDF**.
+> `F5` (*Build & View*) and `Ctrl + Click` are shortcuts of your TeX editor, not LineageGraph ([Section 2.6.4.2](#2642-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)). Inside the User Guide window, use the toolbar controls for font size, Table of Contents, guide language, and **Print / PDF**.
 
 ---
 
@@ -1539,8 +1511,8 @@ For family histories spanning multiple main lines published as printed books: on
 - **Settings**, **Tree & Probands** tab ([Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches))
 - **Research** and **Statistics** to gauge branch readiness ([Section 2.7](#27-research-assistant--gap-finder), [Section 2.8](#28-statistics--genealogical-analytics))
 - **Design Studio** subtree designs, optionally used as book source ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states), [Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs))
-- **Export Center**, **Print Format (LaTeX)** tab ([Section 2.6.5](#265-generating-print-ready-book-chronicles-with-latex))
-- Prerequisite: clean dataset ([4.1](#41-data-cleanup-after-a-gedcom-import)), a TeX distribution, and a TeX editor ([Section 2.6.5.2](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)).
+- **Export Center**, **Print Format (LaTeX)** tab ([Section 2.6.4](#264-generating-print-ready-book-chronicles-with-latex))
+- Prerequisite: clean dataset ([4.1](#41-data-cleanup-after-a-gedcom-import)), a TeX distribution, and a TeX editor ([Section 2.6.4.2](#2642-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio)).
 
 ### Step-by-Step Workflow
 1. **Define volumes:** Pick which founding ancestors become separate volumes and register them under **Tree & Probands** via **Set & Calculate** ([Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches)). Assign clear names, short codes, and colors.
@@ -1549,16 +1521,16 @@ For family histories spanning multiple main lines published as printed books: on
 3. **Verify numbering:** Check [Henry codes](#glossar-henry-system) in the **Table** ([Section 2.2.2](#222-understanding--calculating-the-henry-numbering-system)) and inspect each chapter with the **Branch Filter** ([Section 2.3.1](#231-using-the-interactive-data-table)).
 4. **Assess chapter readiness:** Compare branches in **📊 Statistics** → **Quality & Structure** and close priority gaps per branch in **🔬 Research** ([Section 2.7.1](#271-automatic-gap-detection--genealogical-heuristics)).
 5. **Optional: shape chapters in Design Studio:** Export central branches as subtree designs ([Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs)), save the state ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)), and select it as the LaTeX data source.
-6. **Configure data source per volume:** In **Print Format (LaTeX)** → **Data Source & Lineage**, pick the volume's root ancestor (or saved design), lineage policy, and generation depth ([Section 2.6.5](#265-generating-print-ready-book-chronicles-with-latex)). Settings are stored per root ancestor.
-7. **Standardize appearance:** Create one custom template under **⚙️ Appearance & Text Mask** ([Section 2.6.5.1](#2651-appearance--text-mask-latex-in-detail)) and reuse it across every volume. Enable person/place indexes, **branch continuation references**, and **implex references** so cross-links stay navigable.
+6. **Configure data source per volume:** In **Print Format (LaTeX)** → **Data Source & Lineage**, pick the volume's root ancestor (or saved design), lineage policy, and generation depth ([Section 2.6.4](#264-generating-print-ready-book-chronicles-with-latex)). Settings are stored per root ancestor.
+7. **Standardize appearance:** Create one custom template under **⚙️ Appearance & Text Mask** ([Section 2.6.4.1](#2641-appearance--text-mask-latex-in-detail)) and reuse it across every volume. Enable person/place indexes, **branch continuation references**, and **implex references** so cross-links stay navigable.
 8. **Initialize book folder per volume:** Pick a dedicated **book project folder** per volume, generate a compilable master file via **Initialize Starter Project (Master `.tex`)…**, and create chapter intro files under **Branches & Sub-Branches**.
 9. **Sync:** Run **Sync to `export/`** (or the one-shot bundle).
    * *Note:* Sync writes exclusively inside `export/`; your master file and `texte/intros/` are never overwritten.
-10. **Typeset PDF:** Open the master file in your TeX editor and compile as described in [Section 2.6.5.2](#2652-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio).
+10. **Typeset PDF:** Open the master file in your TeX editor and compile as described in [Section 2.6.4.2](#2642-opening-latex-files-tex-and-typesetting-pdfs-eg-with-miktex--texstudio).
 11. **Iterate:** Update the tree database and re-run only steps 9 and 10; prefaces and intros remain intact.
 
 ### Overall Result
-Each volume has its own one-click-updatable LaTeX project with branch chapters, introductions, indexes, and cross-references. Central branches supply consistent names, codes, and colors across Table, Canvas, Design Studio, Statistics, Research, HTML, and LaTeX exports. Companion outputs include an [Interactive HTML Chronicle](#263-interactive-html-chronicle-for-web-browsers) and a [wall poster](#44-from-dataset-to-wall-poster).
+Each volume has its own one-click-updatable LaTeX project with branch chapters, introductions, indexes, and cross-references. Central branches supply consistent names, codes, and colors across Table, Canvas, Design Studio, Statistics, Research, Share & Mobile (PWA), and LaTeX exports. Companion outputs include an encrypted [`.lgview` / PWA share](#265-cross-platform-sharing--mobile-ios--android--pwa) and a [wall poster](#44-from-dataset-to-wall-poster).
 
 ---
 
@@ -1587,7 +1559,7 @@ Multiple family members or researchers maintain the same tree from different com
    * *Note:* A tree open on another computer cannot be deleted. Computers silent for more than ~25 seconds drop off **Parallel active**.
 9. **Mind offline fallback:** If the share is unreachable on startup, LineageGraph opens local default storage. Avoid large edits offline and click **Reconnect** once the share returns.
 10. **Exchange data externally:**
-    * For relatives without network access, share a [GEDCOM subset](#261-exporting-gedcom-subsets) or an [HTML chronicle](#263-interactive-html-chronicle-for-web-browsers) with feedback form.
+    * For relatives without network access, share a [GEDCOM subset](#261-exporting-gedcom-subsets) or an encrypted [`.lgview` / PWA web package](#265-cross-platform-sharing--mobile-ios--android--pwa) with feedback form.
     * To hand off the full working state, export an encrypted **`.lgproj` bundle** ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)) and send the password separately; import creates a new tree.
     * Reconcile returned updates via the merge wizard ([Section 2.5.2](#252-the-smart-reconciliation-wizard-staging--matching)) and clean up per [4.1](#41-data-cleanup-after-a-gedcom-import).
 
@@ -1603,7 +1575,7 @@ Turn a maintained family tree into a large-format, print-ready wall chart with a
 
 ### Involved Modules & Prerequisites
 - **Design Studio** ([Section 2.4](#24-family-tree-design-studio))
-- **Export Center**, **Design Mode Image (PNG / JPG / SVG)** tab ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg))
+- **Export Center**, **Design Mode Image (PNG / JPG / SVG)** tab ([Section 2.6.3](#263-exporting-family-tree-images-png--jpg--svg))
 - Prerequisite: clean vital data ([4.1](#41-data-cleanup-after-a-gedcom-import)), a defined root ancestor, and a crest/background image (PNG, JPG, or SVG).
 
 ### Step-by-Step Workflow
@@ -1615,7 +1587,7 @@ Turn a maintained family tree into a large-format, print-ready wall chart with a
 6. **Target zones, auto-placement & reviews:** Draw target zones and fit cards automatically ([Section 2.4.7](#247-target-zones-auto-placement--reviews)) or use AI layout exchange ([4.5](#45-ai-assisted-layout-for-large-trees-zero-pii)). Newly added persons can be fitted with **Place newly added entries** and cleared under **Reviews** (**Mark all done**).
    * *Note:* Pinned items stay fixed during auto-placement and can be cleared via **Unpin all**.
 7. **Save:** Save via **💾 Save** to the tree database. Use `Ctrl + Z` / `Ctrl + Y` to undo and redo ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
-8. **Export image:** Select the saved state, format, and **2x** resolution ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg)). **SVG** is recommended for large-format printing.
+8. **Export image:** Select the saved state, format, and **2x** resolution ([Section 2.6.3](#263-exporting-family-tree-images-png--jpg--svg)). **SVG** is recommended for large-format printing.
 9. **Print or share:** Send the image to print, or share the layout as `.json` (or full encrypted `.lgproj` bundle).
 
 ### Overall Result
@@ -1632,7 +1604,7 @@ Very large datasets (hundreds to over a thousand persons across several branches
 - **Design Studio**, **✨ Layout & AI** inspector tab ([Section 2.9.1](#291-ai-layout-exchange-zero-pii-for-large-trees--outer-shapes))
 - **Subtree designs** per branch ([Section 2.4.6](#246-hierarchical-master-and-subtree-layouts-branch-designs))
 - **Settings**, **Local AI** tab if running offline ([Section 2.9.2](#292-setting-up-local-ai-ollama))
-- **Export Center** ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg))
+- **Export Center** ([Section 2.6.3](#263-exporting-family-tree-images-png--jpg--svg))
 - Prerequisite: clean dataset ([4.1](#41-data-cleanup-after-a-gedcom-import)), defined branches ([Section 2.2.1](#221-managing-root-ancestors-probands--central-branches--sub-branches)), and either a coding-capable AI or local Ollama.
 
 ### Step-by-Step Workflow
@@ -1648,7 +1620,7 @@ Very large datasets (hundreds to over a thousand persons across several branches
    * *Note:* Pinned items stay protected, and `Ctrl + Z` reverts the entire import.
 6. **Optional: vectorize a contour mask:** Use **🖼️ Import PNG Contour Mask** to convert a silhouette locally into a polygon target zone.
 7. **Touch up & save:** Fine-tune lines and cards ([Section 2.4.2](#242-sibling-groups-track-routing-and-line-bridges), [Section 2.4.3](#243-customizing-cards-and-data-rows), [Section 2.4.8](#248-fine-tuning-waypoints-levels-docking--harmonization)) and save ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
-8. **Print or share:** Export lossless **SVG** for large prints ([Section 2.6.4](#264-exporting-family-tree-images-png--jpg--svg)). Remember that `.lgproj` bundles contain the full tree database ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
+8. **Print or share:** Export lossless **SVG** for large prints ([Section 2.6.3](#263-exporting-family-tree-images-png--jpg--svg)). Remember that `.lgproj` bundles contain the full tree database ([Section 2.4.5](#245-creating-opening-saving-and-sharing-design-states)).
 
 ### Overall Result
 A shape-fitted chart for large datasets created with zero personal data exposure, ready for poster printing ([4.4](#44-from-dataset-to-wall-poster)) and LaTeX publishing ([4.2](#42-modular-multi-volume-family-book)).
@@ -1700,7 +1672,7 @@ This glossary explains key genealogical concepts alongside specific features and
   LineageGraph uses **Proband** and **Root Ancestor** synonymously as the active reference person:
   1. **Root of numbering:** Each proband acts as the origin for [Henry numbering](#glossar-henry-system) with a custom starting code (`1`, `A`, etc.).
   2. **One-click perspective switch:** Each proband gets a dedicated tab in the header bar to scope the tree, table filters, and branch views.
-  3. **Scope for research & exports:** Gap analysis, LaTeX book chronicles, and HTML exports can be scoped directly to a proband's descendants or ancestors.
+  3. **Scope for research & exports:** Gap analysis, LaTeX book chronicles, and mobile `.lgview`/PWA exports can be scoped directly to a proband's descendants or ancestors.
 
 ---
 
@@ -1839,14 +1811,6 @@ This glossary explains key genealogical concepts alongside specific features and
   A professional, source-based typesetting system widely used in academic and book publishing. It separates content from layout and calculates margins, hyphenation, and typography automatically.
 * **In LineageGraph:**  
   Generates compilable `.tex` book projects (2+1 model) for ancestor and descendant chronicles including name normalization, indexes, and genealogical symbols (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), ready to compile into PDFs using MiKTeX and TeXstudio.
-
----
-
-### <a id="glossar-html-chronik"></a>Interactive HTML Chronicle
-* **Definition:**  
-  A self-contained web application saved as a single HTML file without external servers or CDN dependencies.
-* **In LineageGraph:**  
-  Ideal for local desktop archiving and static web hosting with interactive D3 zoom, person/spouse search, branch colors, details drawer, and feedback form. Because iOS Quick Look disables JavaScript for local `.html` files, use [`.lgview` / PWA Viewer](#glossar-lgview) for iPhone, iPad, Android, and messenger sharing.
 
 ---
 

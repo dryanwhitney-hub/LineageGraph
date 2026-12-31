@@ -5,7 +5,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { useI18n } from 'vue-i18n';
 import ExportLanguageSelect, { type ExportLocaleSelection } from '../common/ExportLanguageSelect.vue';
 import { FALLBACK_LOCALE, formatDateByLocale, resolveLocale } from '../../locales/registry';
-import type { ExportPersonInput } from '../../utils/htmlExport';
+import type { ExportPersonInput } from '../../utils/exportTreeBuilder';
 import type { Person } from '../../composables/usePersons';
 import {
   bundleDtoToModel,

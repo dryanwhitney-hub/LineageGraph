@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, toRaw } from 'vue';
 import * as d3 from 'd3';
-import type { ExportTreeNode, ExportSpouseNode } from '../utils/htmlExport';
+import type { ExportTreeNode, ExportSpouseNode } from '../utils/exportTreeBuilder';
 import { ICON_LIGHT_FAVICON_DATA_URL } from '../assets/faviconIconLight';
 import {
   type LgviewEnvelope,

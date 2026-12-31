@@ -82,10 +82,10 @@ The following matrix maps the end-to-end connection between business requirement
 | **[REQ-IMP-003](./REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution)** | Differential 3-Way Merge | [SPEC-IMP-003](./SPEC.md#spec-imp-003---req-imp-003) | Backend Merge / UI Modal | [`src-tauri/src/gedcom_import_merge.rs`](../src-tauri/src/gedcom_import_merge.rs), [`src/components/modals/GedcomImportModal.vue`](../src/components/modals/GedcomImportModal.vue) |
 | **[REQ-EXP-001](./REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export)** | Scoped GEDCOM 7.0 & GEDZIP Export | [SPEC-EXP-001](./SPEC.md#spec-exp-001---req-exp-001) | Backend Export / UI Pane | [`src-tauri/src/gedcom_export.rs`](../src-tauri/src/gedcom_export.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src/components/export/GedcomExportPane.vue`](../src/components/export/GedcomExportPane.vue) |
 | **[REQ-EXP-002](./REQ.md#req-exp-002-structured-csv-export)** | Structured CSV Export | [SPEC-EXP-002](./SPEC.md#spec-exp-002---req-exp-002) | Backend Export / UI Pane | [`src-tauri/src/csv_export.rs`](../src-tauri/src/csv_export.rs), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src/components/export/CsvExportPane.vue`](../src/components/export/CsvExportPane.vue) |
-| **[REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle)** | Self-Contained HTML Chronicle (incl. Branch Focus) | [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003) | Frontend Generator / Branch Index / UI Pane / Tauri Security | [`src/utils/htmlExport.ts`](../src/utils/htmlExport.ts), [`src/domain/lineage/branchHierarchy.ts`](../src/domain/lineage/branchHierarchy.ts), [`src/assets/faviconIconLight.ts`](../src/assets/faviconIconLight.ts), [`src/assets/vendor/d3.v7.min.ts`](../src/assets/vendor/d3.v7.min.ts), [`src/components/export/HtmlExportPane.vue`](../src/components/export/HtmlExportPane.vue), [`src/components/common/ExportLanguageSelect.vue`](../src/components/common/ExportLanguageSelect.vue), [`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json) |
+| **[REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle)** | Legacy HTML Chronicle *(Removed / Superseded by `REQ-EXP-006`)* | [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003) | Shared Tree Builder Extracted | [`src/utils/exportTreeBuilder.ts`](../src/utils/exportTreeBuilder.ts) |
 | **[REQ-EXP-004](./REQ.md#req-exp-004-high-resolution-image--vector-tree-export)** | Image/Vector Export (SVG/PNG) | [SPEC-EXP-004](./SPEC.md#spec-exp-004---req-exp-004) | Frontend Scene Export / UI Pane | [`src/utils/designSceneExport.ts`](../src/utils/designSceneExport.ts), [`src/components/export/DesignImageExportPane.vue`](../src/components/export/DesignImageExportPane.vue) |
 | **[REQ-EXP-005](./REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync)** | 2+1 LaTeX Family Book, Master Detection & Book Sync | [SPEC-EXP-005](./SPEC.md#spec-exp-005---req-exp-005) | Frontend Name Norm, AST, Starter & UI / Backend Book Sync & Config | [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`src-tauri/src/db.rs`](../src-tauri/src/db.rs), [`src/domain/lineage/nameNormalization.ts`](../src/domain/lineage/nameNormalization.ts), [`src/utils/latexAst.ts`](../src/utils/latexAst.ts), [`src/utils/latexExport.ts`](../src/utils/latexExport.ts), [`src/components/export/LatexExportPane.vue`](../src/components/export/LatexExportPane.vue), [`src/components/export/LatexConfigModal.vue`](../src/components/export/LatexConfigModal.vue), [`src/components/export/LatexStarterProjectModal.vue`](../src/components/export/LatexStarterProjectModal.vue) |
-| **[REQ-EXP-006](./REQ.md#req-exp-006-cross-platform-zero-knowledge-pwa-sharing-lgview--static-web-package)** | Cross-Platform Zero-Knowledge PWA Sharing (`.lgview` & Web `.zip`) | [SPEC-EXP-006](./SPEC.md#spec-exp-006---req-exp-006) | Frontend Crypto/Privacy/Finder/QR/PWA / Export UI / Rust ZIP Bundler / Pages CI | [`src/viewer/shared/lgviewFormat.ts`](../src/viewer/shared/lgviewFormat.ts), [`src/viewer/shared/privacyFilter.ts`](../src/viewer/shared/privacyFilter.ts), [`src/viewer/shared/relationshipFinder.ts`](../src/viewer/shared/relationshipFinder.ts), [`src/viewer/qrScanner.ts`](../src/viewer/qrScanner.ts), [`src/viewer/storage.ts`](../src/viewer/storage.ts), [`src/viewer/ViewerApp.vue`](../src/viewer/ViewerApp.vue), [`src/components/export/MobileShareExportPane.vue`](../src/components/export/MobileShareExportPane.vue), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`vite.config.viewer.ts`](../vite.config.viewer.ts), [`.github/workflows/deploy-viewer.yml`](../.github/workflows/deploy-viewer.yml) |
+| **[REQ-EXP-006](./REQ.md#req-exp-006-cross-platform-zero-knowledge-pwa-sharing-lgview--static-web-package)** | Cross-Platform Zero-Knowledge PWA Sharing (`.lgview` & Web `.zip`) | [SPEC-EXP-006](./SPEC.md#spec-exp-006---req-exp-006) | Frontend Tree Builder/Crypto/Privacy/Finder/QR/PWA / Export UI / Rust ZIP Bundler / Pages CI | [`src/utils/exportTreeBuilder.ts`](../src/utils/exportTreeBuilder.ts), [`src/viewer/shared/lgviewFormat.ts`](../src/viewer/shared/lgviewFormat.ts), [`src/viewer/shared/privacyFilter.ts`](../src/viewer/shared/privacyFilter.ts), [`src/viewer/shared/relationshipFinder.ts`](../src/viewer/shared/relationshipFinder.ts), [`src/viewer/qrScanner.ts`](../src/viewer/qrScanner.ts), [`src/viewer/storage.ts`](../src/viewer/storage.ts), [`src/viewer/ViewerApp.vue`](../src/viewer/ViewerApp.vue), [`src/components/export/MobileShareExportPane.vue`](../src/components/export/MobileShareExportPane.vue), [`src-tauri/src/lib.rs`](../src-tauri/src/lib.rs), [`vite.config.viewer.ts`](../vite.config.viewer.ts), [`.github/workflows/deploy-viewer.yml`](../.github/workflows/deploy-viewer.yml) |
 | **[REQ-RES-001](./REQ.md#req-res-001-rule-based-gap-detection--heuristics)** | Rule-Based Gap Detection & Branch Filter | [SPEC-RES-001](./SPEC.md#spec-res-001---req-res-001) | Backend Research Engine / Frontend Filter & Branch Index | [`src-tauri/src/research.rs`](../src-tauri/src/research.rs), [`src/composables/useResearchAssistant.ts`](../src/composables/useResearchAssistant.ts), [`src/composables/useLineageBranches.ts`](../src/composables/useLineageBranches.ts), [`src/types/research.ts`](../src/types/research.ts) |
 | **[REQ-RES-002](./REQ.md#req-res-002-contextual-research-recommendations--archive-links)** | Contextual Recommendations & Archive Links | [SPEC-RES-002](./SPEC.md#spec-res-002---req-res-002) | Backend Links Engine / Frontend View | [`src-tauri/src/research.rs`](../src-tauri/src/research.rs), [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue) |
 | **[REQ-RES-003](./REQ.md#req-res-003-priority-scoring--persistent-task-management)** | Priority Scoring & Task Management | [SPEC-RES-003](./SPEC.md#spec-res-003---req-res-003) | Backend SQLite & Scoring / Frontend Navigation | [`src-tauri/src/db.rs`](../src-tauri/src/db.rs), [`src-tauri/src/research.rs`](../src-tauri/src/research.rs), [`src/components/research/ResearchAssistantView.vue`](../src/components/research/ResearchAssistantView.vue), [`src/App.vue`](../src/App.vue) |
@@ -145,7 +145,7 @@ flowchart TB
         end
 
         subgraph ClientExportGenerators ["Client-Side Export Engines"]
-            HtmlExportUtil["htmlExport.ts (Self-Contained HTML Chronicle & Feedback Form)"]
+            ExportTreeBuilder["exportTreeBuilder.ts (Shared Henry Tree Builder)"]
             MobileShareUtil["MobileShareExportPane.vue + src/viewer/* (Zero-Knowledge AES-256-GCM .lgview & Standalone PWA Viewer)"]
             DesignExportUtil["designSceneExport.ts (SVG Vector & High-DPI PNG Renderer)"]
             LatexAstUtil["nameNormalization.ts + latexAst.ts + latexExport.ts (Name Norm, AST Masks & 2+1 Book)"]
@@ -194,7 +194,7 @@ flowchart TB
         direction TB
         SQLiteFiles[("SQLite Database Files (*.db, *.db-wal, *.db-shm in AppData Directory)")]
         GedcomInputFiles["GEDCOM / GEDZIP Files (*.ged, *.gedcom, *.gdz)"]
-        GeneratedOutputs["Export Files (*.ged, *.gdz, *.html, *.lgview, *.zip, *.csv, *.svg, *.png, *.pdf, *.tex)"]
+        GeneratedOutputs["Export Files (*.ged, *.gdz, *.lgview, *.zip, *.csv, *.svg, *.png, *.pdf, *.tex)"]
     end
 
     %% UI Connections
@@ -217,7 +217,7 @@ flowchart TB
     DesignTreeStudio --> DesignStoreHook
     DesignStoreHook --> DesignDomain
 
-    ExportHubView --> HtmlExportUtil
+    ExportHubView --> ExportTreeBuilder
     ExportHubView --> MobileShareUtil
     ExportHubView --> DesignExportUtil
 
@@ -262,7 +262,7 @@ flowchart TB
     GedcomExporter --> GeneratedOutputs
     CsvExporter --> GeneratedOutputs
     WebZipBundler --> GeneratedOutputs
-    HtmlExportUtil --> GeneratedOutputs
+    ExportTreeBuilder --> MobileShareUtil
     MobileShareUtil --> GeneratedOutputs
     DesignExportUtil --> GeneratedOutputs
 ```

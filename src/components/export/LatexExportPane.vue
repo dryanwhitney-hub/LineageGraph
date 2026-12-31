@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n';
 import { useDateFormat } from '../../composables/useDateFormat';
 import ExportLanguageSelect, { type ExportLocaleSelection } from '../common/ExportLanguageSelect.vue';
 import { FALLBACK_LOCALE, resolveLocale } from '../../locales/registry';
-import type { ExportPersonInput } from '../../utils/htmlExport';
+import type { ExportPersonInput } from '../../utils/exportTreeBuilder';
 import {
   bundleDtoToModel,
   type DesignDocumentSummaryDto,

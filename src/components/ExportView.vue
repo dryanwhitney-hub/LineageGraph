@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { ExportPersonInput } from '../utils/htmlExport';
-import HtmlExportPane from './export/HtmlExportPane.vue';
+import type { ExportPersonInput } from '../utils/exportTreeBuilder';
 import MobileShareExportPane from './export/MobileShareExportPane.vue';
 import DesignImageExportPane from './export/DesignImageExportPane.vue';
 import LatexExportPane from './export/LatexExportPane.vue';
@@ -37,8 +36,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-// Export Modul Tabs (Teilen & Mobil, HTML, Stammbaum Design Bild, LaTeX/PDF, CSV, GEDCOM)
-const activeExportModuleTab = ref<'pwa_share' | 'html' | 'design_image' | 'pdf' | 'csv' | 'gedcom'>('pwa_share');
+// Export Modul Tabs (Teilen & Mobil, Stammbaum Design Bild, LaTeX/PDF, CSV, GEDCOM)
+const activeExportModuleTab = ref<'pwa_share' | 'design_image' | 'pdf' | 'csv' | 'gedcom'>('pwa_share');
 
 const selectedExportRootId = ref<string>('');
 const exportStartCode = ref<string>('1');
@@ -114,15 +113,6 @@ watch(
         <button
           type="button"
           class="module-tab-btn"
-          :class="{ active: activeExportModuleTab === 'html' }"
-          @click="activeExportModuleTab = 'html'"
-        >
-          🌐 {{ t('export_tab_html') }}
-          <span class="legacy-tab-pill">{{ t('export_html_legacy_badge') }}</span>
-        </button>
-        <button
-          type="button"
-          class="module-tab-btn"
           :class="{ active: activeExportModuleTab === 'design_image' }"
           @click="activeExportModuleTab = 'design_image'"
         >
@@ -166,18 +156,7 @@ watch(
       @select-proband="id => emit('select-proband', id)"
     />
 
-    <!-- Modul-Ansicht 1: Interaktiver HTML Stammbaum (Desktop-Archiv) -->
-    <HtmlExportPane
-      v-else-if="activeExportModuleTab === 'html'"
-      :persons="persons"
-      :root-ancestors="rootAncestors"
-      :active-proband-id="activeProbandId"
-      v-model:selected-export-root-id="selectedExportRootId"
-      v-model:export-start-code="exportStartCode"
-      @select-proband="id => emit('select-proband', id)"
-    />
-
-    <!-- Modul-Ansicht 2: Design Studio Bild-Export -->
+    <!-- Modul-Ansicht 1: Design Studio Bild-Export -->
     <DesignImageExportPane
       v-else-if="activeExportModuleTab === 'design_image'"
       :persons="persons"
@@ -287,65 +266,5 @@ watch(
   background: #ffffff;
   color: #1e293b;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-
-.legacy-tab-pill {
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  background: #fee2e2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
-}
-
-/* Platzhalter für CSV / GEDCOM */
-.export-module-placeholder {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 40px;
-  background: #f8fafc;
-}
-
-.placeholder-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 36px 48px;
-  text-align: center;
-  max-width: 480px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
-}
-
-.placeholder-card h3 {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: #0f172a;
-  margin: 0 0 10px 0;
-}
-
-.placeholder-card p {
-  font-size: 0.88rem;
-  color: #64748b;
-  line-height: 1.5;
-  margin: 0 0 20px 0;
-}
-
-.btn-back-to-html {
-  padding: 8px 16px;
-  background: #3b82f6;
-  border: none;
-  border-radius: 6px;
-  color: #ffffff;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.btn-back-to-html:hover {
-  background: #2563eb;
 }
 </style>

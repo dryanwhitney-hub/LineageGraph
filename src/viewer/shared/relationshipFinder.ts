@@ -1,4 +1,4 @@
-import type { ExportSpouseNode, ExportTreeNode } from '../../utils/htmlExport';
+import type { ExportSpouseNode, ExportTreeNode } from '../../utils/exportTreeBuilder';
 
 export interface RelationshipStep {
   code: string;

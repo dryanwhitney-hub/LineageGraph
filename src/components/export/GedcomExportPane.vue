@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { useI18n } from 'vue-i18n';
-import type { ExportPersonInput } from '../../utils/htmlExport';
+import type { ExportPersonInput } from '../../utils/exportTreeBuilder';
 
 const props = defineProps<{
   persons: ExportPersonInput[];

@@ -10,7 +10,7 @@ import {
   type LineagePolicy,
 } from '../domain/design/sceneTypes';
 import { getLocaleDefinition, type SupportedLocale } from '../locales/registry';
-import type { ExportPersonInput } from './htmlExport';
+import type { ExportPersonInput } from './exportTreeBuilder';
 import {
   formatBranchHeadingTitle,
   formatBranchRefLabel,

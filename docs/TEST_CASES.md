@@ -594,20 +594,9 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * Semicolon acts as delimiter; fields with special characters are properly quoted in `""`.
   * Parent name columns contain full names instead of raw IDs.
 
-#### TC-EXP-003: Self-Contained Single-File HTML Chronicle (Desktop, Web Hosts & CSP-Safe Preview)
+#### TC-EXP-003: Self-Contained Single-File HTML Chronicle *(Retired / Removed)*
 - **Traceability:** [REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle) -> [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003)
-- **Test Type:** Integration & CSP Preview Test (`src/utils/htmlExport.ts`, `src/components/export/HtmlExportPane.vue`)
-- **Objective:** Ensure the exported HTML file runs offline with zero external CDN requests on desktop browsers and web servers, renders cleanly under Tauri v2 production CSP via Blob-URL preview scripts without inline `onclick` attributes, and supports spouse search, locale-adapted dates, and background image fitting.
-- **Preconditions:** Active tree with root ancestor, descendants, implex links, branches, and marriages.
-- **Test Steps:**
-  1. Invoke `buildInteractiveExportTree` and `generateInteractiveTreeHtml`.
-  2. Scan generated HTML for external script/stylesheet links (`http://`, `https://`) and inline `onclick=` attributes (must be `0`).
-  3. Confirm embedded minified D3 engine (`D3.js v7.9.2`) and `<script id="tree-data-json" type="application/json">` payload.
-  4. Verify Blob-URL script replacement (`buildCspSafePreviewHtml`) in `HtmlExportPane.vue` under WebView2 production CSP in `tauri.conf.json`.
-  5. Verify person + spouse search, locale date formatting (`de`/`en`/`fr`/`pt`), fitted background image + opacity, author metadata, branch focus chips, and the `Info & Feedback` modal (`mailto:` link and clipboard copy).
-- **Expected Result:**
-  * Zero external network requests and `0` inline `onclick=` attributes.
-  * Full client-side search, D3 zoom/pan, branch colors, and live preview work cleanly inside release builds; iOS Quick Look notice directs mobile sharing to `TC-EXP-006`.
+- **Status:** Retired in WP 0 together with the legacy interactive HTML export (`HtmlExportPane.vue`, `htmlExport.ts`, `d3.v7.min.ts`). Shared tree-builder logic (`src/utils/exportTreeBuilder.ts`) is covered via `TC-EXP-006`.
 
 #### TC-EXP-004: High-Resolution Image & Vector Export (SVG / PNG)
 - **Traceability:** [REQ-EXP-004](./REQ.md#req-exp-004-high-resolution-image--vector-tree-export) -> [SPEC-EXP-004](./SPEC.md#spec-exp-004---req-exp-004)
@@ -799,7 +788,7 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **IMP** | [REQ-IMP-003](./REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) | [SPEC-IMP-003](./SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge / RESN Guard) | 100% |
 | **EXP** | [REQ-EXP-001](./REQ.md#req-exp-001-scoped-gedcom-70--gedzip-export) | [SPEC-EXP-001](./SPEC.md#spec-exp-001---req-exp-001) | **TC-EXP-001** | Unit Test (Rust GEDCOM 7.0 / GEDZIP Exporter) | 100% |
 | **EXP** | [REQ-EXP-002](./REQ.md#req-exp-002-structured-csv-export) | [SPEC-EXP-002](./SPEC.md#spec-exp-002---req-exp-002) | **TC-EXP-002** | Unit Test (Rust Exporter) | 100% |
-| **EXP** | [REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle) | [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Integration Test (HTML Generator) | 100% |
+| **EXP** | [REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle) | [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Retired (superseded by `TC-EXP-006`) | N/A |
 | **EXP** | [REQ-EXP-004](./REQ.md#req-exp-004-high-resolution-image--vector-tree-export) | [SPEC-EXP-004](./SPEC.md#spec-exp-004---req-exp-004) | **TC-EXP-004** | Component Test (Canvas Export) | 100% |
 | **EXP** | [REQ-EXP-005](./REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync) | [SPEC-EXP-005](./SPEC.md#spec-exp-005---req-exp-005) | **TC-EXP-005** | Unit & Integration Test (2+1 LaTeX / SQLite / `pdflatex` & `lualatex`) | 100% |
 | **EXP** | [REQ-EXP-006](./REQ.md#req-exp-006-cross-platform-zero-knowledge-pwa-sharing-lgview--static-web-package) | [SPEC-EXP-006](./SPEC.md#spec-exp-006---req-exp-006) | **TC-EXP-006** | Unit, Build & Cross-Platform PWA Test (Crypto / Privacy / Finder / QR / Rust ZIP) | 100% |

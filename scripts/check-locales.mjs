@@ -29,7 +29,7 @@ function readBetaLocales() {
 }
 
 /**
- * Flacht verschachtelte JSON-Objekte in Dot-Notation ab (z. B. html_export.btnReset).
+ * Flacht verschachtelte JSON-Objekte in Dot-Notation ab (z. B. section.key).
  */
 function flattenMessages(obj, prefix = '', out = new Map()) {
   if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {

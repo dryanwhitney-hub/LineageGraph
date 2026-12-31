@@ -50,16 +50,15 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
   - [2.6 Export-Center & Chronik-Erstellung](#26-export-center--chronik-erstellung)
     - [2.6.1 GEDCOM-Teilmengen exportieren](#261-gedcom-teilmengen-exportieren)
     - [2.6.2 Tabellen-Export als CSV für Excel](#262-tabellen-export-als-csv-für-excel)
-    - [2.6.3 Interaktive HTML-Chronik für den Webbrowser](#263-interaktive-html-chronik-für-den-webbrowser)
-    - [2.6.4 Stammbaum-Bilder exportieren (PNG / JPG / SVG)](#264-stammbaum-bilder-exportieren-png--jpg--svg)
-    - [2.6.5 Druckfertige Buchchroniken mit LaTeX erzeugen](#265-druckfertige-buchchroniken-mit-latex-erzeugen)
-      - [2.6.5.1 Erscheinungsbild & Textmaske (LaTeX) im Detail](#2651-erscheinungsbild--textmaske-latex-im-detail)
-      - [2.6.5.2 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)
-    - [2.6.6 Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA)](#266-plattformübergreifendes-teilen--mobil-ios--android--pwa)
-      - [2.6.6.1 Der Export-Vorgang Schritt für Schritt (2-Stufen-Workflow)](#2661-der-export-vorgang-schritt-für-schritt-2-stufen-workflow)
-      - [2.6.6.2 Umgang mit der .lgview-Datei (iOS, Android & Desktop)](#2662-umgang-mit-der-lgview-datei-ios-android--desktop)
-      - [2.6.6.3 Umgang mit dem Statischen Web-Paket (.zip) für eigenes Hosting](#2663-umgang-mit-dem-statischen-web-paket-zip-für-eigenes-hosting)
-      - [2.6.6.4 Alle Funktionen im PWA-Viewer (inkl. Mein Einstieg, Verwandtschaft & QR-Scanner)](#2664-alle-funktionen-im-pwa-viewer-inkl-mein-einstieg-verwandtschaft--qr-scanner)
+    - [2.6.3 Stammbaum-Bilder exportieren (PNG / JPG / SVG)](#263-stammbaum-bilder-exportieren-png--jpg--svg)
+    - [2.6.4 Druckfertige Buchchroniken mit LaTeX erzeugen](#264-druckfertige-buchchroniken-mit-latex-erzeugen)
+      - [2.6.4.1 Erscheinungsbild & Textmaske (LaTeX) im Detail](#2641-erscheinungsbild--textmaske-latex-im-detail)
+      - [2.6.4.2 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)](#2642-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)
+    - [2.6.5 Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA)](#265-plattformübergreifendes-teilen--mobil-ios--android--pwa)
+      - [2.6.5.1 Der Export-Vorgang Schritt für Schritt (2-Stufen-Workflow)](#2651-der-export-vorgang-schritt-für-schritt-2-stufen-workflow)
+      - [2.6.5.2 Umgang mit der .lgview-Datei (iOS, Android & Desktop)](#2652-umgang-mit-der-lgview-datei-ios-android--desktop)
+      - [2.6.5.3 Umgang mit dem Statischen Web-Paket (.zip) für eigenes Hosting](#2653-umgang-mit-dem-statischen-web-paket-zip-für-eigenes-hosting)
+      - [2.6.5.4 Alle Funktionen im PWA-Viewer (inkl. Mein Einstieg, Verwandtschaft & QR-Scanner)](#2654-alle-funktionen-im-pwa-viewer-inkl-mein-einstieg-verwandtschaft--qr-scanner)
   - [2.7 Forschungsassistent & Lücken-Finder](#27-forschungsassistent--lücken-finder)
     - [2.7.1 Automatische Lückenerkennung & genealogische Heuristiken](#271-automatische-lückenerkennung--genealogische-heuristiken)
     - [2.7.2 Kontextuelle Recherche-Empfehlungen & konfigurierbare Online-Archiv-Suche](#272-kontextuelle-recherche-empfehlungen--konfigurierbare-online-archiv-suche)
@@ -828,34 +827,7 @@ Eine formatierte `.csv`-Datei mit aufgelösten Klarnamen für Eltern und Partner
 
 ---
 
-### 2.6.3 Interaktive HTML-Chronik für den Webbrowser
-
-> **⚠️ Legacy-Hinweis:** Der Interaktive HTML-Export ist ein veralteter **Legacy-Bestandteil**, wird nicht mehr weiter gepflegt und perspektivisch aus LineageGraph entfernt. Für alle neuen Exporte und das plattformübergreifende Teilen (iOS, Android & Desktop) nutzen Sie bitte **„📱 Teilen & Mobil (iOS / Android)“** ([Abschnitt 2.6.6](#266-plattformübergreifendes-teilen--mobil-ios--android--pwa)).
-
-#### Was macht die Funktion?
-Erzeugt eine vollständig autarke, [interaktive HTML-Chronik](#glossar-html-chronik) als einzelne `.html`-Datei für die lokale Desktop-Archivierung oder direkte Webbrowser-Nutzung ohne Software-Installation:
-* **Desktop-Computer:** Unter Windows, macOS und Linux in jedem modernen Webbrowser (Edge, Chrome, Safari, Firefox) – auch lokal per Doppelklick ohne Internetverbindung.
-* **Webserver / Intranet:** Kann ohne Modifikationen auf beliebigen Webservern gehostet werden.
-* **Wichtiger Hinweis zu iOS (iPhone & iPad) sowie Mobilgeräten:** Wenn lokale `.html`-Dateien auf iOS aus einem Messenger, per E-Mail oder in der Dateien-App angetippt werden, öffnet Apple sie in **iOS Quick Look mit deaktiviertem JavaScript** (es erscheint nur der leere Rahmen ohne Baum-Inhalt). Für **iPhone, iPad, Android und das Teilen per Messenger/E-Mail** nutzen Sie daher den Reiter **„📱 Teilen & Mobil (iOS / Android)“** ([Kapitel 2.6.6](#266-plattformübergreifendes-teilen--mobil-ios--android--pwa)).
-
-#### Wie bediene ich sie?
-1. Wählen Sie im Export-Modul den Reiter **„Interaktiver HTML-Export“**.
-2. Wählen Sie den gewünschten Stammahn aus.
-3. Vergeben Sie nach Wunsch deutsche/englische Titel, laden Sie optional ein **Hintergrundbild** (passt sich proportional bis zur Originalauflösung an) inklusive **Deckkraft-Stufe (Transparenz)**, hinterlegen Sie optional **Erstellername & Kontakt** sowie das **Rückmeldeformular** und wählen Sie die gewünschte **Exportsprache** (`Deutsch`, `English`, `Français`, `Português`).
-4. Testen Sie die interaktive Vorschau direkt im Fenster (Desktop- oder Mobile-Mockup).
-5. Klicken Sie auf **„Als HTML-Datei speichern“**.
-
-#### Was ist das Ergebnis?
-Eine einzige, 100 % in sich geschlossene `.html`-Datei ohne externe Server- oder CDN-Abhängigkeiten. Sie enthält:
-* Einen interaktiven Vektor-Stammbaum mit D3-Zoom, `+`/`−`/`⌖`-Zoom-Leiste, optionalem Hintergrundbild und Stamm-Farbcodierung (**„🌿 Stämme“**-Menü, farbige Linien, Knotenringe und Stamm-Badges).
-* Volltextsuche über **Personen und Ehepartner** (inkl. Rollen-Badge und automatischer Einblendung & Hervorhebung des gesuchten Ehepartners) sowie vollständig **locale-abhängige Datumsanzeige** (`DE`, `EN`, `FR`, `PT`).
-* Einen aufklappbaren Detail-Drawer mit biografischen Daten, Ehen (`⚭` / `⚮`), nicht-ehelichen Partnerschaften (`⚯` inkl. Trennungsangaben), Geschlecht `X`, Implex-Sprüngen und anklickbaren Kinder-Listen.
-* Optional ein integriertes **Info & Feedback**-Formular (*„Korrektur / Ergänzung melden“*) mit `Alt → Neu`-Diff-Übertragung per E-Mail (`mailto:`) oder Zwischenablage.
-* Eingebettetes App-Favicon (`icon_light.png`) sowie saubere Copyright-Signatur.
-
----
-
-### 2.6.4 Stammbaum-Bilder exportieren (PNG / JPG / SVG)
+### 2.6.3 Stammbaum-Bilder exportieren (PNG / JPG / SVG)
 
 #### Was macht die Funktion?
 Exportiert Ihren gestalteten Design-Stammbaum als gestochen scharfe Bilddatei für den Posterdruck oder als verlustfreie [Vektorgrafik (SVG)](#glossar-svg).
@@ -876,7 +848,7 @@ Eine druckreife Bilddatei in brillanter Auflösung.
 
 ---
 
-### 2.6.5 Druckfertige Buchchroniken mit LaTeX erzeugen
+### 2.6.4 Druckfertige Buchchroniken mit LaTeX erzeugen
 
 #### Was macht die Funktion?
 Für höchste buchbinderische Ansprüche: Generiert ein sauber gegliedertes, mehrseitiges Familienbuch im modernen **2+1-Dateimodell** für das Schriftsatz-System [LaTeX](#glossar-latex) (`pdfLaTeX` und `LuaLaTeX`) – inklusive optionalem Vorfahren-Kapitel, Stamm-Übersichtstabelle, Generationeneinrückung, Genealogie-Symbolen (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), intelligenter Namensnormalisierung (Geburts-, Ehe-, Hof-/Genannt- und Rufnamen sowie Namenspräfixe `SPFX`), konfigurierbaren Eltern- und Stamm-Kürzel-Hinweisen sowie automatischem Personen- und Ortsregister (`\index` / `imakeidx`).
@@ -893,7 +865,7 @@ Das **2+1-Modell** trennt automatisch generierte Daten strikt von Ihren eigenen 
 1. Wählen Sie den Reiter **„Druckformat (LaTeX)“**.
 2. Wählen Sie unter **„Datenquelle & Linienführung“** Ihren Ausgangspunkt (**Stammahn**, gespeicherter Arbeitsstand aus dem **Design Studio** oder **Andere Linie**), die Linienführung (*Patrilinear*, *Matrilinear*, *Ältester Zweig*) und die gewünschte Generationstiefe. Alle Einstellungen werden automatisch pro Stammahn in Ihrem Projekt gespeichert.
 3. Verwalten Sie im Bereich **„Stämme & Substämme“** optional die zu exportierenden Zweige, vergeben Sie Namen und Kürzel (`short_code`) oder legen Sie direkt per Klick eigene Intro-Dateien (`texte/intros/...`) an.
-4. Öffnen Sie **„⚙️ Erscheinungsbild & Textmaske“**, um eine Vorlage zu wählen oder Darstellung, Namensregeln, Felder, Register und optional eigene AST-Masken einzurichten – alle Optionen dieses Dialogs sind detailliert in [Kapitel 2.6.5.1](#2651-erscheinungsbild--textmaske-latex-im-detail) beschrieben.
+4. Öffnen Sie **„⚙️ Erscheinungsbild & Textmaske“**, um eine Vorlage zu wählen oder Darstellung, Namensregeln, Felder, Register und optional eigene AST-Masken einzurichten – alle Optionen dieses Dialogs sind detailliert in [Kapitel 2.6.4.1](#2641-erscheinungsbild--textmaske-latex-im-detail) beschrieben.
 5. **Buchverzeichnis synchronisieren (empfohlen):** Wählen Sie Ihren Projektordner:
    * LineageGraph erkennt automatisch, ob bereits eine (auch umbenannte) Master-`.tex`-Datei vorhanden ist. Falls noch keine existiert, erstellen Sie sie bequem unter beliebigem Dateinamen über **„Starter-Projekt (Master .tex) anlegen…“**.
    * Starten Sie den **Sync nach `export/`**: Neue oder aktualisierte Dateien unter `export/` werden geschrieben; optional werden nicht mehr benötigte `stamm_*.tex`-Dateien bereinigt. Ihre Master-Datei und Ihre Dateien in `texte/intros/` bleiben unangetastet. Aus Sicherheitsgründen beschreibt LineageGraph dabei ausschließlich gültige `.tex`-Dateien innerhalb des gewählten Zielordners. Alternativ nutzen Sie den **Einmal-Export** für ein eigenständiges Gesamtpaket.
@@ -903,7 +875,7 @@ Ein klar strukturiertes, beliebig oft aktualisierbares LaTeX-Buchprojekt, bei de
 
 ---
 
-#### 2.6.5.1 Erscheinungsbild & Textmaske (LaTeX) im Detail
+#### 2.6.4.1 Erscheinungsbild & Textmaske (LaTeX) im Detail
 
 Über die Schaltfläche **„⚙️ Erscheinungsbild & Textmaske“** öffnen Sie das Konfigurationsmodal für den Satz Ihres Familienbuchs. Es steuert sowohl das visuelle Erscheinungsbild als auch den genauen Inhalt jedes Personen- und Partnereintrags.
 
@@ -957,7 +929,7 @@ Ein klar strukturiertes, beliebig oft aktualisierbares LaTeX-Buchprojekt, bei de
 
 ---
 
-#### 2.6.5.2 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)
+#### 2.6.4.2 LaTeX-Dateien (.tex) öffnen und als PDF setzen (z. B. mit MiKTeX & TeXstudio)
 
 ##### Was ist eine .tex-Datei?
 Eine Datei mit der Endung `.tex` ist ein Quelltextdokument für das professionelle Schriftsatz-System **LaTeX**. Im Unterschied zu Textverarbeitungsprogrammen wie Microsoft Word trennt LaTeX Inhalt und Gestaltung strikt voneinander: Das System berechnet Absätze, Schrifthierarchien, Umbrüche und Registereinträge nach präzisen typografischen Regeln.
@@ -996,7 +968,7 @@ Im Ordner Ihrer `main.tex` entsteht eine druckfertige **`main.pdf`** mit Buchsat
 
 ---
 
-### 2.6.6 Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA)
+### 2.6.5 Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA)
 
 #### Was macht die Funktion?
 Der Reiter **„📱 Teilen & Mobil (iOS / Android)“** ist der empfohlene Hauptweg, um Ihren Stammbaum **plattformübergreifend, datenschutzkonform und interaktiv** auf **iPhone/iPad (iOS Safari), Android (Chrome, Edge, Samsung Internet, Firefox) und Desktop** zu teilen. Im Gegensatz zu einzelnen `.html`-Dateien wird die **iOS-Quick-Look-Skriptblockade** vollständig umgangen.
@@ -1007,7 +979,7 @@ LineageGraph verschlüsselt Ihren exportierten Stammbaum clientseitig mit **AES-
 
 ---
 
-#### 2.6.6.1 Der Export-Vorgang Schritt für Schritt (2-Stufen-Workflow)
+#### 2.6.5.1 Der Export-Vorgang Schritt für Schritt (2-Stufen-Workflow)
 
 Die Oberfläche trennt bewusst zwischen **Vorschau-Einstellungen** (links auf der Seite, sofort rechts sichtbar) und **Versand-/Sicherheitsparametern** (im kompakten Export-Modal erst beim Speichern):
 
@@ -1032,7 +1004,7 @@ Die Oberfläche trennt bewusst zwischen **Vorschau-Einstellungen** (links auf de
 
 ---
 
-#### 2.6.6.2 Umgang mit der `.lgview`-Datei (iOS, Android & Desktop)
+#### 2.6.5.2 Umgang mit der `.lgview`-Datei (iOS, Android & Desktop)
 
 Da die zentrale Viewer-PWA **keine Familiendaten speichert**, bringt jeder Empfänger die erhaltene `.lgview`-Datei lokal mit. Alle Daten werden ausschließlich im Arbeitsspeicher des Endgeräts entschlüsselt und auf Wunsch lokal im Browser (`IndexedDB`) zwischengespeichert:
 
@@ -1053,7 +1025,7 @@ Da die zentrale Viewer-PWA **keine Familiendaten speichert**, bringt jeder Empf�
 
 ---
 
-#### 2.6.6.3 Umgang mit dem Statischen Web-Paket (`.zip`) für eigenes Hosting
+#### 2.6.5.3 Umgang mit dem Statischen Web-Paket (`.zip`) für eigenes Hosting
 
 Wenn Sie eigenen Webspace, GitHub Pages, Cloudflare Pages oder Netlify nutzen und Ihrer Familie ein **1-Klick-Erlebnis ohne Dateiauswahl** bieten möchten:
 
@@ -1066,7 +1038,7 @@ Wenn Sie eigenen Webspace, GitHub Pages, Cloudflare Pages oder Netlify nutzen un
 
 ---
 
-#### 2.6.6.4 Alle Funktionen im PWA-Viewer (inkl. Mein Einstieg, Verwandtschaft & QR-Scanner)
+#### 2.6.5.4 Alle Funktionen im PWA-Viewer (inkl. Mein Einstieg, Verwandtschaft & QR-Scanner)
 
 * **Übersichtliche Start-Ansicht & intuitive Navigation:**
   * Beim Öffnen sind zunächst nur der **Stammahn und die erste Nachkommengeneration** aufgeklappt, sodass auch sehr große Bäume sofort übersichtlich bleiben.
@@ -1421,7 +1393,7 @@ Es gibt vier Arten von Vorschlägen:
 > Ist der betroffene Datensatz mit dem Schreibschutz **Gesperrt** markiert, weist der Dialog darauf hin, und die Übernahme ist blockiert. Heben Sie die Sperre bei Bedarf zuvor bewusst auf ([Abschnitt 2.1.6](#216-revisionssichere-änderungsverfolgung)).
 
 #### Was ist das Ergebnis?
-Sie behalten die volle Kontrolle: Nichts, was eine KI vorschlägt, ändert Ihren Datenbestand ohne Ihre Freigabe. Geprüfte Chronik-Entwürfe können Sie als Textgrundlage in Ihre Kapitel-Einleitungen ([Abschnitt 2.6.5](#265-druckfertige-buchchroniken-mit-latex-erzeugen)) übernehmen.
+Sie behalten die volle Kontrolle: Nichts, was eine KI vorschlägt, ändert Ihren Datenbestand ohne Ihre Freigabe. Geprüfte Chronik-Entwürfe können Sie als Textgrundlage in Ihre Kapitel-Einleitungen ([Abschnitt 2.6.4](#264-druckfertige-buchchroniken-mit-latex-erzeugen)) übernehmen.
 
 ---
 
@@ -1478,7 +1450,7 @@ Wenn Sie neue Daten in einen bestehenden Stammbaum einpflegen, beachten Sie folg
    * Nutzen Sie für die rasche Erfassung von Urkunden die **Tabellenansicht** mit dem **Editier-Modus**.
    * Nutzen Sie für die visuelle Kontrolle und das Aufspüren von Forschungslücken den **interaktiven Stammbaum-Canvas**.
 3. **Ergebnisse präsentieren:**
-   * Für den schnellen Austausch in der Familie: Erzeugen Sie eine **Interaktive HTML-Chronik** – Ihre Verwandten werden begeistert sein, wie einfach sie auf dem Smartphone oder PC durch die Familiengeschichte stöbern können.
+   * Für den schnellen Austausch in der Familie: Teilen Sie Ihren Stammbaum über **„Teilen & Mobil (iOS / Android)“** als verschlüsselte **`.lgview`-Datei** oder statisches **PWA-Web-Paket (`.zip`)** – Ihre Verwandten können direkt auf Smartphone, Tablet oder PC stöbern.
    * Für runde Geburtstage oder Familientreffen: Gestalten Sie im **Design Studio** ein Wappen-Poster und exportieren Sie es als hochauflösendes **PNG** oder **SVG** für den Copyshop.
 
 ---
@@ -1520,7 +1492,7 @@ Alle Tastaturkürzel von LineageGraph auf einen Blick. Unter macOS ersetzt die B
 | `Esc` im Suchfeld | Suche löschen |
 
 > [!NOTE] Hinweis zu `F5`
-> `F5` (*Erstellen und Anzeigen*) und `Strg + Klick` sind Tastaturkürzel Ihres TeX-Editors, nicht von LineageGraph ([Abschnitt 2.6.5.2](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)). Im Handbuch-Fenster selbst steht `F5` nicht zur Verfügung. Dort stehen außerdem die Schaltflächen für Schriftgröße, Inhaltsverzeichnis, Handbuchsprache und **„Drucken / PDF“** bereit.
+> `F5` (*Erstellen und Anzeigen*) und `Strg + Klick` sind Tastaturkürzel Ihres TeX-Editors, nicht von LineageGraph ([Abschnitt 2.6.4.2](#2642-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)). Im Handbuch-Fenster selbst steht `F5` nicht zur Verfügung. Dort stehen außerdem die Schaltflächen für Schriftgröße, Inhaltsverzeichnis, Handbuchsprache und **„Drucken / PDF“** bereit.
 
 ---
 
@@ -1587,8 +1559,8 @@ Dieser Ablauf wird benötigt, wenn Ihre Familienforschung mehrere Stammlinien um
 - **Einstellungen**, Reiter **„Stammahnen & Stämme“** ([Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten))
 - **Forschung** und **Statistik** zur Beurteilung der Reife einzelner Stämme ([Abschnitt 2.7](#27-forschungsassistent--lücken-finder), [Abschnitt 2.8](#28-statistik--genealogische-auswertungen))
 - **Design Studio** mit Zweig-Designs, optional als Datenquelle des Buchs ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen), [Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs))
-- **Export-Center**, Reiter **„Druckformat (LaTeX)“** ([Abschnitt 2.6.5](#265-druckfertige-buchchroniken-mit-latex-erzeugen))
-- Voraussetzung: bereinigter Datenbestand (siehe [4.1](#41-datenbereinigung-nach-einem-gedcom-import)), eine installierte TeX-Distribution sowie ein TeX-Editor ([Abschnitt 2.6.5.2](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)).
+- **Export-Center**, Reiter **„Druckformat (LaTeX)“** ([Abschnitt 2.6.4](#264-druckfertige-buchchroniken-mit-latex-erzeugen))
+- Voraussetzung: bereinigter Datenbestand (siehe [4.1](#41-datenbereinigung-nach-einem-gedcom-import)), eine installierte TeX-Distribution sowie ein TeX-Editor ([Abschnitt 2.6.4.2](#2642-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio)).
 
 ### Schritt-für-Schritt-Ablauf
 1. **Bände festlegen:** Entscheiden Sie, welche Spitzenahnen je einen Band bilden. Legen Sie diese unter **„⚙️ Einstellungen“** → **„Stammahnen & Stämme“** über **„Festlegen & Berechnen“** an ([Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten)). Vergeben Sie sprechende Namen, Kürzel und Farben, denn sie erscheinen später in Überschriften und Stamm-Badges.
@@ -1597,17 +1569,17 @@ Dieser Ablauf wird benötigt, wenn Ihre Familienforschung mehrere Stammlinien um
 3. **Nummerierung prüfen:** Kontrollieren Sie die [Henry-Codes](#glossar-henry-system) in der **Tabelle** ([Abschnitt 2.2.2](#222-das-henry-zählsystem-verstehen--berechnen)), und filtern Sie über den **Stamm-Filter** jedes Kapitel einzeln ([Abschnitt 2.3.1](#231-die-interaktive-datentabelle-nutzen)).
 4. **Reife der Kapitel beurteilen:** Vergleichen Sie in **„📊 Statistik“** → **„Qualität & Struktur“** die **Stamm-Vergleichstabelle**, und schließen Sie in **„🔬 Forschung“** mit dem **Stamm-Filter** die wichtigsten Lücken je Kapitel ([Abschnitt 2.7.1](#271-automatische-lückenerkennung--genealogische-heuristiken)).
 5. **Optional: Kapitel im Design Studio gestalten:** Lagern Sie die definierten Stämme über **„🌿 Stämme“** als Zweig-Designs aus und gestalten Sie sie getrennt ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)). Speichern Sie den Arbeitsstand ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Er steht anschließend im Druckformat-Reiter als **Datenquelle** zur Verfügung.
-6. **Datenquelle je Band einstellen:** Wählen Sie im Reiter **„Druckformat (LaTeX)“** unter **„Datenquelle & Linienführung“** den Stammahn des Bandes (oder einen Design-Arbeitsstand), die Linienführung und die Generationstiefe ([Abschnitt 2.6.5](#265-druckfertige-buchchroniken-mit-latex-erzeugen)). Wählen Sie die auszugebenden Stämme im Bereich **„Stämme & Substämme“**.
+6. **Datenquelle je Band einstellen:** Wählen Sie im Reiter **„Druckformat (LaTeX)“** unter **„Datenquelle & Linienführung“** den Stammahn des Bandes (oder einen Design-Arbeitsstand), die Linienführung und die Generationstiefe ([Abschnitt 2.6.4](#264-druckfertige-buchchroniken-mit-latex-erzeugen)). Wählen Sie die auszugebenden Stämme im Bereich **„Stämme & Substämme“**.
    * *Hinweis:* Alle Einstellungen werden pro Stammahn im Projekt gespeichert. Jeder Band behält so seine eigene Konfiguration.
-7. **Einheitliches Erscheinungsbild für alle Bände:** Richten Sie über **„⚙️ Erscheinungsbild & Textmaske“** einmal eine Vorlage ein und speichern Sie sie als eigene Vorlage ([Abschnitt 2.6.5.1](#2651-erscheinungsbild--textmaske-latex-im-detail)). Wählen Sie dieselbe Vorlage bei jedem weiteren Band. Aktivieren Sie bei Bedarf Personen- und Ortsregister, **Stamm-Fortführungsverweise** und **Implex-Verweise**, damit Querverbindungen zwischen den Kapiteln im Buch auffindbar bleiben.
+7. **Einheitliches Erscheinungsbild für alle Bände:** Richten Sie über **„⚙️ Erscheinungsbild & Textmaske“** einmal eine Vorlage ein und speichern Sie sie als eigene Vorlage ([Abschnitt 2.6.4.1](#2641-erscheinungsbild--textmaske-latex-im-detail)). Wählen Sie dieselbe Vorlage bei jedem weiteren Band. Aktivieren Sie bei Bedarf Personen- und Ortsregister, **Stamm-Fortführungsverweise** und **Implex-Verweise**, damit Querverbindungen zwischen den Kapiteln im Buch auffindbar bleiben.
 8. **Buchprojekt je Band anlegen:** Wählen Sie je Band einen eigenen **Buch-Projektordner**. Erzeugen Sie dort über **„Starter-Projekt (Master .tex) anlegen…“** eine kompilierbare Master-Datei, und legen Sie im Bereich **„Stämme & Substämme“** die Einleitungsdateien der Kapitel an.
 9. **Synchronisieren:** Starten Sie **„export/ synchronisieren“** (alternativ den **Einmal-Export**).
    * *Hinweis:* Der Sync schreibt ausschließlich in `export/`. Ihre Master-Datei und alle Dateien in `texte/intros/` werden nie überschrieben; die Rückmeldung nennt die Zahl der geschützten Dateien. Benennen Sie einen Stamm später um, findet LineageGraph die zugehörige Einleitung weiterhin.
-10. **PDF setzen:** Öffnen Sie in Ihrem TeX-Editor die Master-Datei, und setzen Sie das Buch wie in [Abschnitt 2.6.5.2](#2652-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio) beschrieben.
+10. **PDF setzen:** Öffnen Sie in Ihrem TeX-Editor die Master-Datei, und setzen Sie das Buch wie in [Abschnitt 2.6.4.2](#2642-latex-dateien-tex-öffnen-und-als-pdf-setzen-z-b-mit-miktex--texstudio) beschrieben.
 11. **Fortschreiben:** Pflegen Sie neue Erkenntnisse im Stammbaum, und wiederholen Sie nur Schritt 9 und 10. Ihre Vorworte, Widmungen und Intro-Texte bleiben erhalten.
 
 ### Gesamtergebnis
-Sie erhalten pro Band ein eigenständiges, mit einem Klick aktualisierbares LaTeX-Projekt mit Stamm-Kapiteln, Einleitungen, Register und Querverweisen. Die zentral definierten Stämme liefern dabei dieselben Namen, Kürzel und Farben in Tabelle, **Stammbaum-Canvas**, **Design Studio**, **Statistik**, **Forschung**, HTML- und LaTeX-Export. Als Begleitmedien können Sie aus demselben Bestand eine [interaktive HTML-Chronik](#263-interaktive-html-chronik-für-den-webbrowser) für die Familie und einen [Posterdruck](#44-vom-datenbestand-zum-wandposter) erzeugen.
+Sie erhalten pro Band ein eigenständiges, mit einem Klick aktualisierbares LaTeX-Projekt mit Stamm-Kapiteln, Einleitungen, Register und Querverweisen. Die zentral definierten Stämme liefern dabei dieselben Namen, Kürzel und Farben in Tabelle, **Stammbaum-Canvas**, **Design Studio**, **Statistik**, **Forschung**, **Teilen & Mobil (PWA)** und LaTeX-Export. Als Begleitmedien können Sie aus demselben Bestand eine verschlüsselte [`.lgview`-Freigabe / PWA](#265-plattformübergreifendes-teilen--mobil-ios--android--pwa) für die Familie und einen [Posterdruck](#44-vom-datenbestand-zum-wandposter) erzeugen.
 
 ---
 
@@ -1636,7 +1608,7 @@ Mehrere Familienmitglieder oder Forscher pflegen denselben Stammbaum von verschi
    * *Hinweis:* Ein Stammbaum, der auf einem anderen Rechner geöffnet ist, kann nicht gelöscht werden; die Meldung nennt den betreffenden Rechner. Ein Rechner, der sich länger als etwa eine halbe Minute nicht mehr meldet, wird nicht mehr als „parallel aktiv“ angezeigt.
 9. **Offline-Fallback beachten:** Ist die Freigabe beim Start nicht erreichbar, arbeitet LineageGraph im lokalen Standardverzeichnis. Erfassen Sie in diesem Zustand keine umfangreichen Änderungen, denn sie gelangen nicht auf das Netzlaufwerk. Verbinden Sie sich danach über **„Erneut verbinden“** wieder.
 10. **Bestand an Externe weitergeben und Ergänzungen zurückholen:**
-    * Für Verwandte ohne Netzzugang eignen sich eine [GEDCOM-Teilmenge](#261-gedcom-teilmengen-exportieren) oder eine [HTML-Chronik](#263-interaktive-html-chronik-für-den-webbrowser) mit Rückmeldeformular.
+    * Für Verwandte ohne Netzzugang eignen sich eine [GEDCOM-Teilmenge](#261-gedcom-teilmengen-exportieren) oder ein verschlüsseltes [`.lgview`-Paket / PWA-Web-Paket](#265-plattformübergreifendes-teilen--mobil-ios--android--pwa) mit Rückmeldeformular.
     * Für die Übergabe des vollständigen Arbeitsstands nutzen Sie das passwortgeschützte **Projekt-Paket (`.lgproj`)** ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Es enthält den Datenbestand des aktiven Stammbaums (siehe Datenschutzhinweis in [Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)) und wird beim Import als neuer Stammbaum unter einem noch nicht vergebenen Namen angelegt. Geben Sie das Passwort getrennt vom Paket weiter.
     * Erhaltene Ergänzungen führen Sie über den Abgleich ein ([Abschnitt 2.5.2](#252-der-intelligente-abgleich-assistent-staging--erkennung)) und bereinigen sie wie in [4.1](#41-datenbereinigung-nach-einem-gedcom-import).
 
@@ -1652,7 +1624,7 @@ Für ein Familientreffen oder Jubiläum soll aus einem gepflegten Stammbaum ein 
 
 ### Beteiligte Module & Voraussetzungen
 - **Design Studio** ([Abschnitt 2.4](#24-stammbaum-design-studio))
-- **Export-Center**, Reiter **„Design Mode Bild (PNG / JPG / SVG)“** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg))
+- **Export-Center**, Reiter **„Design Mode Bild (PNG / JPG / SVG)“** ([Abschnitt 2.6.3](#263-stammbaum-bilder-exportieren-png--jpg--svg))
 - Voraussetzung: vollständig erfasste Lebensdaten der darzustellenden Linie ([4.1](#41-datenbereinigung-nach-einem-gedcom-import)), definierter Stammahn und eine Grafikdatei (PNG, JPG oder SVG) für Wappen oder Hintergrund.
 
 ### Schritt-für-Schritt-Ablauf
@@ -1664,7 +1636,7 @@ Für ein Familientreffen oder Jubiläum soll aus einem gepflegten Stammbaum ein 
 6. **Zielzonen, Auto-Placement und Prüfungen nutzen:** Soll das Schaubild einer Form folgen (z. B. einem Wappenumriss), zeichnen Sie Zielzonen und lassen die Kacheln automatisch einpassen ([Abschnitt 2.4.7](#247-zielzonen-auto-placement--prüfungen)) oder nutzen den KI-Layout-Austausch ([4.5](#45-ki-gestütztes-layout-großer-stammbäume-zero-pii)). Haben Sie nach dem ersten Layout Personen ergänzt, platzieren Sie sie mit **„Neu-Einträge nachplatzieren“** nach. Solche Karten tragen einen Prüfhinweis: Arbeiten Sie die Liste im Inspektor-Reiter **„Prüfungen“** ab, und bestätigen Sie jede Karte oder alle gemeinsam über **„Alle erledigt“**.
    * *Hinweis:* Manuell fixierte Elemente (Pins) bleiben beim Auto-Placement an ihrer Stelle und sind im selben Reiter einsehbar; mit **„Alle entpinnen“** heben Sie alle Fixierungen auf.
 7. **Speichern und absichern:** Sichern Sie den Entwurf über **„💾 Speichern“** → **„In Stammbaum speichern“**. Mit `Strg + Z` machen Sie Schritte rückgängig, mit `Strg + Y` stellen Sie sie wieder her ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)).
-8. **Bild exportieren:** Wählen Sie im Export-Center den gespeicherten Zustand, das Format und die Auflösung **2x** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg)). Für den Druck großer Formate empfiehlt sich **SVG**.
+8. **Bild exportieren:** Wählen Sie im Export-Center den gespeicherten Zustand, das Format und die Auflösung **2x** ([Abschnitt 2.6.3](#263-stammbaum-bilder-exportieren-png--jpg--svg)). Für den Druck großer Formate empfiehlt sich **SVG**.
 9. **Weitergeben:** Geben Sie das Bild an den Copyshop, oder teilen Sie den Entwurf als `.json`-Datei bzw. Projekt-Paket mit Mitgestaltern.
 
 ### Gesamtergebnis
@@ -1681,7 +1653,7 @@ Bei sehr großen Beständen (mehrere hundert bis über tausend Personen in mehre
 - **Design Studio**, Inspektor-Reiter **„✨ Layout & KI“** ([Abschnitt 2.9.1](#291-ki-layout-austausch-zero-pii-für-große-stammbäume--außenformen))
 - **Zweig-Designs** der einzelnen Stämme ([Abschnitt 2.4.6](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs))
 - **Einstellungen**, Reiter **„Lokale KI“**, falls die KI vollständig auf Ihrem Rechner laufen soll
-- **Export-Center** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg))
+- **Export-Center** ([Abschnitt 2.6.3](#263-stammbaum-bilder-exportieren-png--jpg--svg))
 - Voraussetzung: gepflegter Bestand ([4.1](#41-datenbereinigung-nach-einem-gedcom-import)), definierte Stämme ([Abschnitt 2.2.1](#221-stammahnen-probanden--zentrale-stämme--substämme-verwalten)) und entweder ein KI-Dienst mit Coding-Fähigkeit oder ein lokal installiertes Ollama.
 
 ### Schritt-für-Schritt-Ablauf
@@ -1697,7 +1669,7 @@ Bei sehr großen Beständen (mehrere hundert bis über tausend Personen in mehre
    * *Hinweis:* Zuvor fixierte Elemente (Pins) bleiben unverändert; mit `Strg + Z` nehmen Sie die gesamte Übernahme zurück.
 6. **Optional: Außenform aus einem Bild gewinnen:** Wandeln Sie mit **„🖼️ PNG-Konturmaske importieren“** eine Silhouette lokal in eine Vektor-Zielzone um.
 7. **Nacharbeiten und speichern:** Korrigieren Sie einzelne Karten und Linien von Hand ([Abschnitt 2.4.2](#242-geschwistergruppen-track-routing-und-leitungsbrücken), [Abschnitt 2.4.3](#243-individuelle-kachel--und-zeilengestaltung)), und sichern Sie den Stand ([Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)).
-8. **Drucken oder teilen:** Exportieren Sie für Großformate als **SVG** ([Abschnitt 2.6.4](#264-stammbaum-bilder-exportieren-png--jpg--svg)). Beim Teilen als `.lgproj`-Paket erhält der Empfänger das fertige Design ohne KI-Einrichtung.
+8. **Drucken oder teilen:** Exportieren Sie für Großformate als **SVG** ([Abschnitt 2.6.3](#263-stammbaum-bilder-exportieren-png--jpg--svg)). Beim Teilen als `.lgproj`-Paket erhält der Empfänger das fertige Design ohne KI-Einrichtung.
    * *Hinweis:* Ein `.lgproj`-Paket enthält die vollständige Stammbaum-Datenbank (siehe Datenschutzhinweis in [Abschnitt 2.4.5](#245-design-zustände-anlegen-öffnen-speichern-und-teilen)). Geben Sie es nur an vertrauenswürdige Personen weiter.
 
 ### Gesamtergebnis
@@ -1750,7 +1722,7 @@ Dieses Glossar erläutert die wichtigsten Fachbegriffe der Genealogie sowie spez
   In LineageGraph wird der Begriff **Proband** pragmatisch und gleichbedeutend mit **Stammahn** bzw. **aktiver Bezugsperson** verwendet:
   1. **Wurzel der Nummerierung:** Jeder definierte Proband bildet den Ausgangspunkt für die Berechnung des [Henry-Zählsystems](#glossar-henry-system). Er erhält ein individuelles Startkürzel (z. B. `1`, `A` oder `Linie-Nord`), von dem sich die Kennungen aller Nachkommen chronologisch ableiten.
   2. **Perspektivenwechsel per Klick:** Für jeden Probanden legt die Software automatisch einen eigenen Tab in der Navigationsleiste an. Ein Klick schaltet den gesamten Stammbaum-Canvas sowie die Tabellenfilter auf die jeweilige Linie um.
-  3. **Fokus im Forschungsassistenten & Export:** Teilauswertungen, Buchchroniken und HTML-Exporte können gezielt auf die Nachkommen oder Vorfahren des gewählten Probanden eingegrenzt werden.
+  3. **Fokus im Forschungsassistenten & Export:** Teilauswertungen, Buchchroniken und mobile `.lgview`/PWA-Exporte können gezielt auf die Nachkommen oder Vorfahren des gewählten Probanden eingegrenzt werden.
 
 ---
 
@@ -1889,14 +1861,6 @@ Dieses Glossar erläutert die wichtigsten Fachbegriffe der Genealogie sowie spez
   Ein professionelles, quelltextbasiertes Schriftsatzsystem, das weltweit im wissenschaftlichen Buchdruck verwendet wird. Es trennt Inhalt strikt vom Layout und berechnet Satzspiegel, Trennungen und Schriftbilder typografisch perfekt.
 * **In LineageGraph:**  
   Das Programm generiert vollständige, compilierfertige `.tex`-Dateien im 2+1-Modell für Ahnentafeln und Nachkommenchroniken inklusive Stammbaumstrukturen, Namensnormalisierung und genealogischen Sonderzeichen (`*`, `†`, `≈`, `⚭`, `⚮`, `⚯`), die mit Editoren wie TeXstudio und Distributionen wie MiKTeX direkt in hochwertige Buch-PDFs verwandelt werden können.
-
----
-
-### <a id="glossar-html-chronik"></a>Interaktive HTML-Chronik
-* **Definition:**  
-  Eine autarke Webanwendung, die als einzelne, in sich geschlossene HTML-Datei ohne externe Abhängigkeiten oder Serveranbindung gespeichert wird.
-* **In LineageGraph:**  
-  Eignet sich für die lokale Desktop-Archivierung und das Hosting auf eigenen Webservern mit interaktivem D3-Zoom, Personen-/Ehepartner-Suche, Stammfarben, Detail-Drawer und Rückmeldeformular. Da iOS Quick Look bei lokal geöffneten `.html`-Dateien JavaScript blockiert, empfiehlt sich für iPhone, iPad, Android und Messenger das Format [`.lgview` / PWA-Viewer](#glossar-lgview).
 
 ---
 
