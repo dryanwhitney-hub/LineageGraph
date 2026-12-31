@@ -2212,6 +2212,7 @@ mod tests {
                 "I_ClaraSecret_1915".to_string(),
                 "I_LukasNew_1945".to_string(),
             ],
+            show_master_root_tree: true,
             target_zones: vec![DesignTargetZoneDto {
                 id: "zone_geheim_krone".to_string(),
                 name: "Baumkrone GeheimNachname".to_string(),
@@ -2563,6 +2564,7 @@ mod tests {
                 "I_ClaraSecret_1915".to_string(),
                 "I_LukasNew_1945".to_string(),
             ],
+            show_master_root_tree: true,
             target_zones: vec![],
             created_at: Utc::now().to_rfc3339(),
             updated_at: Utc::now().to_rfc3339(),

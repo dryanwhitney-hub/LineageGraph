@@ -5031,6 +5031,7 @@ mod tests {
             bg_config_json: None,
             placement_settings: PlacementSettingsDto::default(),
             known_person_ids: Vec::new(),
+            show_master_root_tree: true,
             target_zones: Vec::new(),
             created_at: String::new(),
             updated_at: String::new(),

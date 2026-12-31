@@ -1,11 +1,20 @@
 import type { ExportBranchSummary, ExportTreeNode } from '../../utils/exportTreeBuilder';
 import type { PrivacyLevel } from './privacyFilter';
+import type { LgviewStatistics } from './viewerStatistics.ts';
 
 export const LGVIEW_MAGIC = 'LGVIEW1' as const;
 export const LGVIEW_VERSION = 1 as const;
 export const LGVIEW_PBKDF2_ITERATIONS = 310_000;
 export const DEFAULT_VIEWER_BASE_URL =
   'https://dryanwhitney-hub.github.io/LineageGraph/viewer/';
+
+export type LgviewCachePolicy = 'persistent' | 'until_expiry' | 'ram_only';
+
+export interface LgviewKioskConfig {
+  enabled: boolean;
+  adminPinHash: string;
+  inactivityTimeoutSec: number;
+}
 
 export interface LgviewMeta {
   treeId: string;
@@ -23,12 +32,17 @@ export interface LgviewMeta {
   viewerBaseUrl: string;
   backgroundImageDataUrl?: string;
   backgroundImageOpacity?: number;
+  cachePolicy?: LgviewCachePolicy;
+  expiresAtIso?: string;
+  eventModeLabel?: string;
+  kiosk?: LgviewKioskConfig;
 }
 
 export interface LgviewPayload {
   meta: LgviewMeta;
   rootNode: ExportTreeNode;
   branches: ExportBranchSummary[];
+  statistics?: LgviewStatistics;
 }
 
 export interface LgviewEnvelope {
@@ -47,6 +61,75 @@ export interface LgviewEnvelope {
   ciphertext: string;
   backgroundImageDataUrl?: string;
   backgroundImageOpacity?: number;
+  cachePolicy?: LgviewCachePolicy;
+  expiresAtIso?: string;
+  eventModeLabel?: string;
+}
+
+export function normalizeCachePolicy(raw?: string | null): LgviewCachePolicy {
+  if (raw === 'ram_only' || raw === 'until_expiry' || raw === 'persistent') {
+    return raw;
+  }
+  return 'persistent';
+}
+
+export function isLgviewExpired(
+  expiresAtIso?: string | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!expiresAtIso || typeof expiresAtIso !== 'string') return false;
+  const trimmed = expiresAtIso.trim();
+  if (!trimmed) return false;
+  const parsedMs = Date.parse(trimmed);
+  if (!Number.isFinite(parsedMs)) return false;
+  return nowMs > parsedMs;
+}
+
+const CACHE_POLICY_STRICTNESS: Record<LgviewCachePolicy, number> = {
+  persistent: 0,
+  until_expiry: 1,
+  ram_only: 2,
+};
+
+/**
+ * Resolves the effective cache policy preferring decrypted `meta` and preventing
+ * header tampering from downgrading a stricter policy.
+ */
+export function resolveEffectiveCachePolicy(
+  meta?: Partial<LgviewMeta> | null,
+  envelope?: Partial<LgviewEnvelope> | null
+): LgviewCachePolicy {
+  const metaPolicy = meta?.cachePolicy ? normalizeCachePolicy(meta.cachePolicy) : null;
+  const envPolicy = envelope?.cachePolicy ? normalizeCachePolicy(envelope.cachePolicy) : null;
+  if (metaPolicy && envPolicy) {
+    return CACHE_POLICY_STRICTNESS[metaPolicy] >= CACHE_POLICY_STRICTNESS[envPolicy]
+      ? metaPolicy
+      : envPolicy;
+  }
+  return metaPolicy ?? envPolicy ?? 'persistent';
+}
+
+/**
+ * Resolves the effective expiration timestamp preferring decrypted `meta`.
+ * If both `meta` and `envelope` provide valid timestamps, returns the earlier one
+ * so an unencrypted header edit can never extend validity.
+ */
+export function resolveEffectiveExpiresAt(
+  meta?: Partial<LgviewMeta> | null,
+  envelope?: Partial<LgviewEnvelope> | null
+): string | undefined {
+  const mRaw = typeof meta?.expiresAtIso === 'string' ? meta.expiresAtIso.trim() : '';
+  const eRaw = typeof envelope?.expiresAtIso === 'string' ? envelope.expiresAtIso.trim() : '';
+  const mMs = mRaw ? Date.parse(mRaw) : NaN;
+  const eMs = eRaw ? Date.parse(eRaw) : NaN;
+  const mValid = Number.isFinite(mMs);
+  const eValid = Number.isFinite(eMs);
+  if (mValid && eValid) {
+    return mMs <= eMs ? mRaw : eRaw;
+  }
+  if (mValid) return mRaw;
+  if (eValid) return eRaw;
+  return undefined;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -155,6 +238,7 @@ export async function encryptLgviewPayload(
     meta: sensitiveMeta,
     rootNode: payload.rootNode,
     branches: payload.branches,
+    ...(payload.statistics ? { statistics: payload.statistics } : {}),
   };
 
   const jsonBytes = new TextEncoder().encode(JSON.stringify(payloadToEncrypt));
@@ -178,6 +262,16 @@ export async function encryptLgviewPayload(
       ? backgroundImageDataUrl
       : undefined;
 
+  const safePolicy = normalizeCachePolicy(payload.meta.cachePolicy);
+  const safeExpiresAt =
+    typeof payload.meta.expiresAtIso === 'string' && payload.meta.expiresAtIso.trim()
+      ? payload.meta.expiresAtIso.trim()
+      : undefined;
+  const safeEventLabel =
+    typeof payload.meta.eventModeLabel === 'string' && payload.meta.eventModeLabel.trim()
+      ? payload.meta.eventModeLabel.trim()
+      : undefined;
+
   return {
     magic: LGVIEW_MAGIC,
     version: LGVIEW_VERSION,
@@ -199,6 +293,9 @@ export async function encryptLgviewPayload(
             typeof backgroundImageOpacity === 'number' ? backgroundImageOpacity : undefined,
         }
       : {}),
+    ...(safePolicy !== 'persistent' ? { cachePolicy: safePolicy } : {}),
+    ...(safeExpiresAt ? { expiresAtIso: safeExpiresAt } : {}),
+    ...(safeEventLabel ? { eventModeLabel: safeEventLabel } : {}),
   };
 }
 

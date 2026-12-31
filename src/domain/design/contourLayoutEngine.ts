@@ -9,6 +9,8 @@ import {
   type AffineMatrix2D,
 } from './affineTransform';
 import { DENSITY_PROFILE_SPECS, computeCapsuleCardMetrics, computeCardMetricsForPerson } from './cardMetrics';
+import { buildQrTargetUrl } from '../../viewer/qrScanner';
+import { generateQrSvg } from '../../utils/eventPrintExport';
 import {
   FEED_THROUGH_CHANNEL_WIDTH,
   STANDARD_CARD_GAP_X,
@@ -53,7 +55,7 @@ interface InternalPlacedGroup {
   /** X-Position der Block-Mitte / Linkskante relativ zum lokalen Unit-Ursprung */
   relX: number;
   mountedInlineMap: Map<string, InternalSubtreePlacement>;
-  capsuleMap: Map<string, { mount: SubtreeMountRule; subDoc: DesignDocumentModel; personCount: number; genSpan: number }>;
+  capsuleMap: Map<string, { mount: SubtreeMountRule; subDoc: DesignDocumentModel; personCount: number; genSpan: number; isDetachedPanel: boolean }>;
   cardWidth: number;
   cardHeights: Map<string, number>;
 }
@@ -182,6 +184,11 @@ function countDescendantStats(lineage: ResolvedLineageResult): { personCount: nu
   };
 }
 
+export interface ContourLayoutOptions {
+  branchMetaByAnchorId?: Map<string, { color?: string; shortCode?: string; henryCode?: string }>;
+  defaultQrBaseUrl?: string;
+}
+
 export interface ContourLayoutOutput {
   groups: SceneSiblingGroup[];
   cards: ScenePersonCard[];
@@ -189,6 +196,7 @@ export interface ContourLayoutOutput {
   subtreeFrames: SceneSubtreeFrame[];
   backgrounds: SceneBackgroundLayer[];
   personCardById: Map<string, ScenePersonCard>;
+  personCardByDocAndId: Map<string, ScenePersonCard>;
   groupByKey: Map<string, SceneSiblingGroup>;
   resolvedLineagesByDocId: Map<string, ResolvedLineageResult>;
   parentEdgeCountByLevelGap: Map<number, number>;
@@ -209,7 +217,8 @@ export interface ContourLayoutOutput {
 export function computeSynchronizedContourLayout(
   bundle: DesignTreeBundle,
   persons: Person[],
-  locale: string = 'de'
+  locale: string = 'de',
+  options?: ContourLayoutOptions
 ): ContourLayoutOutput {
   const masterDoc = bundle.rootDocument;
   const stammahnPersonId = bundle.masterRootPersonId || masterDoc.rootPersonId;
@@ -542,7 +551,7 @@ export function computeSynchronizedContourLayout(
     const mountedInlineMap = new Map<string, InternalSubtreePlacement>();
     const capsuleMap = new Map<
       string,
-      { mount: SubtreeMountRule; subDoc: DesignDocumentModel; personCount: number; genSpan: number }
+      { mount: SubtreeMountRule; subDoc: DesignDocumentModel; personCount: number; genSpan: number; isDetachedPanel: boolean }
     >();
 
     for (const mid of node.memberIds) {
@@ -552,12 +561,13 @@ export function computeSynchronizedContourLayout(
       if (!subDoc) continue;
       const subLineage = getLineageForDoc(subDoc);
       const stats = countDescendantStats(subLineage);
-      if (mount.displayMode === 'capsule') {
+      if (mount.displayMode === 'capsule' || mount.displayMode === 'detached_panel') {
         capsuleMap.set(mid, {
           mount,
           subDoc,
           personCount: stats.personCount,
           genSpan: stats.genSpan,
+          isDetachedPanel: mount.displayMode === 'detached_panel',
         });
       } else {
         // Inline-Einbettung ersetzt Knoten & dessen Nachkommen durch Sub-Baum
@@ -1227,6 +1237,7 @@ export function computeSynchronizedContourLayout(
       subtreeFrames: [],
       backgrounds: [],
       personCardById: new Map(),
+      personCardByDocAndId: new Map(),
       groupByKey: new Map(),
       resolvedLineagesByDocId,
       parentEdgeCountByLevelGap: new Map(),
@@ -1360,6 +1371,7 @@ export function computeSynchronizedContourLayout(
   const sceneGroups: SceneSiblingGroup[] = [];
   const sceneCards: ScenePersonCard[] = [];
   const personCardById = new Map<string, ScenePersonCard>();
+  const personCardByDocAndId = new Map<string, ScenePersonCard>();
   const groupByKey = new Map<string, SceneSiblingGroup>();
 
   // Anker-Versatz für eingebettete Subbäume, die eigene Kontur-Gruppenpositionen (autoTransform) besitzen:
@@ -1437,14 +1449,15 @@ export function computeSynchronizedContourLayout(
     let maxGroupCardY = -Infinity;
 
     for (const slot of pg.block.slots) {
-      if (personCardById.has(slot.personId)) {
-        continue;
-      }
       const cap = pg.capsuleMap.get(slot.personId);
       const inl = pg.mountedInlineMap.get(slot.personId);
 
       // Effektives Dokument & Metadaten bestimmen (bei Inline-Sub-Baum übernimmt die Anker-Kachel Design des Sub-Baums)
       const effectiveDoc = inl ? inl.subDoc : pg.doc;
+      const scopedCardKey = `${effectiveDoc.id}::${slot.personId}`;
+      if (personCardByDocAndId.has(scopedCardKey)) {
+        continue;
+      }
       const effectiveLineage = inl ? getLineageForDoc(inl.subDoc) : pg.lineage;
       const effectiveMeta = effectiveLineage.resolvedMeta.get(slot.personId) || pg.lineage.resolvedMeta.get(slot.personId);
       if (!effectiveMeta) continue;
@@ -1513,11 +1526,15 @@ export function computeSynchronizedContourLayout(
               personCount: cap.personCount,
               generationSpan: cap.genSpan,
               anchorPersonId: slot.personId,
+              isDetachedPanel: cap.isDetachedPanel,
             }
           : undefined,
       };
       sceneCards.push(card);
-      personCardById.set(card.personId, card);
+      personCardByDocAndId.set(`${card.ownerDocumentId}::${card.personId}`, card);
+      if (!personCardById.has(card.personId) || !card.isCapsule) {
+        personCardById.set(card.personId, card);
+      }
 
       if (card.x < minGroupCardX) minGroupCardX = card.x;
       if (card.y < minGroupCardY) minGroupCardY = card.y;
@@ -1709,6 +1726,431 @@ export function computeSynchronizedContourLayout(
     }
   }
 
+  // =========================================================================
+  // Schritt 3b: Tafel-Composer — Unabhängige Detached Stem Panels (Zero Cross-Poster Edges!)
+  // =========================================================================
+  const detachedMounts = Object.values(masterDoc.subtreeMounts || {})
+    .filter(m => m.displayMode === 'detached_panel' && Boolean(bundle.subDocuments[m.subDocumentId]))
+    .sort((a, b) => {
+      const na = bundle.subDocuments[a.subDocumentId]?.name || a.anchorPersonId;
+      const nb = bundle.subDocuments[b.subDocumentId]?.name || b.anchorPersonId;
+      return na.localeCompare(nb, 'de');
+    });
+
+  const hideMasterRoot = masterDoc.showMasterRootTree === false && detachedMounts.length > 0;
+  if (hideMasterRoot) {
+    // Master-Übersichtsbaum ausblenden: nur eigenständige Stamm-Tafeln (+ Master-Hintergrund) bleiben sichtbar
+    const retainedGroups = sceneGroups.filter(g => g.ownerDocumentId !== masterDoc.id);
+    sceneGroups.length = 0;
+    sceneGroups.push(...retainedGroups);
+    groupByKey.clear();
+    for (const g of sceneGroups) groupByKey.set(g.groupKey, g);
+
+    const retainedCards = sceneCards.filter(c => c.ownerDocumentId !== masterDoc.id);
+    sceneCards.length = 0;
+    sceneCards.push(...retainedCards);
+    personCardByDocAndId.clear();
+    personCardById.clear();
+    for (const c of sceneCards) {
+      personCardByDocAndId.set(`${c.ownerDocumentId}::${c.personId}`, c);
+      personCardById.set(c.personId, c);
+    }
+
+    for (let i = groupParentConnections.length - 1; i >= 0; i--) {
+      if (groupParentConnections[i].ownerDoc.id === masterDoc.id) {
+        groupParentConnections.splice(i, 1);
+      }
+    }
+    levels.length = 0;
+  }
+
+  if (detachedMounts.length > 0) {
+    let masterMinX = 100;
+    let masterMaxY = 100;
+    if (!hideMasterRoot) {
+      let mMinX = Infinity;
+      let mMaxY = -Infinity;
+      for (const c of sceneCards) {
+        if (c.x < mMinX) mMinX = c.x;
+        if (c.y + c.height > mMaxY) mMaxY = c.y + c.height;
+      }
+      for (const l of levels) {
+        if (l.bottomY > mMaxY) mMaxY = l.bottomY;
+      }
+      if (Number.isFinite(mMinX)) masterMinX = mMinX;
+      if (Number.isFinite(mMaxY)) masterMaxY = mMaxY;
+    }
+
+    const PANEL_PAD_X = 24;
+    const PANEL_HEADER_H = 68;
+    const PANEL_PAD_BOTTOM = 24;
+    const PANEL_GAP_X = 80;
+    const PANEL_GAP_Y = 90;
+    const panelCols = Math.max(1, Math.ceil(Math.sqrt(detachedMounts.length)));
+    const showQrCodes = Boolean(masterDoc.placementSettings?.showPanelQrCodes);
+    const qrBaseUrl = (
+      masterDoc.placementSettings?.panelQrBaseUrl ||
+      options?.defaultQrBaseUrl ||
+      'https://lineagegraph-viewer.web.app/'
+    ).trim();
+
+    interface BuiltDetachedPanel {
+      mount: SubtreeMountRule;
+      subDoc: DesignDocumentModel;
+      subLineage: ResolvedLineageResult;
+      subUnit: LaidOutUnit;
+      subLevelByNum: Map<number, SceneLevelBand>;
+      subMinX: number;
+      subMaxX: number;
+      subMinY: number;
+      subMaxY: number;
+      contentW: number;
+      contentH: number;
+      frameW: number;
+      frameH: number;
+      subConnections: typeof groupParentConnections;
+    }
+
+    const builtPanels: BuiltDetachedPanel[] = [];
+
+    for (const mount of detachedMounts) {
+      const subDoc = bundle.subDocuments[mount.subDocumentId];
+      if (!subDoc) continue;
+      const subLineage = getLineageForDoc(subDoc);
+      if (!subLineage.rootGroup) continue;
+
+      const connStartIdx = groupParentConnections.length;
+      const subStack = new Set<string>([masterDoc.id, subDoc.id]);
+      const subUnit = layoutGroupRecursive(subLineage.rootGroup, subDoc, subLineage, 0, subStack, 1);
+      const subConnections = groupParentConnections.splice(connStartIdx);
+      applyDocumentGroupOffsetsAndDocking(subUnit, subDoc);
+
+      // Eigene unabhängige Ebenen-Höhen für dieses Detached Panel berechnen
+      const subMaxH = new Map<number, number>();
+      let subMaxLvl = 1;
+      for (const item of subUnit.groups) {
+        const lv = item.pg.globalLevel;
+        if (lv > subMaxLvl) subMaxLvl = lv;
+        const h = item.pg.block.height;
+        if (h > (subMaxH.get(lv) ?? 0)) subMaxH.set(lv, h);
+      }
+
+      const subLevelOrder =
+        subDoc.growthDirection === 'top_down'
+          ? Array.from({ length: subMaxLvl }, (_, i) => i + 1)
+          : Array.from({ length: subMaxLvl }, (_, i) => subMaxLvl - i);
+
+      const subLevelByNum = new Map<number, SceneLevelBand>();
+      let curY = 0;
+      for (const lv of subLevelOrder) {
+        const bandH = subMaxH.get(lv) ?? 84;
+        subLevelByNum.set(lv, {
+          level: lv,
+          label: `Gen. ${lv}`,
+          topY: curY,
+          bottomY: curY + bandH,
+          height: bandH,
+          contentTopY: curY,
+          contentHeight: bandH,
+        });
+        curY += bandH + BASE_CHANNEL_GAP_Y;
+      }
+
+      let subMinX = Infinity;
+      let subMaxX = -Infinity;
+      let subMinY = Infinity;
+      let subMaxY = -Infinity;
+      for (const item of subUnit.groups) {
+        const band = subLevelByNum.get(item.pg.globalLevel);
+        if (!band) continue;
+        const x1 = item.offsetX;
+        const x2 = x1 + item.pg.block.width;
+        const y1 = band.contentTopY;
+        const y2 = y1 + item.pg.block.height;
+        if (x1 < subMinX) subMinX = x1;
+        if (x2 > subMaxX) subMaxX = x2;
+        if (y1 < subMinY) subMinY = y1;
+        if (y2 > subMaxY) subMaxY = y2;
+      }
+      if (!Number.isFinite(subMinX)) {
+        subMinX = 0;
+        subMaxX = 220;
+        subMinY = 0;
+        subMaxY = 100;
+      }
+
+      const contentW = Math.max(220, subMaxX - subMinX);
+      const contentH = Math.max(90, subMaxY - subMinY);
+      const frameW = contentW + PANEL_PAD_X * 2;
+      const frameH = contentH + PANEL_HEADER_H + PANEL_PAD_BOTTOM;
+
+      builtPanels.push({
+        mount,
+        subDoc,
+        subLineage,
+        subUnit,
+        subLevelByNum,
+        subMinX,
+        subMaxX,
+        subMinY,
+        subMaxY,
+        contentW,
+        contentH,
+        frameW,
+        frameH,
+        subConnections,
+      });
+    }
+
+    // Default auto-grid placement for detached panels
+    const panelRowH: number[] = [];
+    const panelColW: number[] = new Array(panelCols).fill(0);
+    for (let i = 0; i < builtPanels.length; i++) {
+      const r = Math.floor(i / panelCols);
+      const c = i % panelCols;
+      if (builtPanels[i].frameW > panelColW[c]) panelColW[c] = builtPanels[i].frameW;
+      if (builtPanels[i].frameH > (panelRowH[r] ?? 0)) panelRowH[r] = builtPanels[i].frameH;
+    }
+    const panelColX: number[] = [];
+    let cx = masterMinX;
+    for (let c = 0; c < panelCols; c++) {
+      panelColX.push(cx);
+      cx += panelColW[c] + PANEL_GAP_X;
+    }
+    const panelRowY: number[] = [];
+    let cy = hideMasterRoot ? 100 : masterMaxY + 110;
+    for (let r = 0; r < panelRowH.length; r++) {
+      panelRowY.push(cy);
+      cy += panelRowH[r] + PANEL_GAP_Y;
+    }
+
+    for (let i = 0; i < builtPanels.length; i++) {
+      const bp = builtPanels[i];
+      const r = Math.floor(i / panelCols);
+      const c = i % panelCols;
+      const frameX = panelColX[c];
+      const frameY = panelRowY[r];
+      const shiftX = frameX + PANEL_PAD_X - bp.subMinX;
+      const shiftY = frameY + PANEL_HEADER_H - bp.subMinY;
+      const keyPrefix = `${bp.subDoc.id}::`;
+
+      for (const item of bp.subUnit.groups) {
+        const pg = item.pg;
+        const band = bp.subLevelByNum.get(pg.globalLevel);
+        if (!band) continue;
+        const grpRule = pg.doc.groupRules[pg.node.groupKey];
+        const groupX = item.offsetX + shiftX;
+        const groupY = band.contentTopY + shiftY + (grpRule?.layoutOverride?.offsetY || 0);
+        const scopedGroupKey = `${keyPrefix}${pg.node.groupKey}`;
+
+        const sceneGroup: SceneSiblingGroup = {
+          groupKey: scopedGroupKey,
+          ownerDocumentId: pg.doc.id,
+          anchorParentId: pg.node.anchorParentId,
+          marriageIndex: pg.node.marriageIndex,
+          marriageLabel: pg.node.marriageLabel,
+          level: pg.globalLevel,
+          x: groupX,
+          y: groupY,
+          width: pg.block.width,
+          height: pg.block.height,
+          maxColumnsPerRow: pg.node.maxColumnsPerRow,
+          rowCount: pg.block.rowCount,
+          columnCount: pg.block.columnCount,
+          colCentersX: pg.block.colCentersLocalX.map(lx => groupX + lx),
+          channelCentersX: pg.block.channelCentersLocalX.map(lx => groupX + lx),
+          rowTopsY: pg.block.rowTopsLocalY.map(ry => groupY + ry),
+          rowHeights: pg.block.rowHeights,
+          isSubtree: true,
+          subDocumentId: bp.subDoc.id,
+          relativeDeltaX: pg.node.relativeDeltaX,
+          dockTargetGroupKey: pg.node.dockTargetGroupKey ? `${keyPrefix}${pg.node.dockTargetGroupKey}` : null,
+          dockClusterKey: scopedGroupKey,
+          isDocked: false,
+          isSplit: pg.node.isSplit,
+          memberIds: pg.node.memberIds,
+        };
+        sceneGroups.push(sceneGroup);
+        groupByKey.set(sceneGroup.groupKey, sceneGroup);
+
+        for (const slot of pg.block.slots) {
+          const scopedCardKey = `${pg.doc.id}::${slot.personId}`;
+          if (personCardByDocAndId.has(scopedCardKey)) continue;
+          const meta = pg.lineage.resolvedMeta.get(slot.personId);
+          if (!meta) continue;
+          const cardMetrics = getPersonMetrics(pg.doc, meta);
+          const personRule = pg.doc.personRules[slot.personId] || masterDoc.personRules[slot.personId];
+          const personOvr = personRule?.layoutOverride;
+          const cardX = groupX + slot.localX + (personOvr?.offsetX || 0);
+          const cardY = groupY + slot.localY + (personOvr?.offsetY || 0);
+          const p = meta.person;
+          const fullName = `${p.given_name || ''} ${p.surname || ''}`.trim() || 'N.N.';
+
+          const card: ScenePersonCard = {
+            personId: slot.personId,
+            ownerDocumentId: pg.doc.id,
+            groupKey: scopedGroupKey,
+            level: pg.globalLevel,
+            rowIndex: slot.rowIndex,
+            colIndex: slot.colIndex,
+            x: cardX,
+            y: cardY,
+            width: slot.width,
+            height: slot.height,
+            densityProfile: pg.doc.cardDensityProfile,
+            cardConfig: { ...pg.doc.cardConfig },
+            henryCode: meta.henryCode,
+            generation: meta.generation,
+            givenName: p.given_name || 'N.N.',
+            surname: p.surname || '',
+            fullName,
+            sex: p.sex || 'U',
+            lifeLines: cardMetrics.lifeLines,
+            occupationText: cardMetrics.occupationText,
+            spouses: cardMetrics.spouses,
+            implexBadges: meta.implexBadges,
+            hasChildrenInTree: meta.childrenIds.length > 0,
+            isSubtreeMember: true,
+            subDocumentId: bp.subDoc.id,
+            isCapsule: false,
+            rotationDeg: personOvr?.rotationDeg || 0,
+            scale: personOvr?.scale && personOvr.scale > 0 ? personOvr.scale : 1,
+            isPinned: Boolean(personOvr?.isPinned),
+            needsReview: Boolean(personRule?.needsReview),
+            reviewReason: personRule?.reviewReason ?? null,
+            worldAabb: {
+              minX: cardX,
+              minY: cardY,
+              maxX: cardX + slot.width,
+              maxY: cardY + slot.height,
+            },
+          };
+          sceneCards.push(card);
+          personCardByDocAndId.set(scopedCardKey, card);
+          if (!personCardById.has(card.personId) || personCardById.get(card.personId)!.isCapsule) {
+            personCardById.set(card.personId, card);
+          }
+        }
+      }
+
+      // Register scoped internal connections (strictly inside panel — ZERO cross-poster edges!)
+      for (const sc of bp.subConnections) {
+        groupParentConnections.push({
+          ...sc,
+          group: {
+            ...sc.group,
+            groupKey: `${keyPrefix}${sc.group.groupKey}`,
+          },
+          isSubtreeEdge: true,
+        });
+      }
+
+      const autoTf = bp.mount.autoTransform || createDefaultTransform2D();
+      const localTransform = composeTransform2D(autoTf, bp.mount.layoutOverride);
+      const pivotX = frameX + bp.frameW / 2;
+      const pivotY = frameY + bp.frameH / 2;
+      const localMatrix = buildPivotTransformMatrix(
+        pivotX,
+        pivotY,
+        localTransform.x,
+        localTransform.y,
+        localTransform.rotationDeg,
+        localTransform.scale
+      );
+      const worldMatrix = localMatrix;
+      worldMatrixByDocId.set(bp.subDoc.id, worldMatrix);
+      localSubtreeMatrixByDocId.set(bp.subDoc.id, {
+        parentDocId: masterDoc.id,
+        localMatrix,
+        localTransform,
+      });
+
+      const { corners: obbCornersWorld, aabb: worldAabb } = rectToWorldObbAndAabb(
+        worldMatrix,
+        frameX,
+        frameY,
+        bp.frameW,
+        bp.frameH
+      );
+
+      const stats = countDescendantStats(bp.subLineage);
+      const branchMeta = options?.branchMetaByAnchorId?.get(bp.mount.anchorPersonId);
+      const masterMeta = masterLineage.resolvedMeta.get(bp.mount.anchorPersonId);
+      const subRootMeta = bp.subLineage.resolvedMeta.get(bp.subDoc.rootPersonId);
+      const anchorHenryCode = branchMeta?.henryCode || masterMeta?.henryCode || subRootMeta?.henryCode || '';
+      const panelQrUrl = showQrCodes && anchorHenryCode ? buildQrTargetUrl(qrBaseUrl, anchorHenryCode) : undefined;
+      const panelQrSvg = panelQrUrl
+        ? generateQrSvg(panelQrUrl, { margin: 1, ariaLabel: anchorHenryCode })
+        : undefined;
+
+      subtreeFrames.push({
+        subDocumentId: bp.subDoc.id,
+        subDocumentName: bp.subDoc.name,
+        anchorPersonId: bp.mount.anchorPersonId,
+        parentDocumentId: masterDoc.id,
+        displayMode: 'detached_panel',
+        levelMin: 1,
+        levelMax: Math.max(1, bp.subLevelByNum.size),
+        x: frameX,
+        y: frameY,
+        width: bp.frameW,
+        height: bp.frameH,
+        personCount: stats.personCount,
+        generationSpan: stats.genSpan,
+        depth: 1,
+        pivotX,
+        pivotY,
+        localTransform,
+        localMatrix,
+        parentWorldMatrix: IDENTITY_AFFINE,
+        worldMatrix,
+        cssMatrix: toCssMatrix(localMatrix),
+        svgMatrix: toSvgMatrix(localMatrix),
+        isPinned: Boolean(bp.mount.layoutOverride?.isPinned),
+        targetZoneId: bp.mount.targetZoneId ?? null,
+        obbCornersWorld,
+        worldAabb,
+        accentColor: branchMeta?.color || '#2563eb',
+        branchShortCode: branchMeta?.shortCode || '',
+        anchorHenryCode,
+        panelQrUrl,
+        panelQrSvg,
+      });
+
+      // Subtree background inside detached panel
+      if (bp.subDoc.bgAssetId && bp.subDoc.bgConfig?.visible !== false) {
+        const dataUrl = bundle.mediaAssets[bp.subDoc.bgAssetId];
+        const meta = bundle.mediaMetas[bp.subDoc.bgAssetId];
+        if (dataUrl) {
+          const natW = bp.subDoc.bgConfig?.naturalWidth || meta?.width || 400;
+          const natH = bp.subDoc.bgConfig?.naturalHeight || meta?.height || 400;
+          const userScale = (bp.subDoc.bgConfig?.scale ?? 100) / 100;
+          const fitScale = Math.min(bp.contentW / Math.max(1, natW), bp.contentH / Math.max(1, natH));
+          const finalW = natW * fitScale * userScale;
+          const finalH = natH * fitScale * userScale;
+          const bgX = frameX + (bp.frameW - finalW) / 2 + (bp.subDoc.bgConfig?.x || 0);
+          const bgY = frameY + PANEL_HEADER_H + (bp.contentH - finalH) / 2 + (bp.subDoc.bgConfig?.y || 0);
+          const bgWorldAabb = rectToWorldObbAndAabb(worldMatrix, bgX, bgY, finalW, finalH).aabb;
+          backgrounds.push({
+            id: `bg_sub_${bp.subDoc.id}_${bp.mount.anchorPersonId}`,
+            scope: 'subtree',
+            ownerDocumentId: bp.subDoc.id,
+            title: bp.subDoc.name,
+            dataUrl,
+            x: bgX,
+            y: bgY,
+            width: finalW,
+            height: finalH,
+            naturalWidth: natW,
+            naturalHeight: natH,
+            opacity: (bp.subDoc.bgConfig?.opacity ?? 45) / 100,
+            worldAabb: bgWorldAabb,
+          });
+        }
+      }
+    }
+  }
+
   // Welt-AABBs aller Personenkacheln unter Berücksichtigung von Subbaum- & Einzelkarten-Transformationen
   for (const card of sceneCards) {
     const ownerM = worldMatrixByDocId.get(card.ownerDocumentId) || IDENTITY_AFFINE;
@@ -1807,6 +2249,7 @@ export function computeSynchronizedContourLayout(
     subtreeFrames,
     backgrounds,
     personCardById,
+    personCardByDocAndId,
     groupByKey,
     resolvedLineagesByDocId,
     parentEdgeCountByLevelGap,

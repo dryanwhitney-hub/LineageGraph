@@ -98,6 +98,7 @@ function onDoubleClick(e: MouseEvent) {
       female: card.sex === 'F' && !card.isCapsule,
       'sex-x': card.sex === 'X' && !card.isCapsule,
       'is-capsule': card.isCapsule,
+      'is-detached-ref': card.isCapsule && card.capsuleMeta?.isDetachedPanel,
       'is-subtree-member': card.isSubtreeMember && !card.isCapsule,
       'is-locked-in-parent': isLockedInParent && !card.isCapsule,
       'is-group-dragging': isGroupDragging,
@@ -138,7 +139,9 @@ function onDoubleClick(e: MouseEvent) {
     <!-- Verweis-Kapsel Modus für ausgelagerten Sub-Baum -->
     <template v-if="card.isCapsule && card.capsuleMeta">
       <div class="capsule-accent-bar"></div>
-      <div class="capsule-kicker">📁 SUB-BAUM KAPSEL</div>
+      <div class="capsule-kicker">
+        {{ card.capsuleMeta.isDetachedPanel ? t('design_tafel_ref_kicker') : '📁 SUB-BAUM KAPSEL' }}
+      </div>
       <div class="capsule-title" :title="card.capsuleMeta.name">
         {{ card.capsuleMeta.name }}
       </div>
@@ -474,6 +477,19 @@ function onDoubleClick(e: MouseEvent) {
   right: 0;
   height: 4px;
   background: #f59e0b;
+}
+
+.design-person-card.is-detached-ref {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+
+.design-person-card.is-detached-ref .capsule-accent-bar {
+  background: #2563eb;
+}
+
+.design-person-card.is-detached-ref .capsule-kicker {
+  color: #1d4ed8;
 }
 
 .capsule-kicker {

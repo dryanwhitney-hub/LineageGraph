@@ -8,6 +8,7 @@ import type {
   ScenePersonCard,
   SceneSiblingGroup,
   SceneSubtreeFrame,
+  SubtreeDisplayMode,
 } from '../../domain/design/sceneTypes';
 import { toCssMatrix } from '../../domain/design/affineTransform';
 import { DOCKED_GROUP_GAP_X } from '../../domain/design/contourLayoutEngine';
@@ -58,7 +59,7 @@ const emit = defineEmits<{
   (e: 'subtree-select', frame: SceneSubtreeFrame): void;
   (e: 'subtree-mousedown', frame: SceneSubtreeFrame, ev: MouseEvent): void;
   (e: 'enter-subtree', subDocumentId: string): void;
-  (e: 'set-subtree-display-mode', anchorPersonId: string, mode: 'inline' | 'capsule'): void;
+  (e: 'set-subtree-display-mode', anchorPersonId: string, mode: SubtreeDisplayMode): void;
   (e: 'unmount-subtree', anchorPersonId: string): void;
   (e: 'group-mousedown', group: SceneSiblingGroup, ev: MouseEvent): void;
   (e: 'group-select', group: SceneSiblingGroup): void;
@@ -149,6 +150,15 @@ const layerBounds = computed(() => {
 });
 
 function subtreeFrameStyle(frame: SceneSubtreeFrame) {
+  if (frame.displayMode === 'detached_panel') {
+    return {
+      left: `${frame.x}px`,
+      top: `${frame.y}px`,
+      width: `${frame.width}px`,
+      height: `${frame.height}px`,
+      '--panel-accent': frame.accentColor || '#2563eb',
+    } as Record<string, string>;
+  }
   return {
     left: `${frame.x - 10}px`,
     top: `${frame.y - 26}px`,
@@ -252,7 +262,7 @@ function subtreeContainerTransform(frame: SceneSubtreeFrame): string | undefined
   <!-- Personenkacheln dieser Ebene -->
   <DesignPersonCard
     v-for="card in layerCards"
-    :key="card.personId + ':' + card.groupKey"
+    :key="card.ownerDocumentId + '::' + card.personId + '::' + card.groupKey"
     :card="card"
     :is-selected="card.personId === selectedPersonId"
     :is-highlighted="Boolean((highlightedPathIds && highlightedPathIds.has(card.personId)) || (filterNeedsReviewOnly && card.needsReview))"
@@ -279,9 +289,10 @@ function subtreeContainerTransform(frame: SceneSubtreeFrame): string | undefined
     }"
   >
     <div
-      v-if="frame.displayMode === 'inline'"
+      v-if="frame.displayMode === 'inline' || frame.displayMode === 'detached_panel'"
       class="design-subtree-frame"
       :class="{
+        'is-detached-panel': frame.displayMode === 'detached_panel',
         'is-selected': frame.anchorPersonId === selectedSubtreeAnchorId,
         'is-pinned': frame.isPinned,
       }"
@@ -291,14 +302,33 @@ function subtreeContainerTransform(frame: SceneSubtreeFrame): string | undefined
       @dblclick.stop="emit('enter-subtree', frame.subDocumentId)"
     >
       <div
+        v-if="frame.displayMode === 'detached_panel'"
+        class="detached-panel-accent"
+      ></div>
+      <div
         class="subtree-frame-header"
+        :class="{ 'is-detached-header': frame.displayMode === 'detached_panel' }"
         :title="t('design_tt_subtree_frame_hint')"
         @mousedown.stop="e => emit('subtree-mousedown', frame, e)"
       >
-        <span class="subtree-frame-badge">
-          {{ frame.isPinned ? '📌 ' : '' }}🌿 {{ frame.subDocumentName }} · {{ frame.personCount }} Pers.
-        </span>
+        <div class="subtree-frame-title-group">
+          <span
+            v-if="frame.displayMode === 'detached_panel' && frame.branchShortCode"
+            class="panel-short-badge"
+          >
+            {{ frame.branchShortCode }}
+          </span>
+          <span class="subtree-frame-badge">
+            {{ frame.isPinned ? '📌 ' : '' }}{{ frame.displayMode === 'detached_panel' ? '🧩 ' : '🌿 ' }}{{ frame.subDocumentName }} · {{ frame.personCount }} Pers.
+          </span>
+        </div>
         <div class="subtree-frame-actions" @mousedown.stop>
+          <div
+            v-if="frame.displayMode === 'detached_panel' && frame.panelQrSvg"
+            class="panel-qr-thumb"
+            :title="frame.panelQrUrl"
+            v-html="frame.panelQrSvg"
+          ></div>
           <button
             type="button"
             class="sf-btn"
@@ -314,6 +344,24 @@ function subtreeContainerTransform(frame: SceneSubtreeFrame): string | undefined
             @click.stop="emit('enter-subtree', frame.subDocumentId)"
           >
             ✏️ Öffnen
+          </button>
+          <button
+            v-if="frame.displayMode === 'detached_panel'"
+            type="button"
+            class="sf-btn"
+            :title="t('design_tafel_mode_inline')"
+            @click.stop="emit('set-subtree-display-mode', frame.anchorPersonId, 'inline')"
+          >
+            🌿 Inline
+          </button>
+          <button
+            v-else
+            type="button"
+            class="sf-btn"
+            :title="t('design_tafel_mode_panel')"
+            @click.stop="emit('set-subtree-display-mode', frame.anchorPersonId, 'detached_panel')"
+          >
+            🧩 {{ t('design_tafel_short_label') }}
           </button>
           <button
             type="button"
@@ -581,5 +629,69 @@ function subtreeContainerTransform(frame: SceneSubtreeFrame): string | undefined
 .sf-btn.is-danger {
   color: #b91c1c;
   border-color: rgba(185, 28, 28, 0.35);
+}
+
+.design-subtree-frame.is-detached-panel {
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid var(--panel-accent, #2563eb);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+}
+
+.design-subtree-frame.is-detached-panel.is-selected {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.28), 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+.detached-panel-accent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 7px;
+  background: var(--panel-accent, #2563eb);
+}
+
+.subtree-frame-header.is-detached-header {
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  min-height: 44px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 6px;
+}
+
+.subtree-frame-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.panel-short-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+  background: var(--panel-accent, #2563eb);
+}
+
+.panel-qr-thumb {
+  width: 36px;
+  height: 36px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 1px;
+  flex: 0 0 36px;
+}
+
+.panel-qr-thumb :deep(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 </style>

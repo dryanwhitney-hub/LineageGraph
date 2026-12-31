@@ -1,6 +1,6 @@
 import type { Person } from '../../composables/usePersons';
 import { targetZoneToWorldSvg, type ZoneReferenceRect } from './affineTransform';
-import { computeSynchronizedContourLayout } from './contourLayoutEngine';
+import { computeSynchronizedContourLayout, type ContourLayoutOptions } from './contourLayoutEngine';
 import { routeSceneEdges } from './edgeRouter';
 import type {
   DesignSceneGraph,
@@ -13,9 +13,10 @@ export function buildDesignSceneGraph(
   bundle: DesignTreeBundle,
   persons: Person[],
   locale: string = 'de',
-  globalRoutedCache?: Record<string, RoutedGlobalEdgeCacheEntry>
+  globalRoutedCache?: Record<string, RoutedGlobalEdgeCacheEntry>,
+  options?: ContourLayoutOptions
 ): DesignSceneGraph {
-  const layout = computeSynchronizedContourLayout(bundle, persons, locale);
+  const layout = computeSynchronizedContourLayout(bundle, persons, locale, options);
   const edges = routeSceneEdges(bundle, layout, globalRoutedCache);
   const masterDoc = bundle.rootDocument;
 

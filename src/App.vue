@@ -946,13 +946,13 @@ onUnmounted(() => {
 
       <div class="utility-bar">
         <button
-          v-if="pendingStagingCount > 0"
           type="button"
           class="staging-badge-btn"
+          :class="{ 'is-idle': pendingStagingCount === 0 }"
           :title="t('staging_badge_tooltip')"
           @click="showStagingModal = true"
         >
-          🤖 {{ t('staging_badge_label', { count: pendingStagingCount }) }}
+          {{ pendingStagingCount > 0 ? '📥 ' + t('staging_badge_label', { count: pendingStagingCount }) : '📥 ' + t('staging_open_inbox_btn') }}
         </button>
         <div v-if="mcpServerRunning" class="mcp-live-pill" :title="t('mcp_live_pill_tooltip', { port: mcpServerPort })">
           <button type="button" class="mcp-live-open" @click="openMcpSettings">

@@ -85,6 +85,7 @@ const personLabelById = computed(() => {
 
 // Popover & Modal States
 const isExportPopoverOpen = ref(false);
+const isTafelPopoverOpen = ref(false);
 const showSaveAsModal = ref(false);
 const showLoadModal = ref(false);
 const showBranchesModal = ref(false);
@@ -115,7 +116,7 @@ const directOwnerPersonIds = computed<Set<string>>(() => {
 interface BundleMountLocation {
   anchorPersonId: string;
   subDocumentId: string;
-  displayMode: 'inline' | 'capsule';
+  displayMode: 'inline' | 'capsule' | 'detached_panel';
   parentDocId: string;
 }
 
@@ -148,7 +149,7 @@ const bundleMountMap = computed<Map<string, BundleMountLocation>>(() => {
 function getBranchMountStatus(br: ResolvedLineageBranch): {
   kind: 'mounted_here' | 'mounted_in_sub' | 'mountable_here' | 'inside_mounted_parent' | 'unavailable';
   subDocumentId?: string;
-  displayMode?: 'inline' | 'capsule';
+  displayMode?: 'inline' | 'capsule' | 'detached_panel';
   parentBranchName?: string;
 } {
   const doc = activeDoc.value;
@@ -260,7 +261,36 @@ const cryptoLocalError = ref('');
 
 function closeAllPopovers() {
   isExportPopoverOpen.value = false;
+  isTafelPopoverOpen.value = false;
 }
+
+function toggleTafelPopover() {
+  const next = !isTafelPopoverOpen.value;
+  closeAllPopovers();
+  isTafelPopoverOpen.value = next;
+}
+
+const mountedSubtreeCount = computed(() => Object.keys(activeDoc.value?.subtreeMounts || {}).length);
+const detachedPanelCount = computed(
+  () =>
+    Object.values(activeDoc.value?.subtreeMounts || {}).filter(
+      m => m.displayMode === 'detached_panel'
+    ).length
+);
+const tafelQrUrlInput = computed<string>({
+  get: () => {
+    const saved = activeDoc.value?.placementSettings?.panelQrBaseUrl;
+    if (saved) return saved;
+    try {
+      return localStorage.getItem('lineagegraph_share_viewer_url') || 'https://lineagegraph-viewer.web.app/';
+    } catch {
+      return 'https://lineagegraph-viewer.web.app/';
+    }
+  },
+  set: val => {
+    props.store.setShowPanelQrCodes(Boolean(activeDoc.value?.placementSettings?.showPanelQrCodes), val);
+  },
+});
 
 function openDockTab(tab: 'cards' | 'zones' | 'reviews') {
   closeAllPopovers();
@@ -614,6 +644,63 @@ async function executeCryptoAction() {
           🌿 {{ t('design_tb_branches') }}
           <span v-if="resolvedBranches.length > 0" class="tb-count-pill">{{ resolvedBranches.length }}</span>
         </button>
+
+        <!-- Tafel-Composer Popover (nur im Master-Dokument) -->
+        <div v-if="activeDoc && activeDoc.documentKind === 'master'" class="popover-anchor">
+          <button
+            type="button"
+            class="tb-btn"
+            :class="{ active: isTafelPopoverOpen, 'has-dot': detachedPanelCount > 0 }"
+            :title="t('design_tafel_composer_tt')"
+            @click="toggleTafelPopover"
+          >
+            🧩 {{ t('design_tafel_composer_btn') }}
+            <span v-if="detachedPanelCount > 0" class="tb-count-pill">{{ detachedPanelCount }}</span>
+          </button>
+
+          <div v-if="isTafelPopoverOpen" class="tb-popover tafel-popover">
+            <h4>🧩 {{ t('design_tafel_composer_title') }}</h4>
+            <p class="pop-hint">
+              {{ t('design_tafel_composer_summary', { detached: detachedPanelCount, total: mountedSubtreeCount }) }}
+            </p>
+            <label class="pop-check">
+              <input
+                type="checkbox"
+                :checked="activeDoc.showMasterRootTree !== false"
+                @change="e => store.setShowMasterRootTree((e.target as HTMLInputElement).checked)"
+              />
+              {{ t('design_tafel_show_master') }}
+            </label>
+            <label class="pop-check">
+              <input
+                type="checkbox"
+                :checked="Boolean(activeDoc.placementSettings?.showPanelQrCodes)"
+                @change="e => store.setShowPanelQrCodes((e.target as HTMLInputElement).checked, tafelQrUrlInput)"
+              />
+              {{ t('design_tafel_show_qr') }}
+            </label>
+            <label v-if="activeDoc.placementSettings?.showPanelQrCodes" class="pop-field">
+              <span>{{ t('design_tafel_qr_url_label') }}</span>
+              <input v-model="tafelQrUrlInput" type="url" class="pop-input-mono" />
+            </label>
+            <button
+              type="button"
+              class="pop-secondary-btn"
+              :disabled="mountedSubtreeCount === 0"
+              @click="store.setAllSubtreesDisplayMode('detached_panel')"
+            >
+              🧩 {{ t('design_tafel_all_as_panels') }}
+            </button>
+            <button
+              type="button"
+              class="pop-primary-btn"
+              :disabled="detachedPanelCount === 0"
+              @click="store.autoArrangeDetachedPanelsGrid()"
+            >
+              📐 {{ t('design_tafel_auto_grid') }}
+            </button>
+          </div>
+        </div>
         <button
           type="button"
           class="tb-btn is-secure"
@@ -826,7 +913,13 @@ async function executeCryptoAction() {
             <div class="cat-actions">
               <template v-if="getBranchMountStatus(br).kind === 'mounted_here'">
                 <span class="branch-status-pill mounted">
-                  ✓ {{ getBranchMountStatus(br).displayMode === 'capsule' ? t('design_branches_status_capsule') : t('design_branches_status_inline') }}
+                  ✓ {{
+                    getBranchMountStatus(br).displayMode === 'detached_panel'
+                      ? t('design_branches_status_detached_panel')
+                      : getBranchMountStatus(br).displayMode === 'capsule'
+                      ? t('design_branches_status_capsule')
+                      : t('design_branches_status_inline')
+                  }}
                 </span>
                 <button
                   type="button"
@@ -1360,6 +1453,39 @@ async function executeCryptoAction() {
   background: #047857;
 }
 .pop-primary-btn:disabled {
+  opacity: 0.5;
+}
+.tafel-popover {
+  width: 280px;
+}
+.pop-hint {
+  margin: 0;
+  font-size: 11px;
+  color: #64748b;
+}
+.pop-input-mono {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.pop-secondary-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pop-secondary-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+.pop-secondary-btn:disabled {
   opacity: 0.5;
 }
 

@@ -556,11 +556,17 @@ export function buildGlobalRoutingRequest(
 
   for (const conn of layout.groupParentConnections) {
     if (conn.ownerDoc.id !== masterDoc.id) continue;
-    const parentCard = layout.personCardById.get(conn.parentPersonId);
+    const parentCard =
+      layout.personCardByDocAndId.get(`${conn.ownerDoc.id}::${conn.parentPersonId}`) ??
+      layout.personCardById.get(conn.parentPersonId);
     if (!parentCard) continue;
 
     const childCards = conn.group.memberIds
-      .map(id => layout.personCardById.get(id))
+      .map(
+        id =>
+          layout.personCardByDocAndId.get(`${conn.ownerDoc.id}::${id}`) ??
+          layout.personCardById.get(id)
+      )
       .filter((c): c is ScenePersonCard => Boolean(c))
       .filter(
         c =>
@@ -688,11 +694,17 @@ export function routeSceneEdges(
   const outgoingByParentAndDoc = new Map<string, PendingEdge[]>();
 
   for (const conn of layout.groupParentConnections) {
-    const parentCard = layout.personCardById.get(conn.parentPersonId);
+    const parentCard =
+      layout.personCardByDocAndId.get(`${conn.ownerDoc.id}::${conn.parentPersonId}`) ??
+      layout.personCardById.get(conn.parentPersonId);
     if (!parentCard) continue;
 
     const childCards = conn.group.memberIds
-      .map(id => layout.personCardById.get(id))
+      .map(
+        id =>
+          layout.personCardByDocAndId.get(`${conn.ownerDoc.id}::${id}`) ??
+          layout.personCardById.get(id)
+      )
       .filter((c): c is ScenePersonCard => Boolean(c))
       .filter(
         c =>

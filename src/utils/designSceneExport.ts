@@ -1,5 +1,6 @@
 import { formatLocalizedDate, type DesignCardConfig } from '../types/design';
 import { DENSITY_PROFILE_SPECS, wrapTextToWidth } from '../domain/design/cardMetrics';
+import { extractNestedQrParts } from '../domain/design/tafelComposer';
 import type { SupportedLocale } from '../locales/registry';
 import type {
   DesignSceneGraph,
@@ -60,6 +61,7 @@ function renderCardSvg(
   const h = card.height;
 
   if (card.isCapsule && card.capsuleMeta) {
+    const isDetachedRef = Boolean(card.capsuleMeta.isDetachedPanel);
     const titleLines = wrapTextToWidth(card.capsuleMeta.name, w - 24, 12, true, false);
     const titleTspans = titleLines
       .map(
@@ -68,14 +70,19 @@ function renderCardSvg(
       )
       .join('');
     const statsLabel = `${card.capsuleMeta.personCount} Pers. · ${card.capsuleMeta.generationSpan} Gen.`;
+    const bgFill = isDetachedRef ? '#eff6ff' : '#fffbeb';
+    const strokeCol = isDetachedRef ? '#2563eb' : '#d97706';
+    const accentCol = isDetachedRef ? '#2563eb' : '#f59e0b';
+    const kickerCol = isDetachedRef ? '#1d4ed8' : '#b45309';
+    const kickerText = isDetachedRef ? '🧩 STAMM-TAFEL' : '📁 SUB-BAUM KAPSEL';
     return `
       <g class="export-capsule-card">
         <rect x="${x + 3}" y="${y + 3}" width="${w}" height="${h}" rx="7" fill="#cbd5e1" opacity="0.7" />
-        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="#fffbeb" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5 3" />
-        <rect x="${x}" y="${y}" width="${w}" height="4" rx="2" fill="#f59e0b" />
-        <text x="${x + w / 2}" y="${y + 20}" text-anchor="middle" font-size="9" font-weight="800" fill="#b45309">📁 SUB-BAUM KAPSEL</text>
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="${bgFill}" stroke="${strokeCol}" stroke-width="1.8" stroke-dasharray="5 3" />
+        <rect x="${x}" y="${y}" width="${w}" height="4" rx="2" fill="${accentCol}" />
+        <text x="${x + w / 2}" y="${y + 20}" text-anchor="middle" font-size="9" font-weight="800" fill="${kickerCol}">${kickerText}</text>
         <text x="${x + w / 2}" y="${y + 37}" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">${titleTspans}</text>
-        <text x="${x + w / 2}" y="${y + h - 10}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#78350f">${escapeXml(statsLabel)}</text>
+        <text x="${x + w / 2}" y="${y + h - 10}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#334155">${escapeXml(statsLabel)}</text>
       </g>`;
   }
 
@@ -339,12 +346,38 @@ export function generateSceneGraphSvg(
       }
     }
 
-    inner.push(
-      `<rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" rx="10" fill="rgba(168, 85, 247, 0.03)" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="6 4" />`
-    );
-    inner.push(
-      `<text x="${frame.x + 10}" y="${frame.y + 16}" font-size="10.5" font-weight="700" fill="#7e22ce">${escapeXml(frame.subDocumentName)}</text>`
-    );
+    if (frame.displayMode === 'detached_panel') {
+      const accent = frame.accentColor || '#2563eb';
+      inner.push(
+        `<rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" rx="12" fill="#ffffff" stroke="${escapeXml(accent)}" stroke-width="2" />`
+      );
+      inner.push(
+        `<rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="8" rx="4" fill="${escapeXml(accent)}" />`
+      );
+      const codePrefix = frame.branchShortCode ? `[${frame.branchShortCode}] ` : '';
+      inner.push(
+        `<text x="${frame.x + 16}" y="${frame.y + 32}" font-size="15" font-weight="800" fill="#0f172a">${escapeXml(codePrefix + frame.subDocumentName)}</text>`
+      );
+      inner.push(
+        `<text x="${frame.x + 16}" y="${frame.y + 49}" font-size="10.5" font-weight="600" fill="#475569">${frame.personCount} Pers. · ${frame.generationSpan} Gen.${frame.anchorHenryCode ? ' · [' + escapeXml(frame.anchorHenryCode) + ']' : ''}</text>`
+      );
+      inner.push(
+        `<line x1="${frame.x + 14}" y1="${frame.y + 58}" x2="${frame.x + frame.width - 14}" y2="${frame.y + 58}" stroke="#e2e8f0" stroke-width="1" />`
+      );
+      const nestedQr = extractNestedQrParts(frame.panelQrSvg);
+      if (nestedQr) {
+        inner.push(
+          `<svg x="${frame.x + frame.width - 54}" y="${frame.y + 14}" width="38" height="38" viewBox="${escapeXml(nestedQr.viewBox)}" shape-rendering="crispEdges">${nestedQr.innerContent}</svg>`
+        );
+      }
+    } else {
+      inner.push(
+        `<rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" rx="10" fill="rgba(168, 85, 247, 0.03)" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="6 4" />`
+      );
+      inner.push(
+        `<text x="${frame.x + 10}" y="${frame.y + 16}" font-size="10.5" font-weight="700" fill="#7e22ce">${escapeXml(frame.subDocumentName)}</text>`
+      );
+    }
 
     const subEdges = scene.edges.filter(e => e.ownerDocumentId === subId);
     if (subEdges.length > 0) {

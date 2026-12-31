@@ -523,6 +523,18 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   * Rigid embedded subtrees are placed collision-free solely via `subtree_placements`, leaving all internal subtree nodes, groups, and edges untouched.
   * Valid PNG data URLs pass and build multimodal `image_url` payloads for Vision models; invalid/oversized/non-PNG inputs are rejected cleanly, and text-only models receive plain text payloads.
 
+#### TC-DSG-010: Poster Board Composer (`Tafel-Composer`), Detached Panels & QR Anchor Export
+- **Traceability:** [REQ-DSG-010](./REQ.md#req-dsg-010-poster-board-composer-tafel-composer--detached-stem-panels-master-overview-toggle--qr-anchors) -> [SPEC-DSG-010](./SPEC.md#spec-dsg-010---req-dsg-010)
+- **Test Type:** Unit & Persistence Test (`design_repo::tests::test_tafel_composer_detached_panel_and_master_root_toggle_roundtrip`, `scripts/test-tafel-composer.mjs`)
+- **Objective:** Verify SQLite/JSON round-trip persistence for `show_master_root_tree`, `detached_panel` mounts, and `show_panel_qr_codes`, collision-free Auto-Grid placement (respecting pinned panels), and nested vector QR extraction for single-file SVG poster exports.
+- **Test Steps:**
+  1. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib test_tafel_composer_detached_panel_and_master_root_toggle_roundtrip`.
+  2. Run `node scripts/test-tafel-composer.mjs`.
+- **Expected Result:**
+  * Legacy JSON without `show_master_root_tree` defaults to `true`; `detached_panel` and QR settings persist cleanly.
+  * Auto-Grid places unpinned panels with zero pairwise overlaps below master bounds (or from origin when hidden) and skips pinned panels.
+  * Nested SVG QR extraction preserves `viewBox` and decodes accurately via `jsQR`.
+
 ---
 
 ### 2.6 Domain: Import & Differential Data Reconciliation (IMP)
@@ -635,6 +647,31 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
   3. Run `findRelationship` across direct ancestors, siblings, aunts/uncles, and 1st/2nd cousins in `de`/`en`/`fr`/`pt`.
   4. Verify `buildQrTargetUrl` and `parseQrHenryCode` for `<Base-URL>#rel=1.2.1`, `?rel=1.2.1`, `LG:1.2.1`, and bare Henry codes.
   5. Run `npm run build:viewer` and `cargo check`, verifying `dist-viewer/` + `public/viewer-bundle/bundle-manifest.json` and path-traversal guards in `export_web_viewer_zip`.
+  6. Run `node scripts/test-lgview-event-mode.mjs` to validate `normalizeCachePolicy`, `isLgviewExpired`, `resolveEffectiveCachePolicy` / `resolveEffectiveExpiresAt` tamper-resistance (modified unencrypted envelope cannot downgrade encrypted `ram_only` or extend encrypted `expiresAtIso`), and WebCrypto round-trips for `until_expiry`, `ram_only`, and `persistent`.
+  7. Run `node scripts/test-qr-workflow.mjs` to validate `buildQrTargetUrl` / `parseQrHenryCode` round-trips (including partner codes) and `evaluateQrScanOutcome` across Stage 1 (`prompt_my_start`), `self_scan`, Stage 2 (`kinship_card` for descendant↔descendant across `de`/`en`/`fr`/`pt`, descendant↔partner, and partner↔partner), and `unknown`.
+  8. Run `node scripts/test-viewer-statistics.mjs` to validate `computeViewerStatistics` counts, branch sizes, records, timeline peak, strict GDPR isolation under `living_minimal`/`living_redacted`, and encrypted `payload.statistics` round-trip.
+
+#### TC-EXP-007: Event & Printables Export Module (QR Badges, Table Tents, Correction Cards, Gap Poster)
+- **Traceability:** [REQ-EXP-007](./REQ.md#req-exp-007-event--printables-export-module-qr-name-badges-table-tents-correction-cards--gap-poster) -> [SPEC-EXP-007](./SPEC.md#spec-exp-007---req-exp-007)
+- **Test Type:** Unit & QR Round-Trip Test (`scripts/test-event-print.mjs`)
+- **Objective:** Verify offline SVG QR generation (decoded cleanly by `jsQR`), descendant/partner extraction with branch colors and implex deduplication, registration CSV matching, UTF-8-BOM CSV export, and XSS-safe print HTML generation across all 4 printable document types.
+- **Test Steps:**
+  1. Run `node scripts/test-event-print.mjs`.
+- **Expected Result:**
+  * Generated QR matrix decodes via `jsQR` to the exact `#rel=` target URL.
+  * Registration CSV matcher handles BOM, `;`/`,` delimiters, umlauts, Henry codes, ambiguous rows, and unmatched rows.
+  * All 4 print HTML generators escape hostile HTML/script payloads and format A4/A3 sheets cleanly.
+
+#### TC-EXP-008: Offline Browser-Kiosk, 5-Type `.lgpatch` Update Tickets & Staging Batch Importer
+- **Traceability:** [REQ-EXP-008](./REQ.md#req-exp-008-offline-browser-kiosk-5-type-update-tickets-lgpatch--staging-batch-importer) -> [SPEC-EXP-008](./SPEC.md#spec-exp-008---req-exp-008)
+- **Test Type:** Unit & Integration Test (`scripts/test-patch-format.mjs`, `mcp_staging::tests::test_guest_patch_import_dedup_and_whatsapp_blocks`, `mcp_staging::tests::test_guest_ticket_accept_all_five_kinds_and_resn_locked`)
+- **Objective:** Verify `LGPATCH1` block encoding/decoding across all 5 ticket types (including UTF-8 umlauts), SHA-256 Admin PIN hashing, deduplicated batch import from both `.lgpatch` bundles and pasted WhatsApp text, atomic apply for all 5 ticket kinds, and strict `RESN: LOCKED` protection.
+- **Test Steps:**
+  1. Run `node scripts/test-patch-format.mjs`.
+  2. Run `cargo test --manifest-path src-tauri/Cargo.toml --lib mcp_staging`.
+- **Expected Result:**
+  * Multi-message `LGPATCH1` blocks and `.lgpatch` bundles parse cleanly and deduplicate by `ticketId`.
+  * All 5 ticket kinds apply atomically to SQLite (`CHAN` updated); `RESN: LOCKED` targets are strictly rejected.
   6. Manually verify `.lgview` unlock, offline PWA caching (airplane mode), default 1-generation expand, branch colors, right-side link anchors, click-to-expand vs. dot-to-collapse, QR scan, and hybrid feedback on iOS Safari, Android Chrome, and Desktop.
 - **Expected Result:**
   * All automated module assertions, `npm run build`, and `cargo check` exit with code 0.
@@ -783,6 +820,7 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **DSG** | [REQ-DSG-007](./REQ.md#req-dsg-007-encrypted-project-export--import-lgproj) | [SPEC-DSG-007](./SPEC.md#spec-dsg-007---req-dsg-007) | **TC-DSG-007** | Unit & Integration Test (Crypto / DB) | 100% |
 | **DSG** | [REQ-DSG-008](./REQ.md#req-dsg-008-zero-pii-ai-layout-exchange--re-hydration-lgaijson) | [SPEC-DSG-008](./SPEC.md#spec-dsg-008---req-dsg-008) | **TC-DSG-008** | Unit & Integration Test (Zero-PII Bridge / DB) | 100% |
 | **DSG** | [REQ-DSG-009](./REQ.md#req-dsg-009-strictly-local-direct-ai-layout-execution-hardware-advisor--1-click-setup-127001) | [SPEC-DSG-009](./SPEC.md#spec-dsg-009---req-dsg-009) | **TC-DSG-009** | Unit Test (Loopback Guard / Hardware / Optimizer) | 100% |
+| **DSG** | [REQ-DSG-010](./REQ.md#req-dsg-010-poster-board-composer-tafel-composer--detached-stem-panels-master-overview-toggle--qr-anchors) | [SPEC-DSG-010](./SPEC.md#spec-dsg-010---req-dsg-010) | **TC-DSG-010** | Unit & Persistence Test (`design_repo` / `scripts/test-tafel-composer.mjs`) | 100% |
 | **IMP** | [REQ-IMP-001](./REQ.md#req-imp-001-atomic-full-gedcom--gedzip-import-55--70x) | [SPEC-IMP-001](./SPEC.md#spec-imp-001---req-imp-001) | **TC-IMP-001** | Unit & Integration Test (Parser / GEDZIP) | 100% |
 | **IMP** | [REQ-IMP-002](./REQ.md#req-imp-002-smart-gedcom-staging--matching) | [SPEC-IMP-002](./SPEC.md#spec-imp-002---req-imp-002) | **TC-IMP-002** | Unit Test (Staging Engine) | 100% |
 | **IMP** | [REQ-IMP-003](./REQ.md#req-imp-003-differential-3-way-merge-with-conflict-resolution) | [SPEC-IMP-003](./SPEC.md#spec-imp-003---req-imp-003) | **TC-IMP-003** | Unit & Integration Test (Rust Merge / RESN Guard) | 100% |
@@ -791,7 +829,9 @@ LineageGraph follows a multi-layered testing and quality assurance strategy (*Te
 | **EXP** | [REQ-EXP-003](./REQ.md#req-exp-003-self-contained-interactive-html-chronicle) | [SPEC-EXP-003](./SPEC.md#spec-exp-003---req-exp-003) | **TC-EXP-003** | Retired (superseded by `TC-EXP-006`) | N/A |
 | **EXP** | [REQ-EXP-004](./REQ.md#req-exp-004-high-resolution-image--vector-tree-export) | [SPEC-EXP-004](./SPEC.md#spec-exp-004---req-exp-004) | **TC-EXP-004** | Component Test (Canvas Export) | 100% |
 | **EXP** | [REQ-EXP-005](./REQ.md#req-exp-005-21-latex-family-book-ast-masks--protected-book-directory-sync) | [SPEC-EXP-005](./SPEC.md#spec-exp-005---req-exp-005) | **TC-EXP-005** | Unit & Integration Test (2+1 LaTeX / SQLite / `pdflatex` & `lualatex`) | 100% |
-| **EXP** | [REQ-EXP-006](./REQ.md#req-exp-006-cross-platform-zero-knowledge-pwa-sharing-lgview--static-web-package) | [SPEC-EXP-006](./SPEC.md#spec-exp-006---req-exp-006) | **TC-EXP-006** | Unit, Build & Cross-Platform PWA Test (Crypto / Privacy / Finder / QR / Rust ZIP) | 100% |
+| **EXP** | [REQ-EXP-006](./REQ.md#req-exp-006-cross-platform-zero-knowledge-pwa-sharing-lgview--static-web-package) | [SPEC-EXP-006](./SPEC.md#spec-exp-006---req-exp-006) | **TC-EXP-006** | Unit, Build & Cross-Platform PWA Test (Crypto / Privacy / Finder / QR / Stats / Rust ZIP) | 100% |
+| **EXP** | [REQ-EXP-007](./REQ.md#req-exp-007-event--printables-export-module-qr-name-badges-table-tents-correction-cards--gap-poster) | [SPEC-EXP-007](./SPEC.md#spec-exp-007---req-exp-007) | **TC-EXP-007** | Unit & QR Round-Trip Test (`scripts/test-event-print.mjs`, `qrcode` + `jsQR`) | 100% |
+| **EXP** | [REQ-EXP-008](./REQ.md#req-exp-008-offline-browser-kiosk-5-type-update-tickets-lgpatch--staging-batch-importer) | [SPEC-EXP-008](./SPEC.md#spec-exp-008---req-exp-008) | **TC-EXP-008** | Unit & Integration Test (`LGPATCH1` Codec / Rust Staging Batch Importer / `RESN: LOCKED`) | 100% |
 | **RES** | [REQ-RES-001](./REQ.md#req-res-001-rule-based-gap-detection--heuristics) | [SPEC-RES-001](./SPEC.md#spec-res-001---req-res-001) | **TC-RES-001** | Unit Test (Rust Research Engine) | 100% |
 | **RES** | [REQ-RES-002](./REQ.md#req-res-002-contextual-research-recommendations--archive-links) | [SPEC-RES-002](./SPEC.md#spec-res-002---req-res-002) | **TC-RES-002** | Unit Test (Rust URL Encoding) | 100% |
 | **RES** | [REQ-RES-003](./REQ.md#req-res-003-priority-scoring--persistent-task-management) | [SPEC-RES-003](./SPEC.md#spec-res-003---req-res-003) | **TC-RES-003** | Unit & Integration Test (Rust/SQLite) | 100% |

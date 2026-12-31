@@ -6,10 +6,12 @@
 //! Staging-Korb und können erst nach expliziter Nutzer-Freigabe (inkl. harter
 //! `RESN: LOCKED`-Prüfung und `CHAN`-Aktualisierung) atomar übernommen werden.
 
+use base64::Engine as _;
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 use crate::current_gedcom_chan;
 use crate::db::get_next_individual_id;
@@ -345,6 +347,71 @@ fn inspect_target_lock_and_snapshot(
     target_real_id: Option<&str>,
     payload_json: &str,
 ) -> (bool, Option<String>) {
+    if proposal_kind.starts_with("guest_") {
+        let Some(real_id) = target_real_id else {
+            return (false, None);
+        };
+        let row: Option<(
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            String,
+        )> = conn
+            .query_row(
+                "SELECT given_name, surname, sex, birth_date, birth_place, death_date, death_place, restriction, json_data
+                 FROM individuals WHERE id = ?1",
+                [real_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                        r.get(8)?,
+                    ))
+                },
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some((gn, sn, sex, bd, bp, dd, dp, resn, json_str)) = row {
+            let locked = has_locked_restriction(resn.as_deref());
+            let extra: Value = serde_json::from_str(&json_str).unwrap_or_else(|_| json!({}));
+            let read_sub = |tag: &str, sub: &str| -> Option<String> {
+                match extra.get(tag) {
+                    Some(Value::String(s)) if sub == "_val" => Some(s.clone()),
+                    Some(Value::Object(m)) => m.get(sub).and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    _ => None,
+                }
+            };
+            let snap = json!({
+                "given_name": gn,
+                "surname": sn,
+                "sex": sex,
+                "birth_date": bd,
+                "birth_place": bp,
+                "death_date": dd,
+                "death_place": dp,
+                "baptism_date": read_sub("CHR", "DATE"),
+                "baptism_place": read_sub("CHR", "PLAC"),
+                "occupation": read_sub("OCCU", "_val"),
+                "residence": read_sub("RESI", "_val").or_else(|| read_sub("RESI", "PLAC")),
+                "notes": read_sub("NOTE", "_val"),
+                "restriction": resn,
+            });
+            return (locked, Some(snap.to_string()));
+        }
+        return (false, None);
+    }
     if proposal_kind != "anomaly_fix" {
         return (false, None);
     }
@@ -685,6 +752,46 @@ pub fn accept_proposal(
         "duplicate_pair" | "chronicle_draft" => {
             // Merge / Kapiteldatei werden bewusst manuell vom Nutzer abgeschlossen.
         }
+        "guest_person_update" => {
+            let real_id = target_real_id
+                .ok_or_else(|| "Ziel-ID für guest_person_update fehlt.".to_string())?;
+            let ticket: GuestTicketDto = serde_json::from_str(&payload_json)
+                .map_err(|e| format!("Ungültiges Guest-Ticket-JSON: {}", e))?;
+            apply_guest_person_update(&tx, &real_id, &ticket, &chan_val)?;
+            applied_ids.push(real_id);
+        }
+        "guest_spouse_update" => {
+            let real_id = target_real_id
+                .ok_or_else(|| "Ziel-ID für guest_spouse_update fehlt.".to_string())?;
+            let ticket: GuestTicketDto = serde_json::from_str(&payload_json)
+                .map_err(|e| format!("Ungültiges Guest-Ticket-JSON: {}", e))?;
+            let ids = apply_guest_spouse_update(&tx, &real_id, &ticket, &chan_val)?;
+            applied_ids.extend(ids);
+        }
+        "guest_child_add" => {
+            let real_id = target_real_id
+                .ok_or_else(|| "Ziel-ID für guest_child_add fehlt.".to_string())?;
+            let ticket: GuestTicketDto = serde_json::from_str(&payload_json)
+                .map_err(|e| format!("Ungültiges Guest-Ticket-JSON: {}", e))?;
+            let child_id = apply_guest_child_add(&tx, &real_id, &ticket, &chan_val)?;
+            applied_ids.push(child_id);
+        }
+        "guest_parents_add" => {
+            let real_id = target_real_id
+                .ok_or_else(|| "Ziel-ID für guest_parents_add fehlt.".to_string())?;
+            let ticket: GuestTicketDto = serde_json::from_str(&payload_json)
+                .map_err(|e| format!("Ungültiges Guest-Ticket-JSON: {}", e))?;
+            let ids = apply_guest_parents_add(&tx, &real_id, &ticket, &chan_val)?;
+            applied_ids.extend(ids);
+        }
+        "guest_note" => {
+            let ticket: GuestTicketDto = serde_json::from_str(&payload_json)
+                .map_err(|e| format!("Ungültiges Guest-Ticket-JSON: {}", e))?;
+            if let Some(real_id) = target_real_id {
+                apply_guest_note(&tx, &real_id, &ticket, &chan_val)?;
+                applied_ids.push(real_id);
+            }
+        }
         other => {
             return Err(format!("Unbekannter proposal_kind '{}'.", other));
         }
@@ -722,6 +829,744 @@ pub fn reject_proposal(conn: &Connection, proposal_id: &str) -> Result<String, S
         ));
     }
     Ok(now)
+}
+
+pub const LGPATCH_MAGIC: &str = "LGPATCH1";
+pub const LGPATCH_BEGIN: &str = "--- LGPATCH1-BEGIN ---";
+pub const LGPATCH_END: &str = "--- LGPATCH1-END ---";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestTicketFieldChange {
+    #[serde(default)]
+    pub old: Option<String>,
+    #[serde(default)]
+    pub next: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestTicketDto {
+    pub ticket_id: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub tree_id: String,
+    #[serde(default)]
+    pub export_date_iso: String,
+    #[serde(default)]
+    pub target_person_id: Option<String>,
+    pub target_henry_code: String,
+    pub target_display_name: String,
+    #[serde(default)]
+    pub target_snapshot_hash: String,
+    pub kind: String,
+    #[serde(default)]
+    pub changes: HashMap<String, GuestTicketFieldChange>,
+    #[serde(default)]
+    pub new_entity: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub sender_name: Option<String>,
+    #[serde(default)]
+    pub sender_contact: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestPatchBundleDto {
+    pub magic: String,
+    pub version: u32,
+    #[serde(default)]
+    pub tree_id: String,
+    #[serde(default)]
+    pub exported_at: String,
+    pub tickets: Vec<GuestTicketDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GuestPatchImportResultDto {
+    pub imported_count: usize,
+    pub duplicate_count: usize,
+    pub invalid_count: usize,
+    pub imported_ids: Vec<String>,
+}
+
+fn decode_base64_flexible(raw: &str) -> Result<Vec<u8>, String> {
+    let cleaned: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(&cleaned)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&cleaned))
+        .or_else(|_| base64::engine::general_purpose::STANDARD.decode(&cleaned))
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(&cleaned))
+        .map_err(|e| format!("Ungültige Base64-Kodierung: {}", e))
+}
+
+pub fn parse_guest_tickets_from_input(raw: &str) -> Result<(Vec<GuestTicketDto>, usize), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Eingabe ist leer.".to_string());
+    }
+
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        if let Ok(bundle) = serde_json::from_str::<GuestPatchBundleDto>(trimmed) {
+            if bundle.magic == LGPATCH_MAGIC {
+                return Ok((bundle.tickets, 0));
+            }
+        }
+        if let Ok(single) = serde_json::from_str::<GuestTicketDto>(trimmed) {
+            return Ok((vec![single], 0));
+        }
+        if let Ok(list) = serde_json::from_str::<Vec<GuestTicketDto>>(trimmed) {
+            return Ok((list, 0));
+        }
+    }
+
+    let mut tickets = Vec::new();
+    let mut invalid = 0usize;
+    let mut rest = trimmed;
+    while let Some(b_idx) = rest.find(LGPATCH_BEGIN) {
+        let after_begin = &rest[b_idx + LGPATCH_BEGIN.len()..];
+        let Some(e_idx) = after_begin.find(LGPATCH_END) else {
+            invalid += 1;
+            break;
+        };
+        let encoded = &after_begin[..e_idx];
+        rest = &after_begin[e_idx + LGPATCH_END.len()..];
+        match decode_base64_flexible(encoded)
+            .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
+            .and_then(|s| serde_json::from_str::<GuestTicketDto>(&s).map_err(|e| e.to_string()))
+        {
+            Ok(tk) => tickets.push(tk),
+            Err(_) => invalid += 1,
+        }
+    }
+
+    if tickets.is_empty() && invalid == 0 {
+        return Err("Keine gültigen .lgpatch-Daten oder LGPATCH1-Blöcke gefunden.".to_string());
+    }
+    Ok((tickets, invalid))
+}
+
+fn resolve_person_id_in_db(conn: &Connection, candidate: Option<&str>) -> Option<String> {
+    let raw = candidate?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let stripped = raw.trim_matches('@');
+    for try_id in [raw, stripped, &format!("@{}@", stripped)] {
+        let found: Option<String> = conn
+            .query_row("SELECT id FROM individuals WHERE id = ?1", [try_id], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+fn get_next_family_id(conn: &Connection) -> Result<String, String> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM families")
+        .map_err(|e| e.to_string())?;
+    let mut max_num: u64 = 0;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    for row in rows.flatten() {
+        let cleaned = row.trim().trim_matches('@');
+        if let Some(rest) = cleaned.strip_prefix('F').or_else(|| cleaned.strip_prefix('f')) {
+            if let Ok(n) = rest.parse::<u64>() {
+                if n > max_num {
+                    max_num = n;
+                }
+            }
+        }
+    }
+    let mut next = max_num + 1;
+    loop {
+        let cand = format!("F{}", next);
+        let exists: bool = conn
+            .query_row("SELECT EXISTS(SELECT 1 FROM families WHERE id = ?1)", [&cand], |r| r.get(0))
+            .unwrap_or(false);
+        if !exists {
+            return Ok(cand);
+        }
+        next += 1;
+    }
+}
+
+fn set_json_sub(obj: &mut serde_json::Map<String, Value>, tag: &str, sub: &str, val: &str) {
+    let trimmed = val.trim();
+    if sub == "_val" {
+        if trimmed.is_empty() {
+            obj.remove(tag);
+        } else {
+            obj.insert(tag.to_string(), json!(trimmed));
+        }
+        return;
+    }
+    let entry = obj.entry(tag.to_string()).or_insert_with(|| json!({}));
+    if !entry.is_object() {
+        *entry = json!({});
+    }
+    if let Some(m) = entry.as_object_mut() {
+        if trimmed.is_empty() {
+            m.remove(sub);
+        } else {
+            m.insert(sub.to_string(), json!(trimmed));
+        }
+    }
+}
+
+fn ensure_person_unlocked(tx: &Connection, person_id: &str) -> Result<String, String> {
+    let (restriction, json_str): (Option<String>, String) = tx
+        .query_row(
+            "SELECT restriction, json_data FROM individuals WHERE id = ?1",
+            [person_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|e| format!("Person '{}' nicht gefunden: {}", person_id, e))?;
+    if has_locked_restriction(restriction.as_deref()) {
+        return Err(format!(
+            "Übernahme blockiert: Person '{}' ist mit RESN: LOCKED geschützt.",
+            person_id
+        ));
+    }
+    Ok(json_str)
+}
+
+fn split_display_name(full: &str) -> (Option<String>, Option<String>) {
+    let parts: Vec<&str> = full.split_whitespace().collect();
+    if parts.is_empty() {
+        return (None, None);
+    }
+    if parts.len() == 1 {
+        return (Some(parts[0].to_string()), None);
+    }
+    let last = parts.last().unwrap().to_string();
+    let given = parts[..parts.len() - 1].join(" ");
+    (Some(given), Some(last))
+}
+
+fn apply_guest_person_update(
+    tx: &Connection,
+    person_id: &str,
+    ticket: &GuestTicketDto,
+    chan_val: &Value,
+) -> Result<(), String> {
+    let json_str = ensure_person_unlocked(tx, person_id)?;
+    let mut extra: Value = serde_json::from_str(&json_str).unwrap_or_else(|_| json!({}));
+    let obj = extra.as_object_mut().ok_or("json_data ist kein Objekt")?;
+
+    for (field, ch) in &ticket.changes {
+        let val = ch.next.trim();
+        match field.as_str() {
+            "given_name" | "surname" | "sex" | "birth_place" | "death_place" => {
+                let db_val = if val.is_empty() { None } else { Some(val.to_string()) };
+                tx.execute(
+                    &format!("UPDATE individuals SET {} = ?1 WHERE id = ?2", field),
+                    params![db_val, person_id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            "birth_date" | "death_date" => {
+                let norm = gedcom_date::normalize_date_for_storage(Some(val));
+                tx.execute(
+                    &format!("UPDATE individuals SET {} = ?1 WHERE id = ?2", field),
+                    params![norm, person_id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            "baptism_date" => set_json_sub(obj, "CHR", "DATE", val),
+            "baptism_place" => set_json_sub(obj, "CHR", "PLAC", val),
+            "occupation" => set_json_sub(obj, "OCCU", "_val", val),
+            "residence" => set_json_sub(obj, "RESI", "_val", val),
+            "notes" => set_json_sub(obj, "NOTE", "_val", val),
+            _ => {}
+        }
+    }
+    obj.insert("CHAN".to_string(), chan_val.clone());
+    tx.execute(
+        "UPDATE individuals SET json_data = ?1 WHERE id = ?2",
+        params![extra.to_string(), person_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn apply_guest_spouse_update(
+    tx: &Connection,
+    target_id: &str,
+    ticket: &GuestTicketDto,
+    chan_val: &Value,
+) -> Result<Vec<String>, String> {
+    let _ = ensure_person_unlocked(tx, target_id)?;
+    let mut applied = Vec::new();
+    let new_ent = ticket.new_entity.as_ref();
+
+    let existing_sp_id = new_ent
+        .and_then(|m| m.get("spouse_person_id"))
+        .and_then(|id| resolve_person_id_in_db(tx, Some(id.as_str())));
+
+    if let Some(sp_id) = existing_sp_id {
+        let sp_json = ensure_person_unlocked(tx, &sp_id)?;
+        let mut sp_extra: Value = serde_json::from_str(&sp_json).unwrap_or_else(|_| json!({}));
+        let sp_obj = sp_extra.as_object_mut().ok_or("json_data ist kein Objekt")?;
+
+        let fam_row: Option<(String, Option<String>, String)> = tx
+            .query_row(
+                "SELECT id, restriction, json_data FROM families
+                 WHERE (husband_id = ?1 AND wife_id = ?2) OR (husband_id = ?2 AND wife_id = ?1)
+                 LIMIT 1",
+                params![target_id, sp_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        let (fam_id, fam_json) = if let Some((fid, fresn, fj)) = fam_row {
+            if has_locked_restriction(fresn.as_deref()) {
+                return Err(format!(
+                    "Übernahme blockiert: Familie '{}' ist mit RESN: LOCKED geschützt.",
+                    fid
+                ));
+            }
+            (Some(fid), fj)
+        } else {
+            (None, "{}".to_string())
+        };
+        let mut fam_extra: Value = serde_json::from_str(&fam_json).unwrap_or_else(|_| json!({}));
+
+        for (field, ch) in &ticket.changes {
+            let val = ch.next.trim();
+            match field.as_str() {
+                "birth_date" | "death_date" => {
+                    let norm = gedcom_date::normalize_date_for_storage(Some(val));
+                    tx.execute(
+                        &format!("UPDATE individuals SET {} = ?1 WHERE id = ?2", field),
+                        params![norm, sp_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                "birth_place" | "death_place" => {
+                    let db_val = if val.is_empty() { None } else { Some(val.to_string()) };
+                    tx.execute(
+                        &format!("UPDATE individuals SET {} = ?1 WHERE id = ?2", field),
+                        params![db_val, sp_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                "marriage_date" | "divorce_date" => {
+                    if let Some(fid) = &fam_id {
+                        let norm = gedcom_date::normalize_date_for_storage(Some(val));
+                        tx.execute(
+                            &format!("UPDATE families SET {} = ?1 WHERE id = ?2", field),
+                            params![norm, fid],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                }
+                "marriage_place" => {
+                    if let Some(fid) = &fam_id {
+                        let db_val = if val.is_empty() { None } else { Some(val.to_string()) };
+                        tx.execute(
+                            "UPDATE families SET marriage_place = ?1 WHERE id = ?2",
+                            params![db_val, fid],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        sp_obj.insert("CHAN".to_string(), chan_val.clone());
+        tx.execute(
+            "UPDATE individuals SET json_data = ?1 WHERE id = ?2",
+            params![sp_extra.to_string(), sp_id],
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some(fid) = fam_id {
+            if let Some(fo) = fam_extra.as_object_mut() {
+                fo.insert("CHAN".to_string(), chan_val.clone());
+            }
+            tx.execute(
+                "UPDATE families SET json_data = ?1 WHERE id = ?2",
+                params![fam_extra.to_string(), fid],
+            )
+            .map_err(|e| e.to_string())?;
+            applied.push(fid);
+        }
+        applied.push(sp_id);
+        return Ok(applied);
+    }
+
+    let sp_name = new_ent
+        .and_then(|m| m.get("spouse_name"))
+        .map(String::as_str)
+        .unwrap_or("Unbekannt");
+    let (given, surname) = split_display_name(sp_name);
+    let sp_id = get_next_individual_id(tx)?;
+    let sp_xref = format!("@{}@", sp_id);
+    let bdate = gedcom_date::normalize_date_for_storage(
+        new_ent.and_then(|m| m.get("birth_date")).map(String::as_str),
+    );
+    let ddate = gedcom_date::normalize_date_for_storage(
+        new_ent.and_then(|m| m.get("death_date")).map(String::as_str),
+    );
+    let mut sp_extra = json!({ "CHAN": chan_val.clone() });
+    if let Some(note) = ticket.note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        sp_extra.as_object_mut().unwrap().insert("NOTE".to_string(), json!(note));
+    }
+    tx.execute(
+        "INSERT INTO individuals (id, xref_id, given_name, surname, birth_date, birth_place, death_date, death_place, json_data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            sp_id,
+            sp_xref,
+            given,
+            surname,
+            bdate,
+            new_ent.and_then(|m| m.get("birth_place")),
+            ddate,
+            new_ent.and_then(|m| m.get("death_place")),
+            sp_extra.to_string()
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let fam_id = get_next_family_id(tx)?;
+    let fam_xref = format!("@{}@", fam_id);
+    let mdate = gedcom_date::normalize_date_for_storage(
+        new_ent.and_then(|m| m.get("marriage_date")).map(String::as_str),
+    );
+    let fam_extra = json!({ "CHAN": chan_val.clone() });
+    tx.execute(
+        "INSERT INTO families (id, xref_id, husband_id, wife_id, marriage_date, marriage_place, is_divorced, json_data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+        params![
+            fam_id,
+            fam_xref,
+            target_id,
+            sp_id,
+            mdate,
+            new_ent.and_then(|m| m.get("marriage_place")),
+            fam_extra.to_string()
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    applied.push(sp_id);
+    applied.push(fam_id);
+    Ok(applied)
+}
+
+fn apply_guest_child_add(
+    tx: &Connection,
+    parent_id: &str,
+    ticket: &GuestTicketDto,
+    chan_val: &Value,
+) -> Result<String, String> {
+    let _ = ensure_person_unlocked(tx, parent_id)?;
+    let new_ent = ticket.new_entity.as_ref();
+    let child_id = get_next_individual_id(tx)?;
+    let child_xref = format!("@{}@", child_id);
+    let mut extra = json!({ "CHAN": chan_val.clone() });
+    if let Some(note) = ticket.note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        extra.as_object_mut().unwrap().insert("NOTE".to_string(), json!(note));
+    }
+    let bdate = gedcom_date::normalize_date_for_storage(
+        new_ent.and_then(|m| m.get("birth_date")).map(String::as_str),
+    );
+    tx.execute(
+        "INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, birth_place, json_data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            child_id,
+            child_xref,
+            new_ent.and_then(|m| m.get("given_name")),
+            new_ent.and_then(|m| m.get("surname")),
+            new_ent.and_then(|m| m.get("sex")),
+            bdate,
+            new_ent.and_then(|m| m.get("birth_place")),
+            extra.to_string()
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let existing_fam: Option<String> = tx
+        .query_row(
+            "SELECT id FROM families WHERE husband_id = ?1 OR wife_id = ?1 LIMIT 1",
+            [parent_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    let fam_id = match existing_fam {
+        Some(fid) => fid,
+        None => {
+            let fid = get_next_family_id(tx)?;
+            let fxref = format!("@{}@", fid);
+            let psex: Option<String> = tx
+                .query_row("SELECT sex FROM individuals WHERE id = ?1", [parent_id], |r| r.get(0))
+                .optional()
+                .ok()
+                .flatten()
+                .flatten();
+            let (h_id, w_id) = if psex.as_deref() == Some("F") {
+                (None, Some(parent_id))
+            } else {
+                (Some(parent_id), None)
+            };
+            tx.execute(
+                "INSERT INTO families (id, xref_id, husband_id, wife_id, is_divorced, json_data)
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+                params![fid, fxref, h_id, w_id, json!({ "CHAN": chan_val.clone() }).to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+            fid
+        }
+    };
+
+    tx.execute(
+        "INSERT OR IGNORE INTO parent_child (family_id, child_id) VALUES (?1, ?2)",
+        params![fam_id, child_id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(child_id)
+}
+
+fn apply_guest_parents_add(
+    tx: &Connection,
+    child_id: &str,
+    ticket: &GuestTicketDto,
+    chan_val: &Value,
+) -> Result<Vec<String>, String> {
+    let _ = ensure_person_unlocked(tx, child_id)?;
+    let Some(new_ent) = ticket.new_entity.as_ref() else {
+        return Err("Eltern-Daten fehlen im Ticket.".to_string());
+    };
+    let mut created = Vec::new();
+    let get_ne = |k: &str| -> Option<&str> {
+        new_ent.get(k).map(String::as_str).map(str::trim).filter(|s| !s.is_empty())
+    };
+
+    let has_father = get_ne("father_first_name").is_some() || get_ne("father_last_name").is_some();
+    let has_mother = get_ne("mother_first_name").is_some() || get_ne("mother_last_name").is_some();
+    if !has_father && !has_mother {
+        return Err("Mindestens Vater oder Mutter muss angegeben werden.".to_string());
+    }
+
+    let father_id = if has_father {
+        let id = get_next_individual_id(tx)?;
+        let xref = format!("@{}@", id);
+        let bdate = gedcom_date::normalize_date_for_storage(get_ne("father_birth_date"));
+        let ddate = gedcom_date::normalize_date_for_storage(get_ne("father_death_date"));
+        tx.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, birth_place, death_date, death_place, json_data)
+             VALUES (?1, ?2, ?3, ?4, 'M', ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                xref,
+                get_ne("father_first_name"),
+                get_ne("father_last_name"),
+                bdate,
+                get_ne("father_birth_place"),
+                ddate,
+                get_ne("father_death_place"),
+                json!({ "CHAN": chan_val.clone() }).to_string()
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        created.push(id.clone());
+        Some(id)
+    } else {
+        None
+    };
+
+    let mother_id = if has_mother {
+        let id = get_next_individual_id(tx)?;
+        let xref = format!("@{}@", id);
+        let bdate = gedcom_date::normalize_date_for_storage(get_ne("mother_birth_date"));
+        let ddate = gedcom_date::normalize_date_for_storage(get_ne("mother_death_date"));
+        tx.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, birth_date, birth_place, death_date, death_place, json_data)
+             VALUES (?1, ?2, ?3, ?4, 'F', ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                xref,
+                get_ne("mother_first_name"),
+                get_ne("mother_last_name"),
+                bdate,
+                get_ne("mother_birth_place"),
+                ddate,
+                get_ne("mother_death_place"),
+                json!({ "CHAN": chan_val.clone() }).to_string()
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        created.push(id.clone());
+        Some(id)
+    } else {
+        None
+    };
+
+    let fam_id = get_next_family_id(tx)?;
+    let fam_xref = format!("@{}@", fam_id);
+    let mdate = gedcom_date::normalize_date_for_storage(get_ne("marriage_date"));
+    let mut fam_extra = json!({ "CHAN": chan_val.clone() });
+    if let Some(note) = ticket.note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        fam_extra.as_object_mut().unwrap().insert("NOTE".to_string(), json!(note));
+    }
+    tx.execute(
+        "INSERT INTO families (id, xref_id, husband_id, wife_id, marriage_date, marriage_place, is_divorced, json_data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+        params![
+            fam_id,
+            fam_xref,
+            father_id,
+            mother_id,
+            mdate,
+            get_ne("marriage_place"),
+            fam_extra.to_string()
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT OR IGNORE INTO parent_child (family_id, child_id) VALUES (?1, ?2)",
+        params![fam_id, child_id],
+    )
+    .map_err(|e| e.to_string())?;
+    created.push(fam_id);
+    Ok(created)
+}
+
+fn apply_guest_note(
+    tx: &Connection,
+    person_id: &str,
+    ticket: &GuestTicketDto,
+    chan_val: &Value,
+) -> Result<(), String> {
+    let json_str = ensure_person_unlocked(tx, person_id)?;
+    let note_add = ticket.note.as_deref().map(str::trim).unwrap_or("");
+    if note_add.is_empty() {
+        return Ok(());
+    }
+    let mut extra: Value = serde_json::from_str(&json_str).unwrap_or_else(|_| json!({}));
+    let obj = extra.as_object_mut().ok_or("json_data ist kein Objekt")?;
+    let existing = obj.get("NOTE").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let merged = if existing.is_empty() {
+        note_add.to_string()
+    } else {
+        format!("{}\n{}", existing, note_add)
+    };
+    obj.insert("NOTE".to_string(), json!(merged));
+    obj.insert("CHAN".to_string(), chan_val.clone());
+    tx.execute(
+        "UPDATE individuals SET json_data = ?1 WHERE id = ?2",
+        params![extra.to_string(), person_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn import_guest_patch_input(
+    conn: &Connection,
+    raw_input: &str,
+) -> Result<GuestPatchImportResultDto, String> {
+    let (tickets, invalid_count) = parse_guest_tickets_from_input(raw_input)?;
+    let mut imported_count = 0usize;
+    let mut duplicate_count = 0usize;
+    let mut imported_ids = Vec::new();
+    let now = Utc::now().to_rfc3339();
+
+    for tk in tickets {
+        let proposal_id = format!("ticket_{}", tk.ticket_id.trim());
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM ai_staging_proposals WHERE id = ?1)",
+                [&proposal_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if exists {
+            duplicate_count += 1;
+            continue;
+        }
+
+        let proposal_kind = match tk.kind.as_str() {
+            "person" => "guest_person_update",
+            "spouse" => "guest_spouse_update",
+            "child" => "guest_child_add",
+            "parents_gap" => "guest_parents_add",
+            "note" => "guest_note",
+            _ => continue,
+        };
+
+        let target_real_id = resolve_person_id_in_db(conn, tk.target_person_id.as_deref());
+        let sender_label = tk
+            .sender_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(if tk.source == "kiosk_local" { "Kiosk" } else { "Gast" });
+        let tier_label = if tk.source == "kiosk_local" {
+            "kiosk_local"
+        } else {
+            "pwa_mobile"
+        };
+        let kind_title = match tk.kind.as_str() {
+            "person" => "Personendaten",
+            "spouse" => "Partner / Ehe",
+            "child" => "Kind ergänzen",
+            "parents_gap" => "Eltern / Lücke",
+            _ => "Notiz",
+        };
+        let title = format!("[{}] {} — {}", tk.target_henry_code, tk.target_display_name, kind_title);
+        let rationale = tk
+            .note
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_string();
+        let payload_json = serde_json::to_string(&tk).map_err(|e| e.to_string())?;
+
+        conn.execute(
+            "INSERT INTO ai_staging_proposals (
+                id, proposal_kind, client_profile_name, tier_used, provenance_flag,
+                target_real_id, title, rationale, payload_json, status, created_at
+             ) VALUES (?1, ?2, ?3, ?4, 'guest_ticket', ?5, ?6, ?7, ?8, 'pending', ?9)",
+            params![
+                proposal_id,
+                proposal_kind,
+                sender_label,
+                tier_label,
+                target_real_id,
+                title,
+                rationale,
+                payload_json,
+                now
+            ],
+        )
+        .map_err(|e| format!("Gäste-Ticket konnte nicht gespeichert werden: {}", e))?;
+
+        imported_count += 1;
+        imported_ids.push(proposal_id);
+    }
+
+    Ok(GuestPatchImportResultDto {
+        imported_count,
+        duplicate_count,
+        invalid_count,
+        imported_ids,
+    })
 }
 
 #[cfg(test)]
@@ -833,5 +1678,215 @@ mod tests {
         .unwrap();
         reject_proposal(&conn, &dup.id).unwrap();
         assert_eq!(count_pending_proposals(&conn).unwrap(), 1); // nur fix_locked noch pending
+    }
+
+    #[test]
+    fn test_guest_patch_import_dedup_and_whatsapp_blocks() {
+        let conn = init_in_memory_database().unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
+             VALUES ('I1', '@I1@', 'Anna', 'Test', 'F', '{}')",
+            [],
+        )
+        .unwrap();
+
+        let tk = GuestTicketDto {
+            ticket_id: "uuid-123".to_string(),
+            created_at: "2026-09-12T10:00:00Z".to_string(),
+            source: "pwa_mobile".to_string(),
+            tree_id: "lg_1".to_string(),
+            export_date_iso: "2026-09-01".to_string(),
+            target_person_id: Some("@I1@".to_string()),
+            target_henry_code: "1".to_string(),
+            target_display_name: "Anna Test".to_string(),
+            target_snapshot_hash: "abcd1234".to_string(),
+            kind: "person".to_string(),
+            changes: HashMap::from([(
+                "birth_place".to_string(),
+                GuestTicketFieldChange {
+                    old: None,
+                    next: "Münster".to_string(),
+                },
+            )]),
+            new_entity: None,
+            note: Some("Aus Kirchenbuch".to_string()),
+            sender_name: Some("Onkel Karl".to_string()),
+            sender_contact: None,
+        };
+        let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_string(&tk).unwrap());
+        let pasted = format!(
+            "Hallo! Hier meine Änderung:\n{}\n{}\n{}\nDanke!",
+            LGPATCH_BEGIN, encoded, LGPATCH_END
+        );
+
+        let res1 = import_guest_patch_input(&conn, &pasted).unwrap();
+        assert_eq!(res1.imported_count, 1);
+        assert_eq!(res1.duplicate_count, 0);
+
+        let res2 = import_guest_patch_input(&conn, &pasted).unwrap();
+        assert_eq!(res2.imported_count, 0);
+        assert_eq!(res2.duplicate_count, 1);
+    }
+
+    #[test]
+    fn test_guest_ticket_accept_all_five_kinds_and_resn_locked() {
+        let mut conn = init_in_memory_database().unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, json_data)
+             VALUES ('I1', '@I1@', 'Johann', 'Ahnherr', 'M', '{}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO individuals (id, xref_id, given_name, surname, sex, restriction, json_data)
+             VALUES ('I2', '@I2@', 'Gesperrt', 'Test', 'F', 'LOCKED', '{}')",
+            [],
+        )
+        .unwrap();
+
+        let bundle = GuestPatchBundleDto {
+            magic: LGPATCH_MAGIC.to_string(),
+            version: 1,
+            tree_id: "lg_1".to_string(),
+            exported_at: "2026-09-12T18:00:00Z".to_string(),
+            tickets: vec![
+                GuestTicketDto {
+                    ticket_id: "t-person".into(),
+                    created_at: "2026-09-12T10:00:00Z".into(),
+                    source: "kiosk_local".into(),
+                    tree_id: "lg_1".into(),
+                    export_date_iso: "2026-09-01".into(),
+                    target_person_id: Some("I1".into()),
+                    target_henry_code: "1".into(),
+                    target_display_name: "Johann Ahnherr".into(),
+                    target_snapshot_hash: "0".into(),
+                    kind: "person".into(),
+                    changes: HashMap::from([(
+                        "birth_place".into(),
+                        GuestTicketFieldChange { old: None, next: "Warendorf".into() },
+                    )]),
+                    new_entity: None,
+                    note: None,
+                    sender_name: None,
+                    sender_contact: None,
+                },
+                GuestTicketDto {
+                    ticket_id: "t-spouse".into(),
+                    created_at: "2026-09-12T10:01:00Z".into(),
+                    source: "kiosk_local".into(),
+                    tree_id: "lg_1".into(),
+                    export_date_iso: "2026-09-01".into(),
+                    target_person_id: Some("I1".into()),
+                    target_henry_code: "1".into(),
+                    target_display_name: "Johann Ahnherr".into(),
+                    target_snapshot_hash: "0".into(),
+                    kind: "spouse".into(),
+                    changes: HashMap::new(),
+                    new_entity: Some(HashMap::from([
+                        ("spouse_name".into(), "Clara Meier".into()),
+                        ("marriage_place".into(), "Osnabrück".into()),
+                    ])),
+                    note: None,
+                    sender_name: None,
+                    sender_contact: None,
+                },
+                GuestTicketDto {
+                    ticket_id: "t-child".into(),
+                    created_at: "2026-09-12T10:02:00Z".into(),
+                    source: "kiosk_local".into(),
+                    tree_id: "lg_1".into(),
+                    export_date_iso: "2026-09-01".into(),
+                    target_person_id: Some("I1".into()),
+                    target_henry_code: "1".into(),
+                    target_display_name: "Johann Ahnherr".into(),
+                    target_snapshot_hash: "0".into(),
+                    kind: "child".into(),
+                    changes: HashMap::new(),
+                    new_entity: Some(HashMap::from([
+                        ("given_name".into(), "Peter".into()),
+                        ("surname".into(), "Ahnherr".into()),
+                    ])),
+                    note: None,
+                    sender_name: None,
+                    sender_contact: None,
+                },
+                GuestTicketDto {
+                    ticket_id: "t-parents".into(),
+                    created_at: "2026-09-12T10:03:00Z".into(),
+                    source: "kiosk_local".into(),
+                    tree_id: "lg_1".into(),
+                    export_date_iso: "2026-09-01".into(),
+                    target_person_id: Some("I1".into()),
+                    target_henry_code: "1".into(),
+                    target_display_name: "Johann Ahnherr".into(),
+                    target_snapshot_hash: "0".into(),
+                    kind: "parents_gap".into(),
+                    changes: HashMap::new(),
+                    new_entity: Some(HashMap::from([
+                        ("father_first_name".into(), "Bernhard".into()),
+                        ("father_last_name".into(), "Ahnherr".into()),
+                    ])),
+                    note: None,
+                    sender_name: None,
+                    sender_contact: None,
+                },
+                GuestTicketDto {
+                    ticket_id: "t-note".into(),
+                    created_at: "2026-09-12T10:04:00Z".into(),
+                    source: "kiosk_local".into(),
+                    tree_id: "lg_1".into(),
+                    export_date_iso: "2026-09-01".into(),
+                    target_person_id: Some("I1".into()),
+                    target_henry_code: "1".into(),
+                    target_display_name: "Johann Ahnherr".into(),
+                    target_snapshot_hash: "0".into(),
+                    kind: "note".into(),
+                    changes: HashMap::new(),
+                    new_entity: None,
+                    note: Some("Geklärt auf dem Treffen".into()),
+                    sender_name: None,
+                    sender_contact: None,
+                },
+                GuestTicketDto {
+                    ticket_id: "t-locked".into(),
+                    created_at: "2026-09-12T10:05:00Z".into(),
+                    source: "kiosk_local".into(),
+                    tree_id: "lg_1".into(),
+                    export_date_iso: "2026-09-01".into(),
+                    target_person_id: Some("I2".into()),
+                    target_henry_code: "2".into(),
+                    target_display_name: "Gesperrt Test".into(),
+                    target_snapshot_hash: "0".into(),
+                    kind: "person".into(),
+                    changes: HashMap::from([(
+                        "birth_place".into(),
+                        GuestTicketFieldChange { old: None, next: "Berlin".into() },
+                    )]),
+                    new_entity: None,
+                    note: None,
+                    sender_name: None,
+                    sender_contact: None,
+                },
+            ],
+        };
+
+        let imp = import_guest_patch_input(&conn, &serde_json::to_string(&bundle).unwrap()).unwrap();
+        assert_eq!(imp.imported_count, 6);
+
+        for id in ["ticket_t-person", "ticket_t-spouse", "ticket_t-child", "ticket_t-parents", "ticket_t-note"] {
+            accept_proposal(&mut conn, id).unwrap();
+        }
+        let locked_err = accept_proposal(&mut conn, "ticket_t-locked").unwrap_err();
+        assert!(locked_err.contains("RESN: LOCKED"));
+
+        let bp: Option<String> = conn
+            .query_row("SELECT birth_place FROM individuals WHERE id = 'I1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bp.as_deref(), Some("Warendorf"));
+        let total_persons: i64 = conn
+            .query_row("SELECT COUNT(*) FROM individuals", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total_persons, 5);
     }
 }

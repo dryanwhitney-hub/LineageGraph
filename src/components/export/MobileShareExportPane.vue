@@ -16,9 +16,13 @@ import {
   computeTreeId,
   encryptLgviewPayload,
   generateStrongPassphrase,
+  normalizeCachePolicy,
+  type LgviewCachePolicy,
   type LgviewPayload,
 } from '../../viewer/shared/lgviewFormat';
 import { applyPrivacyFilter, type PrivacyLevel } from '../../viewer/shared/privacyFilter';
+import { computeViewerStatistics } from '../../viewer/shared/viewerStatistics';
+import { sha256Hex } from '../../viewer/shared/patchFormat';
 import ViewerApp from '../../viewer/ViewerApp.vue';
 
 interface RootAncestorConfig {
@@ -68,6 +72,14 @@ const customTitleEn = ref<string>('');
 const privacyLevel = ref<PrivacyLevel>(
   (localStorage.getItem('lineagegraph_share_privacy_level') as PrivacyLevel) || 'living_minimal'
 );
+const cachePolicy = ref<LgviewCachePolicy>(
+  normalizeCachePolicy(localStorage.getItem('lineagegraph_share_cache_policy'))
+);
+const expiresAtLocal = ref<string>(localStorage.getItem('lineagegraph_share_expires_at') || '');
+const eventModeLabel = ref<string>(localStorage.getItem('lineagegraph_share_event_label') || '');
+const enableKioskMode = ref<boolean>(localStorage.getItem('lineagegraph_share_kiosk_enabled') === '1');
+const kioskAdminPin = ref<string>('');
+const kioskTimeoutSec = ref<number>(Number(localStorage.getItem('lineagegraph_share_kiosk_timeout') || '180'));
 const exportPassword = ref<string>('');
 const showPassword = ref<boolean>(false);
 
@@ -195,6 +207,44 @@ async function confirmModalExport() {
   }
 }
 
+function buildDefaultEventExpiryLocal(daysAhead = 3): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T23:59`;
+}
+
+watch(cachePolicy, v => {
+  try { localStorage.setItem('lineagegraph_share_cache_policy', v); } catch {}
+  if (v === 'until_expiry') {
+    const parsed = expiresAtLocal.value ? Date.parse(expiresAtLocal.value) : NaN;
+    if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+      expiresAtLocal.value = buildDefaultEventExpiryLocal(3);
+    }
+  }
+});
+watch(expiresAtLocal, v => { try { localStorage.setItem('lineagegraph_share_expires_at', v); } catch {} });
+watch(eventModeLabel, v => { try { localStorage.setItem('lineagegraph_share_event_label', v); } catch {} });
+watch(enableKioskMode, v => { try { localStorage.setItem('lineagegraph_share_kiosk_enabled', v ? '1' : '0'); } catch {} });
+watch(kioskTimeoutSec, v => { try { localStorage.setItem('lineagegraph_share_kiosk_timeout', String(v)); } catch {} });
+
+function enableRecommendedEventMode() {
+  cachePolicy.value = 'until_expiry';
+  const parsed = expiresAtLocal.value ? Date.parse(expiresAtLocal.value) : NaN;
+  if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+    expiresAtLocal.value = buildDefaultEventExpiryLocal(3);
+  }
+}
+
+const resolvedExpiresAtIso = computed<string | undefined>(() => {
+  if (cachePolicy.value !== 'until_expiry') return undefined;
+  const raw = expiresAtLocal.value.trim();
+  if (!raw) return undefined;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return undefined;
+  return new Date(ms).toISOString();
+});
+
 watch(privacyLevel, v => { try { localStorage.setItem('lineagegraph_share_privacy_level', v); } catch {} });
 watch(creatorName, v => { try { localStorage.setItem('lineagegraph_export_creator_name', v); } catch {} });
 watch(creatorEmail, v => { try { localStorage.setItem('lineagegraph_export_creator_contact', v); } catch {} });
@@ -308,9 +358,22 @@ const previewPayload = computed<LgviewPayload | null>(() => {
       viewerBaseUrl: (viewerBaseUrl.value || DEFAULT_VIEWER_BASE_URL).trim(),
       backgroundImageDataUrl: backgroundImageDataUrl.value || undefined,
       backgroundImageOpacity: backgroundImageOpacity.value,
+      cachePolicy: cachePolicy.value,
+      expiresAtIso: resolvedExpiresAtIso.value,
+      eventModeLabel: eventModeLabel.value.trim() || undefined,
+      ...(enableKioskMode.value
+        ? {
+            kiosk: {
+              enabled: true,
+              adminPinHash: '',
+              inactivityTimeoutSec: kioskTimeoutSec.value,
+            },
+          }
+        : {}),
     },
     rootNode: priv.rootNode,
     branches: raw.branches,
+    statistics: computeViewerStatistics(priv.rootNode, raw.branches, privacyLevel.value),
   };
 });
 
@@ -373,15 +436,100 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(chunks.join(''));
 }
 
+function validateExportInputs(): boolean {
+  if (exportPassword.value.trim().length < 4) {
+    modalErrorMsg.value = t('export_share_password_required');
+    return false;
+  }
+  if (cachePolicy.value === 'until_expiry') {
+    const expIso = resolvedExpiresAtIso.value;
+    if (!expIso || Date.parse(expIso) <= Date.now()) {
+      modalErrorMsg.value = t('export_share_event_expiry_invalid');
+      return false;
+    }
+  }
+  if (enableKioskMode.value && kioskAdminPin.value.trim().length < 4) {
+    modalErrorMsg.value = t('export_share_kiosk_pin_required');
+    return false;
+  }
+  return true;
+}
+
+async function buildPayloadForExport(): Promise<LgviewPayload> {
+  const base = previewPayload.value!;
+  if (!enableKioskMode.value) return base;
+  const pinHash = await sha256Hex(kioskAdminPin.value.trim());
+  return {
+    ...base,
+    meta: {
+      ...base.meta,
+      kiosk: {
+        enabled: true,
+        adminPinHash: pinHash,
+        inactivityTimeoutSec: kioskTimeoutSec.value,
+      },
+    },
+  };
+}
+
+function buildWindowsKioskBat(): string {
+  return [
+    '@echo off',
+    'title LineageGraph Kiosk Server',
+    'set PORT=8787',
+    'set "ROOT=%~dp0"',
+    'echo Starting local LineageGraph Kiosk on http://127.0.0.1:%PORT%/ ...',
+    'echo Keep this window open while the Kiosk is running.',
+    'start "" "http://127.0.0.1:%PORT%/"',
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "$root = \'%ROOT%\'.TrimEnd(\'\\\'); $listener = New-Object System.Net.HttpListener; $listener.Prefixes.Add(\'http://127.0.0.1:%PORT%/\'); $listener.Start(); $mime = @{ \'.html\'=\'text/html; charset=utf-8\'; \'.js\'=\'application/javascript; charset=utf-8\'; \'.css\'=\'text/css; charset=utf-8\'; \'.json\'=\'application/json; charset=utf-8\'; \'.webmanifest\'=\'application/manifest+json\'; \'.png\'=\'image/png\'; \'.svg\'=\'image/svg+xml\'; \'.lgview\'=\'application/json; charset=utf-8\' }; try { while ($listener.IsListening) { $ctx = $listener.GetContext(); $rel = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart(\'/\')); if ([string]::IsNullOrEmpty($rel)) { $rel = \'index.html\' }; $full = [System.IO.Path]::GetFullPath((Join-Path $root $rel)); if (-not $full.StartsWith($root) -or -not (Test-Path $full -PathType Leaf)) { $ctx.Response.StatusCode = 404; $ctx.Response.Close(); continue }; $ext = [System.IO.Path]::GetExtension($full).ToLowerInvariant(); $ctx.Response.ContentType = if ($mime.ContainsKey($ext)) { $mime[$ext] } else { \'application/octet-stream\' }; $bytes = [System.IO.File]::ReadAllBytes($full); $ctx.Response.ContentLength64 = $bytes.Length; $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $ctx.Response.Close() } } finally { $listener.Stop() }"',
+    '',
+  ].join('\r\n');
+}
+
+function buildUnixKioskLauncher(): string {
+  return [
+    '#!/usr/bin/env bash',
+    'set -e',
+    'cd "$(dirname "$0")"',
+    'PORT=8787',
+    'URL="http://127.0.0.1:${PORT}/"',
+    'if command -v open >/dev/null 2>&1; then',
+    '  (sleep 1 && open "$URL") &',
+    'elif command -v xdg-open >/dev/null 2>&1; then',
+    '  (sleep 1 && xdg-open "$URL") &',
+    'fi',
+    'echo "LineageGraph Kiosk running at $URL (Ctrl+C to stop)"',
+    'exec python3 -m http.server "$PORT" --bind 127.0.0.1',
+    '',
+  ].join('\n');
+}
+
+function buildKioskReadme(): string {
+  return [
+    'LineageGraph Offline Browser-Kiosk',
+    '==================================',
+    '',
+    'Windows:',
+    '  1. Entpacken Sie dieses ZIP-Archiv in einen lokalen Ordner.',
+    '  2. Doppelklick auf Start-Kiosk.bat (kein Node.js/Python/Admin nötig).',
+    '  3. Druecken Sie im Browser F11 fuer den Vollbildmodus.',
+    '  4. Am Abend: Button "Tickets" -> Admin-PIN -> "Alle Tickets als .lgpatch speichern".',
+    '',
+    'macOS / Linux:',
+    '  1. ZIP entpacken und Start-Kiosk.command ausfuehren (chmod +x Start-Kiosk.command).',
+    '  2. Browser im Vollbild starten und am Abend alle Tickets als .lgpatch sichern.',
+    '',
+    'Hinweis: WebCrypto & IndexedDB benoetigen eine lokale HTTP-Adresse (127.0.0.1).',
+    '',
+  ].join('\r\n');
+}
+
 async function saveLgviewFile() {
   statusMsg.value = '';
   errorMsg.value = '';
   modalErrorMsg.value = '';
   if (!previewPayload.value) return;
-  if (exportPassword.value.trim().length < 4) {
-    modalErrorMsg.value = t('export_share_password_required');
-    return;
-  }
+  if (!validateExportInputs()) return;
 
   isExporting.value = true;
   try {
@@ -393,7 +541,8 @@ async function saveLgviewFile() {
     });
     if (!filePath) return;
 
-    const envelope = await encryptLgviewPayload(previewPayload.value, exportPassword.value);
+    const payloadToEncrypt = await buildPayloadForExport();
+    const envelope = await encryptLgviewPayload(payloadToEncrypt, exportPassword.value);
     await invoke('save_design_file', {
       filePath,
       content: JSON.stringify(envelope),
@@ -414,10 +563,7 @@ async function saveWebPackageZip() {
   errorMsg.value = '';
   modalErrorMsg.value = '';
   if (!previewPayload.value) return;
-  if (exportPassword.value.trim().length < 4) {
-    modalErrorMsg.value = t('export_share_password_required');
-    return;
-  }
+  if (!validateExportInputs()) return;
 
   isExporting.value = true;
   try {
@@ -429,7 +575,7 @@ async function saveWebPackageZip() {
     });
     if (!filePath) return;
 
-    const payload = previewPayload.value;
+    const payload = await buildPayloadForExport();
     const pwd = exportPassword.value;
 
     const [envelope, bundleFiles] = await Promise.all([
@@ -462,9 +608,33 @@ async function saveWebPackageZip() {
       })(),
     ]);
 
+    const finalBundleFiles = enableKioskMode.value
+      ? bundleFiles.map(f => {
+          if (f.path === 'index.html' && typeof f.text === 'string') {
+            return {
+              ...f,
+              text: f.text.replace(
+                '</head>',
+                '    <script src="./kiosk-data.js"></' + 'script>\n  </head>'
+              ),
+            };
+          }
+          return f;
+        })
+      : bundleFiles;
+
+    const envelopeJson = JSON.stringify(envelope);
     const zipFiles: Array<{ path: string; text?: string; data_base64?: string }> = [
-      ...bundleFiles,
-      { path: 'tree.lgview', text: JSON.stringify(envelope) },
+      ...finalBundleFiles,
+      { path: 'tree.lgview', text: envelopeJson },
+      ...(enableKioskMode.value
+        ? [
+            { path: 'kiosk-data.js', text: `window.__LG_EMBEDDED_ENVELOPE__ = ${envelopeJson};\n` },
+            { path: 'Start-Kiosk.bat', text: buildWindowsKioskBat() },
+            { path: 'Start-Kiosk.command', text: buildUnixKioskLauncher() },
+            { path: 'KIOSK-README.txt', text: buildKioskReadme() },
+          ]
+        : []),
     ];
 
     await invoke('export_web_viewer_zip', {
@@ -600,6 +770,87 @@ async function copyWhatsAppGuideText() {
               </ul>
             </details>
           </div>
+        </div>
+
+        <!-- 2b. Event Deployment & Offline Cache Policy -->
+        <div v-if="selectedRootPerson" class="share-section">
+          <label class="share-section-label">⏱️ {{ t('export_share_event_section_title') }}</label>
+
+          <div class="form-row">
+            <label>{{ t('export_share_cache_policy_label') }}</label>
+            <select v-model="cachePolicy" class="share-input">
+              <option value="persistent">{{ t('export_share_cache_policy_persistent') }}</option>
+              <option value="until_expiry">{{ t('export_share_cache_policy_until_expiry') }}</option>
+              <option value="ram_only">{{ t('export_share_cache_policy_ram_only') }}</option>
+            </select>
+          </div>
+
+          <div v-if="privacyLevel === 'full' && cachePolicy === 'persistent'" class="event-recommend-box">
+            <p class="hint-text medium">⚠️ {{ t('export_share_event_recommend_full') }}</p>
+            <button type="button" class="btn-mini" @click="enableRecommendedEventMode">
+              ⏱️ {{ t('export_share_event_enable_btn') }}
+            </button>
+          </div>
+
+          <template v-if="cachePolicy === 'until_expiry'">
+            <div class="form-row">
+              <label>{{ t('export_share_event_expiry_label') }}</label>
+              <input v-model="expiresAtLocal" type="datetime-local" class="share-input" />
+            </div>
+            <div class="form-row">
+              <label>{{ t('export_share_event_label_label') }}</label>
+              <input
+                v-model="eventModeLabel"
+                type="text"
+                class="share-input"
+                :placeholder="t('export_share_event_label_placeholder')"
+              />
+            </div>
+            <p class="hint-text ok">✓ {{ t('export_share_cache_policy_until_expiry_hint') }}</p>
+          </template>
+
+          <template v-else-if="cachePolicy === 'ram_only'">
+            <div class="form-row">
+              <label>{{ t('export_share_event_label_label') }}</label>
+              <input
+                v-model="eventModeLabel"
+                type="text"
+                class="share-input"
+                :placeholder="t('export_share_event_label_placeholder')"
+              />
+            </div>
+            <p class="hint-text">🔒 {{ t('export_share_cache_policy_ram_only_hint') }}</p>
+          </template>
+        </div>
+
+        <!-- 2c. Offline Browser-Kiosk Mode -->
+        <div v-if="selectedRootPerson" class="share-section">
+          <label class="checkbox-row">
+            <input type="checkbox" v-model="enableKioskMode" />
+            <span class="share-section-label">🖥️ {{ t('export_share_kiosk_toggle') }}</span>
+          </label>
+          <template v-if="enableKioskMode">
+            <div class="form-row">
+              <label>{{ t('export_share_kiosk_pin_label') }}</label>
+              <input
+                v-model="kioskAdminPin"
+                type="password"
+                class="share-input"
+                :placeholder="t('export_share_kiosk_pin_placeholder')"
+                autocomplete="new-password"
+              />
+            </div>
+            <div class="form-row">
+              <label>{{ t('export_share_kiosk_timeout_label') }}</label>
+              <select v-model.number="kioskTimeoutSec" class="share-input">
+                <option :value="0">{{ t('export_share_kiosk_timeout_off') }}</option>
+                <option :value="120">2 min (120 s)</option>
+                <option :value="180">3 min (180 s)</option>
+                <option :value="300">5 min (300 s)</option>
+              </select>
+            </div>
+            <p class="hint-text ok">✓ {{ t('export_share_kiosk_hint') }}</p>
+          </template>
         </div>
 
         <!-- 3. Titles & Optional Background Image (directly affect live preview) -->
@@ -1459,5 +1710,19 @@ async function copyWhatsAppGuideText() {
   background: #ffffff;
   color: #1d4ed8;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.event-recommend-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.event-recommend-box .hint-text {
+  margin: 0;
 }
 </style>

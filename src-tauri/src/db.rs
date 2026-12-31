@@ -285,6 +285,7 @@ fn setup_schema(conn: Connection) -> Result<Connection> {
             bg_config_json TEXT,
             placement_settings_json TEXT NOT NULL DEFAULT '{}',
             known_person_ids_json TEXT NOT NULL DEFAULT '[]',
+            show_master_root_tree INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             FOREIGN KEY(root_person_id) REFERENCES individuals(id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -683,6 +684,12 @@ pub fn ensure_design_v3_schema(conn: &Connection) -> Result<()> {
     if !doc_cols.contains("known_person_ids_json") {
         conn.execute(
             "ALTER TABLE design_documents ADD COLUMN known_person_ids_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+    if !doc_cols.contains("show_master_root_tree") {
+        conn.execute(
+            "ALTER TABLE design_documents ADD COLUMN show_master_root_tree INTEGER NOT NULL DEFAULT 1",
             [],
         )?;
     }

@@ -212,6 +212,17 @@ const selectedCard = computed<ScenePersonCard | null>(() => {
   const sg = scene.value;
   const pid = selectedPersonId.value;
   if (!sg || !pid) return null;
+  if (selectedGroupKey.value) {
+    const byGroup = sg.cards.find(
+      c => c.personId === pid && c.groupKey === selectedGroupKey.value
+    );
+    if (byGroup) return byGroup;
+  }
+  const activeId = activeDoc.value?.id;
+  if (activeId) {
+    const inActive = sg.cards.find(c => c.personId === pid && c.ownerDocumentId === activeId);
+    if (inActive) return inActive;
+  }
   return sg.cards.find(c => c.personId === pid) || null;
 });
 
@@ -2306,15 +2317,29 @@ function onMountExistingChange(ev: Event) {
             <button
               type="button"
               class="f-btn"
-              :title="t('design_tt_subtree_display_mode')"
-              @click="
-                store.setSubtreeDisplayMode(
-                  selectedCard.personId,
-                  selectedMountRule.displayMode === 'inline' ? 'capsule' : 'inline'
-                )
-              "
+              :class="{ active: selectedMountRule.displayMode === 'inline' }"
+              :title="t('design_tafel_mode_inline')"
+              @click="store.setSubtreeDisplayMode(selectedCard.personId, 'inline')"
             >
-              {{ selectedMountRule.displayMode === 'inline' ? '📁 Als Kapsel' : '🌿 Inline' }}
+              🌿 Inline
+            </button>
+            <button
+              type="button"
+              class="f-btn"
+              :class="{ active: selectedMountRule.displayMode === 'capsule' }"
+              :title="t('design_tt_subtree_display_mode')"
+              @click="store.setSubtreeDisplayMode(selectedCard.personId, 'capsule')"
+            >
+              📁 Kapsel
+            </button>
+            <button
+              type="button"
+              class="f-btn"
+              :class="{ active: selectedMountRule.displayMode === 'detached_panel' }"
+              :title="t('design_tafel_mode_panel')"
+              @click="store.setSubtreeDisplayMode(selectedCard.personId, 'detached_panel')"
+            >
+              🧩 {{ t('design_tafel_short_label') }}
             </button>
             <button
               v-if="!resolvedBranchByAnchorId?.has(selectedCard.personId) && selectedCard.personId !== store.effectiveRootId.value"

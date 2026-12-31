@@ -57,6 +57,34 @@ export function readDeepLinkHenryCode(): string | null {
   return parseQrHenryCode(window.location.hash || window.location.search || '');
 }
 
+/**
+ * Removes `#rel=...` (or `?rel=...`) from the URL bar after handling a scan so a
+ * browser reload does not re-open the last kinship card, while new camera scans
+ * still fire `hashchange`.
+ */
+export function clearDeepLinkUrlHash(): void {
+  if (typeof window === 'undefined' || typeof window.history?.replaceState !== 'function') {
+    return;
+  }
+  try {
+    const url = new URL(window.location.href);
+    let changed = false;
+    if (/(?:^|[#&])rel=/i.test(url.hash)) {
+      url.hash = '';
+      changed = true;
+    }
+    if (url.searchParams.has('rel')) {
+      url.searchParams.delete('rel');
+      changed = true;
+    }
+    if (changed) {
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // ignore restricted history API environments
+  }
+}
+
 interface NativeBarcodeDetector {
   detect(source: HTMLVideoElement | HTMLCanvasElement): Promise<Array<{ rawValue?: string }>>;
 }

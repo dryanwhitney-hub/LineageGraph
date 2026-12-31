@@ -5,7 +5,7 @@ export type GrowthDirection = 'bottom_up' | 'top_down';
 export type LineagePolicy = 'patrilinear' | 'matrilinear' | 'oldest_branch';
 export type RoutingStyle = 'orthogonal_bus' | 'organic_bezier';
 export type CardDensityProfile = 'detail' | 'standard' | 'compact_years' | 'narrow';
-export type SubtreeDisplayMode = 'inline' | 'capsule';
+export type SubtreeDisplayMode = 'inline' | 'capsule' | 'detached_panel';
 export type LayoutMode = 'hierarchical_bands' | 'flexible_hierarchy' | 'shape_packed';
 export type CardScaleHarmonizationMode = 'locked_uniform' | 'bounded_ratio' | 'independent_fit';
 export type ReviewReason = 'incremental_insert' | 'gedcom_merge' | 'manual';
@@ -113,6 +113,8 @@ export interface PlacementSettings {
   edgeLineSpacingPx?: number;
   solvedOriginX?: number | null;
   solvedTopY?: number | null;
+  showPanelQrCodes?: boolean;
+  panelQrBaseUrl?: string;
 }
 
 export const DEFAULT_PLACEMENT_SETTINGS: PlacementSettings = {
@@ -133,6 +135,7 @@ export const DEFAULT_PLACEMENT_SETTINGS: PlacementSettings = {
   bridgeStyle: 'arc',
   edgeObstaclePaddingPx: 12,
   edgeLineSpacingPx: 8,
+  showPanelQrCodes: false,
 };
 
 export function createDefaultPlacementSettings(): PlacementSettings {
@@ -215,6 +218,7 @@ export interface DesignDocumentModel {
   bgConfig: DesignBackgroundConfig;
   placementSettings: PlacementSettings;
   knownPersonIds: string[];
+  showMasterRootTree?: boolean;
   targetZones: DesignTargetZone[];
   createdAt: string;
   updatedAt: string;
@@ -343,6 +347,11 @@ export interface SceneSubtreeFrame {
   targetZoneId?: string | null;
   obbCornersWorld: [[number, number], [number, number], [number, number], [number, number]];
   worldAabb: WorldAabb;
+  accentColor?: string;
+  branchShortCode?: string;
+  anchorHenryCode?: string;
+  panelQrUrl?: string;
+  panelQrSvg?: string;
 }
 
 export interface SceneTargetZone {
@@ -425,6 +434,7 @@ export interface ScenePersonCard {
     personCount: number;
     generationSpan: number;
     anchorPersonId: string;
+    isDetachedPanel?: boolean;
   };
 }
 

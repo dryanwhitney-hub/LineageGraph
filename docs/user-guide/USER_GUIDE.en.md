@@ -43,6 +43,7 @@ This guide walks you step by step through every feature of the application. Line
     - [2.4.6 Hierarchical Master and Subtree Layouts (Branch Designs)](#246-hierarchical-master-and-subtree-layouts-branch-designs)
     - [2.4.7 Target Zones, Auto-Placement & Reviews](#247-target-zones-auto-placement--reviews)
     - [2.4.8 Fine-Tuning: Waypoints, Levels, Docking & Harmonization](#248-fine-tuning-waypoints-levels-docking--harmonization)
+    - [2.4.9 Poster Board Composer: Multi-Stem Wall Posters & Stem Panels](#249-poster-board-composer-multi-stem-wall-posters--stem-panels)
   - [2.5 GEDCOM Import & 3-Way Data Reconciliation](#25-gedcom-import--3-way-data-reconciliation)
     - [2.5.1 Importing GEDCOM Files: New Project vs. Replace](#251-importing-gedcom-files-new-project-vs-replace)
     - [2.5.2 The Smart Reconciliation Wizard (Staging & Matching)](#252-the-smart-reconciliation-wizard-staging--matching)
@@ -59,6 +60,8 @@ This guide walks you step by step through every feature of the application. Line
       - [2.6.5.2 Using the .lgview File (iOS, Android & Desktop)](#2652-using-the-lgview-file-ios-android--desktop)
       - [2.6.5.3 Using the Static Web Package (.zip) for Self-Hosting](#2653-using-the-static-web-package-zip-for-self-hosting)
       - [2.6.5.4 All PWA Viewer Features (My Start, Relationship Finder & QR Scanner)](#2654-all-pwa-viewer-features-my-start-relationship-finder--qr-scanner)
+      - [2.6.5.5 Browser Kiosk, Update Tickets (.lgpatch) & Batch Import into Review Inbox](#2655-browser-kiosk-update-tickets-lgpatch--batch-import-into-review-inbox)
+    - [2.6.6 Event & Printables (QR Name Badges, Table Tents, Correction Cards & Research Gap Poster)](#266-event--printables-qr-name-badges-table-tents-correction-cards--research-gap-poster)
   - [2.7 Research Assistant & Gap Finder](#27-research-assistant--gap-finder)
     - [2.7.1 Automatic Gap Detection & Genealogical Heuristics](#271-automatic-gap-detection--genealogical-heuristics)
     - [2.7.2 Contextual Research Recommendations & Configurable Online Archive Search](#272-contextual-research-recommendations--configurable-online-archive-search)
@@ -706,6 +709,20 @@ Provides precision controls over connector lines, generation levels, sibling gro
 #### What is the result?
 You obtain a clean, hand-tuned chart whose manual refinements stay preserved across future recalculations when pinned.
 
+### 2.4.9 Poster Board Composer: Multi-Stem Wall Posters & Stem Panels
+
+#### What does it do?
+The **Poster Board Composer** lets you assemble large multi-branch family trees onto a single printable wall poster (e.g., A0). Alongside **Inline** and **Capsule**, any mounted subtree can be displayed as an independent **Stem Panel (`detached_panel`)** with zero cross-poster connector lines.
+
+#### How do I use it?
+1. Offload the desired stems via **`🌿 Branches`** or directly from a person card.
+2. Open **`🧩 Board Composer`** in the master toolbar:
+   * Click **`🧩 Convert all stems to panels`** (or switch individual branches with the **`🧩 Panel`** button). The master overview displays a crisp blue **STEM PANEL** reference capsule while the full branch renders in its own framed card with branch color accent.
+   * Optionally disable **Show master overview tree** to print only the stem panels side by side.
+   * Enable **Print QR anchors on stem panels** to embed offline vector SVG QR codes (`#rel=<Henry-Code>`) in each panel header (URL synced with *Share & Mobile*).
+   * Click **`📐 Arrange panels in grid (Auto-Grid)`** to pack all unpinned panels into a balanced, collision-free grid.
+3. Export the entire poster via **`🖨️ Graphics Export`** as SVG, PDF, PNG, or JPG.
+
 ---
 
 ## 2.5 GEDCOM Import & 3-Way Data Reconciliation
@@ -974,8 +991,13 @@ The UI separates **preview-relevant settings** (left sidebar, live WYSIWYG previ
    * **Living minimal *(Recommended)*:** Individuals without a death entry who are under 100 years old (or estimated living) appear with **given name and surname only**—exact birth/baptism dates, places, occupations, and notes are stripped.
    * **Living anonymized:** Living persons appear as *"Living Person"* without personal details.
    * **Full:** Exports all data unchanged (with an explicit warning showing how many potentially living persons remain unprotected — recommended only for immediate family).
-4. **Titles & Optional Background Image:** Adjust German/English titles and optionally add a background image (e.g., family crest) with an opacity slider.
-5. **Inspect Live Preview:** Test the interactive PWA Viewer live on the right in **Desktop** or **Mobile** mode (portrait & landscape)—including branch colors, click behavior, search, *My Start*, and *Relationship Finder*.
+4. **Event Deployment & Expiration *(optional, e.g. for family reunions)*:**
+   * **Standard (persistent offline storage):** Recommended for long-term `minimal` or `anonymized` exports.
+   * **Event mode with expiration date (`until_expiry`):** Ideal when temporarily sharing the full dataset during a reunion. Key and tree stay cached locally until the chosen timestamp (so external QR camera scans work without re-entering the password) and are automatically purged from `IndexedDB` and Service Worker cache afterwards. The non-PII *My Start* anchor is preserved.
+   * **Strict RAM-Only mode (`ram_only`):** Stores neither the tree nor the key in browser storage or the Service Worker cache. Closing the tab discards everything immediately; external QR camera scans prompt for the password again.
+   * *Tamper resistance:* Both expiration timestamp and storage mode are stored in the header **and** encrypted inside `payload.meta`.
+5. **Titles & Optional Background Image:** Adjust German/English titles and optionally add a background image (e.g., family crest) with an opacity slider.
+6. **Inspect Live Preview:** Test the interactive PWA Viewer live on the right in **Desktop** or **Mobile** mode (portrait & landscape)—including branch colors, click behavior, search, *My Start*, and *Relationship Finder*.
 
 ##### Stage 2: Encrypt & Save in the Export Modal
 6. Click **🔒 Save Encrypted `.lgview` File** or **🌐 Save Static Web Package (`.zip`)** to open the **Export Modal**:
@@ -1039,12 +1061,38 @@ If you have webspace, GitHub Pages, Cloudflare Pages, or Netlify and want a **1-
   * Marks your own node with a star (`★`). Whenever the viewer opens, it automatically focuses on this entry showing **one (1) parent generation and one (1) descendant generation** (where available), and displays an instant **relationship banner** in the details drawer when selecting any other person.
 * **🔗 Relationship Finder:**
   * Computes the shortest relationship path between any two persons (default: *Me* ↔ selected person), each selected via a **single combined search-and-display combobox** (live suggestions, `✕` clear, and `⇅` swap), identifies the **common ancestor** and localized kinship label (e.g., *2nd cousin*, *Great-aunt*), and can **highlight the full path in the tree**.
-* **📷 2D QR Code Scanner & Open QR Format (Family Reunions):**
-  * Tap **📷 Scan QR** (or use the native iPhone/Android camera app) to scan a 2D QR code (e.g., on a name badge) and immediately launch the **Relationship Finder** to that person. Uses native hardware-accelerated `BarcodeDetector` on Android Chrome/Edge and built-in `jsQR` on iOS Safari/Firefox—fully functional **offline**.
+* **📷 2D QR Code Scanner & 2-Stage Workflow (Family Reunions):**
+  * Tap **📷 Scan QR** (or use the native iPhone/Android camera app) to scan a 2D QR code (e.g., on a name badge). Uses native hardware-accelerated `BarcodeDetector` on Android Chrome/Edge and built-in `jsQR` on iOS Safari/Firefox—fully functional **offline**.
+  * **1st scan (own badge, before *My Start* is set):** Focuses the person and displays a compact onboarding banner *“Are you [Name]?”* → 1 tap **“Yes, save as My Start”**.
+  * **Subsequent scans (another guest's badge):** Instantly opens the **“How are we related?”** card showing the kinship label, common ancestor, and 1-tap buttons for **“Highlight path in tree”**, **“Person details”**, and **“Scan next QR”** (including married-in partner codes such as `11-1`). The handled URL hash is cleared cleanly so reloading does not re-open the previous scan card.
   * **Open Deterministic Format:** Every QR code is strictly concatenated from the static base URL and the Henry code: **`<Base-URL>#rel=<Henry-Code>`** (e.g., `https://dryanwhitney-hub.github.io/LineageGraph/viewer/#rel=123`). Any external tool (mail merge, Excel, LaTeX, label printer) can generate compatible QR codes simply by concatenating those two parts.
   * *Roadmap note:* Direct export of print-ready **Name Badges & QR Sheets** from within LineageGraph is planned for a future release (indicated in the Export module).
+* **📊 Statistics & Facts (Mobile & Big Screen):**
+  * Displays key KPIs (**Persons**, **Families**, **Generations**, **Peak Year**), an interactive D3 area chart **“Living Relatives Over Time”**, a color-coded **branch comparison** (click any branch to jump straight into the tree), **records** (oldest ages & largest families), and Top-10 lists for **given names**, **surnames**, and **places**.
+  * *Privacy guarantee:* All statistics are computed strictly from the already privacy-filtered tree—under `minimal` or `anonymized`, no protected dates, ages, or places of living relatives are included.
 * **💬 Serverless Hybrid Feedback (*Report Correction / Addition*):**
-  * A 4-tab modal (*Personal Data* with automatic `Old → New` diff, *Partner*, *Add Child*, *General*) lets relatives submit updates via **WhatsApp (`wa.me`)**, **Email (`mailto:`)**, or **Copy Text** for any messenger or webmail client.
+  * A 5-tab modal (*Personal Data* with automatic `Old → New` diff, *Partner*, *Add Child*, *Parents / Gap*, *General*) lets relatives submit updates via **WhatsApp (`wa.me`)**, **Email (`mailto:`)**, **Copy Text** (each embedding a machine-readable `LGPATCH1` block), or as a standalone **`.lgpatch` file**.
+
+#### 2.6.5.5 Browser Kiosk, Update Tickets (`.lgpatch`) & Batch Import into Review Inbox
+* **Offline Browser Kiosk for On-Site Displays:** Enable **Browser Kiosk Mode** inside the **Share & Mobile** tab together with an **Admin PIN** and **inactivity timeout**. The exported web package (`.zip`) bundles zero-install local launchers (**`Start-Kiosk.bat`** for Windows & **`Start-Kiosk.command`** for macOS/Linux) that serve the viewer locally on `http://127.0.0.1:8787/` (press `F11` for fullscreen).
+* **Local Update Tickets Instead of Live Editing:** Guests submit suggestions via all 5 ticket types (*Person Data*, *Partner*, *Add Child*, *Parents / Gap*, *Note*), stored locally in the browser queue. The **Next Guest** button and inactivity countdown reset the screen cleanly.
+* **PIN-Protected Bundle Export:** Click **`🎫 Tickets`** and enter the Admin PIN to export the entire queue as **`kiosk-tickets-YYYY-MM-DD.lgpatch`**.
+* **Batch Import into the Review Inbox:** Open the always-accessible **`📥 Inbox`** button in the desktop toolbar to import `.lgpatch` files or pasted WhatsApp/email messages containing `LGPATCH1` blocks (deduplicated automatically). Filter under **`Guest Tickets`**, inspect the side-by-side DB diff, and accept or reject with strict **`RESN: LOCKED`** protection.
+
+### 2.6.6 Event & Printables (QR Name Badges, Table Tents, Correction Cards & Research Gap Poster)
+
+#### What does it do?
+The **🎉 Event & Printables** tab in the Export Center creates print-ready **A4/A3 HTML sheets** and an **Excel/Canva CSV** with crisp offline vector QR codes (no external services required):
+1. **QR Name Badges:** Personalized branch-colored badges with individual `#rel=<Henry-Code>` QR codes (including married-in partners and automatic implex deduplication), optional blank guest cards with the general Event QR, and CSV registration-list matching.
+2. **Table Tents (A5 / A6 folded):** Double-sided tents with event title, large Event-PWA QR code, 3-step scan instructions (*Scan your own badge → Scan other guests → Report updates*), and an optional printed event password (never saved persistently).
+3. **Correction Cards (4 per A4 landscape):** A6 dropbox slips with checkboxes matching the **5 ticket types** (*Person data*, *Spouse / Partner*, *Add child*, *Parents / Gap*, *Note*).
+4. **Research Gap Poster (A3 / A4):** Pulls open prioritized research gaps grouped by type with branch colors, Henry codes, clear prompts, and write-in space for collaborative gathering.
+
+#### How do I use it?
+1. Open **Export** → **`🎉 Event & Printables`**.
+2. Choose the document type on the left, review **Event Title**, **Root Ancestor**, and **Viewer Base URL** (synced with *Share & Mobile*).
+3. For **Name Badges**, filter by **potentially living**, **branch**, **generation**, and **married-in partners**, or click **`📥 Match registration CSV`** to auto-select registered guests (showing ambiguous or unmatched rows).
+4. Review the live preview on the right and click **`🖨️ Print / Save PDF`**, **`💾 Save Print HTML`**, or (for badges) **`💾 Save CSV (Excel / Canva)`**.
 
 ---
 

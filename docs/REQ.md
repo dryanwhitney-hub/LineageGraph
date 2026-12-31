@@ -64,6 +64,7 @@ graph TD
     CAT_DSG --> REQ_DSG_007["REQ-DSG-007: Encrypted Project Export/Import"]:::req
     CAT_DSG --> REQ_DSG_008["REQ-DSG-008: Zero-PII AI Layout Exchange (.lgai.json)"]:::req
     CAT_DSG --> REQ_DSG_009["REQ-DSG-009: Strictly Local Direct AI Execution (127.0.0.1)"]:::req
+    CAT_DSG --> REQ_DSG_010["REQ-DSG-010: Poster Board Composer (Detached Stem Panels & QR Anchors)"]:::req
 
     CAT_IMP --> REQ_IMP_001["REQ-IMP-001: Atomic GEDCOM Full Import"]:::req
     CAT_IMP --> REQ_IMP_002["REQ-IMP-002: GEDCOM Staging & Matching"]:::req
@@ -75,6 +76,7 @@ graph TD
     CAT_EXP --> REQ_EXP_004["REQ-EXP-004: High-Res Image/Vector Export"]:::req
     CAT_EXP --> REQ_EXP_005["REQ-EXP-005: 2+1 LaTeX Chronicle & Book Sync"]:::req
     CAT_EXP --> REQ_EXP_006["REQ-EXP-006: Zero-Knowledge PWA Sharing (.lgview & Web ZIP)"]:::req
+    CAT_EXP --> REQ_EXP_008["REQ-EXP-008: Offline Browser-Kiosk, .lgpatch Tickets & Staging Importer"]:::req
 
     CAT_RES --> REQ_RES_001["REQ-RES-001: Rule-Based Gap Detection"]:::req
     CAT_RES --> REQ_RES_002["REQ-RES-002: Contextual Research Links"]:::req
@@ -430,6 +432,17 @@ graph TD
   4. **Direct Prompt Execution, Vision Wireframe PNG & Auto-Validation:** Unlocks a prompt card in the Design Studio `zones` tab (**✨ Layout & AI**) only when Ollama and a model are ready; for Vision-capable models (detected via the curated catalog or Ollama `POST /api/show`), optionally attaches a strictly validated Zero-PII wireframe PNG (`data:image/png;base64,...`, `<= 6 MB`) with automatic text-only fallback on Vision errors; runs up to 3 iterations of the native Rust contour/tree-silhouette optimizer validated through `design_ai_bridge`, respects `isPinned` elements, and creates an Undo snapshot before applying.
 - **Technical Specification:** See [SPEC-DSG-009 in SPEC.md](./SPEC.md#spec-dsg-009---req-dsg-009)
 
+#### REQ-DSG-010: Poster Board Composer ("Tafel-Composer" — Detached Stem Panels, Master Overview Toggle & QR Anchors)
+- **Title & Summary:** Extends Design Studio with a multi-stem poster composition mode (`SubtreeDisplayMode = 'detached_panel'`), a toggleable master overview tree (`show_master_root_tree`), independent panel layouts with zero cross-poster edges, optional offline SVG QR anchors (`#rel=<Henry-Code>`), a 1-click Auto-Grid arrangement, and single-file poster export (SVG/PNG/JPG/PDF).
+- **Business Value:** Enables genealogists to arrange large trees (~1,800 individuals across multiple branches) on a single printable A0/wall poster with crisp QR anchors linking straight into each branch in the mobile PWA viewer.
+- **Acceptance Criteria & Business Rules:**
+  1. **`detached_panel` Display Mode:** Branch anchors render simultaneously as compact blue reference capsules in the master overview tree (when visible) AND as independent framed stem panels with zero cross-poster connector lines.
+  2. **Master Overview Toggle & Legacy Compatibility:** `show_master_root_tree` persists in SQLite (`design_documents`, default `1`) and `.lgproj` exports; legacy files lacking the field deserialize cleanly to `true`.
+  3. **Scoped Identity & Independent Levels:** Cards and groups use scoped keys (`ownerDocumentId::personId`, `subDocumentId::groupKey`), so anchor capsules and detached panel root cards never collide, and each panel computes independent level bands.
+  4. **Offline QR Anchors & Auto-Grid:** Optionally renders crisp inline vector SVG QR codes (`#rel=<Henry-Code>`) on panel headers (URL synced with *Share & Mobile*) and arranges all unpinned detached panels into a balanced collision-free multi-column grid with 1 click.
+  5. **Unified Poster Export:** SVG/PNG/JPG/PDF exports render detached panel frames, branch accents, headers, and nested scannable vector QR codes cleanly.
+- **Technical Specification:** See [SPEC-DSG-010 in SPEC.md](./SPEC.md#spec-dsg-010---req-dsg-010)
+
 ---
 
 ### 2.6 Import & Differential Data Reconciliation (IMP)
@@ -517,8 +530,33 @@ graph TD
   2. **Configurable Privacy Levels for Living Persons:** Export UI offers 3 levels (`living_minimal` [default], `living_redacted`, `full`) with a live counter of protected living individuals (< 100 years without death entry). Creator metadata (name, optional mobile/messenger number, optional email, viewer base URL) is stored encrypted inside `.lgview` `payload.meta`, never as URL query parameters.
   3. **2-Stage Export UX & Neutral Distribution:** Preview-affecting settings (root ancestor, privacy level, titles, optional background image + opacity) live in the left sidebar alongside the live interactive preview; password and creator/contact details appear in a dedicated Export Modal upon saving `.lgview` or `.zip`. Labels and copyable sharing instructions remain channel-neutral (messenger, email, cloud).
   4. **Offline PWA, Multi-Tree Storage & Android/iOS Compatibility:** Service Worker caches the Viewer shell for offline usage; `IndexedDB` stores multiple separate `.lgview` trees isolated by `treeId`; Android `manifest.webmanifest` registers `share_target` and avoids restrictive file-picker MIME filters; static `.zip` bundles auto-load `./tree.lgview` via relative paths for multi-folder self-hosting.
-  5. **Tree UX, My Start, Relationship Finder, 2D QR Scanner & Hybrid Feedback:** Default view expands only the root ancestor + 1 descendant generation; branch colors apply to connector lines, dots, and branch anchors; outgoing connectors anchor cleanly to the right of names; clicking a name selects and expands collapsed children while only clicking the left dot collapses. Includes *My Start*, *Relationship Finder* (LCA + localized kinship labels + visual path highlight), *2D QR Code Scanner* (deterministic open format `<Base-URL>#rel=<Henry-Code>`, Android `BarcodeDetector` + iOS `jsQR`, deep-link support, plus roadmap notice for future Name Badges & QR Sheets), and serverless hybrid feedback (`wa.me`, `mailto:`, clipboard).
+  5. **Tree UX, My Start, Relationship Finder, 2-Stage QR Scanner & Hybrid Feedback:** Default view expands only the root ancestor + 1 descendant generation; branch colors apply to connector lines, dots, and branch anchors; outgoing connectors anchor cleanly to the right of names; clicking a name selects and expands collapsed children while only clicking the left dot collapses. Includes *My Start*, *Relationship Finder* (LCA + localized kinship labels + visual path highlight), **2-stage *2D QR Code Scanner*** (deterministic open format `<Base-URL>#rel=<Henry-Code>`, Android `BarcodeDetector` + iOS `jsQR`, deep-link URL hash hygiene; 1st scan without *My Start* prompts 1-tap *Save as My Start*, subsequent scans of other guests—including married-in partner codes—immediately display the *How are we related?* card with 1-tap path highlight, details, and *Scan next QR*), and serverless hybrid feedback (`wa.me`, `mailto:`, clipboard).
+  6. **Event Deployment, Expiration (`expiresAtIso`) & RAM-Only Mode:** Exports support three configurable storage policies (`persistent` [default], `until_expiry` with ISO expiration timestamp and optional `eventModeLabel`, and strict `ram_only`). Both `until_expiry` and `ram_only` are encrypted inside `payload.meta` (so header edits cannot bypass enforcement) and mirrored on the envelope header for pre-decrypt checks. Expired records and `CryptoKey` entries are automatically purged from `IndexedDB` and hosted Service Worker cache (while keeping the non-PII `myHenryCode` anchor across re-deploys); `ram_only` skips `IndexedDB` and SW caching entirely.
+  7. **Privacy-Safe Statistics & Facts Dashboard:** Viewer exports embed precomputed, GDPR-safe statistics derived strictly from the privacy-filtered tree (`totalPersons`, `totalFamilies`, `maxGenerations`, living relatives timeline + peak year, branch comparison bars with click-to-jump, Top-5 oldest persons and largest families, and Top-10 given names, surnames & places). Under `living_minimal`/`living_redacted`, no living dates, ages, or places ever leak into statistics.
 - **Technical Specification:** See [SPEC-EXP-006 in SPEC.md](./SPEC.md#spec-exp-006---req-exp-006)
+
+#### REQ-EXP-007: Event & Printables Export Module (QR Name Badges, Table Tents, Correction Cards & Gap Poster)
+- **Title & Summary:** Dedicated export tab producing print-ready A4/A3 HTML sheets and Excel/Canva CSV exports with offline inline vector SVG QR codes (`qrcode`, MIT): personalized guest QR name badges (`#rel=<Henry-Code>` + branch color), foldable table tents, dropbox correction cards aligned with the 5 update ticket types, and a prioritized research gap poster.
+- **Business Value:** Connects physical reunion materials seamlessly with the digital PWA viewer and post-event review inbox so ~300 guests can discover kinship instantaneously with zero external SaaS or printing-service dependencies.
+- **Acceptance Criteria & Business Rules:**
+  1. **Offline Vector QR Generation:** Uses the local MIT-licensed `qrcode` package to generate crisp single-`<path>` inline `<svg>` QR codes with zero network calls or external APIs.
+  2. **QR Name Badges & Registration CSV Matching:** Extracts descendants and optionally married-in partners (inheriting branch color & name, skipping implex duplicates), filters by living status, branch, and generation, supports matching an uploaded registration list CSV (`First, Last[, Birth Year / Henry Code]`), exports UTF-8-BOM CSV (`person_id, henry_code, full_name, given_name, surname, branch_name, branch_short_code, branch_color_hex, generation, is_partner, qr_url`), and renders A4 badge sheets (`90×54`, `85×55`, `105×74 mm`) plus blank guest cards with general Event QR.
+  3. **Table Tents (`A5` / `A6` foldable):** Printable double-sided tents with event title, large Event-PWA QR, 3-step scan guide, and optional event password (never persisted to `localStorage`).
+  4. **Correction Cards (4 per A4 landscape):** Printable A6 slips matching the 5 `LGPATCH1` ticket types (*Person data*, *Spouse/Partner*, *Add child*, *Parents/Gap*, *Note*) for the physical dropbox.
+  5. **Research Gap Poster (`A3` / `A4`):** Pulls open prioritized tasks from `analyze_research_gaps`, groups them by `GapType`, displays branch color accents, Henry codes, prompts, and write-in space.
+  6. **XSS-Safe Print HTML:** All user-supplied and DB-supplied strings are HTML-escaped inside generated print documents.
+- **Technical Specification:** See [SPEC-EXP-007 in SPEC.md](./SPEC.md#spec-exp-007---req-exp-007)
+
+#### REQ-EXP-008: Offline Browser-Kiosk, 5-Type Update Tickets (`.lgpatch`) & Staging Batch Importer
+- **Title & Summary:** Zero-install Browser Kiosk mode for on-site event displays bundled with local loopback launchers (`Start-Kiosk.bat`, `Start-Kiosk.command`), unified 5-type Update Tickets (`LGPATCH1`: `person`, `spouse`, `child`, `parents_gap`, `note`), and a universal Desktop Staging Batch Importer feeding directly into the existing review inbox (`ai_staging_proposals`, `provenance_flag = 'guest_ticket'`).
+- **Business Value:** Eliminates live editing risks on the master database during large family reunions (~300 guests), captures structured corrections from both guest smartphones (WhatsApp/Email/`.lgpatch`) and on-site displays, and lets the genealogist review and accept every change with `RESN: LOCKED` protection and side-by-side diffs after the event.
+- **Acceptance Criteria & Business Rules:**
+  1. **Unified `LGPATCH1` Format:** Mobile feedback embeds a compact UTF-8 Base64URL block (`--- LGPATCH1-BEGIN --- ... --- LGPATCH1-END ---`) plus optional `.lgpatch` file download; Kiosk displays save tickets locally in `IndexedDB` (`tickets` store, `localStorage` fallback).
+  2. **5 Ticket Types:** *Person Data*, *Spouse / Partner*, *Add Child*, *Parents / Gap* (for research-gap walls), and *General Note*, each anchored by stable `targetPersonId` (`XREF`), `targetHenryCode`, and `targetSnapshotHash`.
+  3. **Browser Kiosk Mode:** Enabled inside `MobileShareExportPane.vue` with SHA-256-hashed Admin PIN (encrypted in `payload.meta.kiosk`), configurable inactivity auto-reset countdown (paused during form input), *Next Guest* button, PIN-protected ticket queue management/export (`.lgpatch` bundle), and offline loopback launchers (`127.0.0.1:8787`) so WebCrypto & IndexedDB run offline with zero extra installs.
+  4. **Staging Batch Importer & Atomic Apply:** `import_guest_patch_input` parses `.lgpatch` JSON bundles and multi-message pasted WhatsApp/Email texts, deduplicates by `ticketId`, resolves target person IDs, and inserts `pending` rows into `ai_staging_proposals`. `accept_proposal` applies all 5 types atomically with strict `RESN: LOCKED` enforcement and `CHAN` updates.
+  5. **Universal Review Inbox:** `AiStagingReviewModal.vue` is always reachable from the main navbar (even with MCP disabled) with provenance filters (`All | Guest Tickets | AI Drafts`), file picker, multi-message paste importer, and side-by-side DB diff.
+- **Technical Specification:** See [SPEC-EXP-008 in SPEC.md](./SPEC.md#spec-exp-008---req-exp-008)
 
 ---
 

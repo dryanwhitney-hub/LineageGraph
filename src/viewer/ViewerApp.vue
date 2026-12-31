@@ -4,11 +4,16 @@ import * as d3 from 'd3';
 import type { ExportTreeNode, ExportSpouseNode } from '../utils/exportTreeBuilder';
 import { ICON_LIGHT_FAVICON_DATA_URL } from '../assets/faviconIconLight';
 import {
+  type LgviewCachePolicy,
   type LgviewEnvelope,
   type LgviewPayload,
   parseLgviewEnvelope,
   decryptLgviewEnvelope,
   decryptLgviewWithKey,
+  normalizeCachePolicy,
+  isLgviewExpired,
+  resolveEffectiveCachePolicy,
+  resolveEffectiveExpiresAt,
 } from './shared/lgviewFormat';
 import { localizeViewerDate, formatIsoDateForLocale } from './shared/dateFormat';
 import { findRelationship, resolveIdentity, type RelationshipResult } from './shared/relationshipFinder';
@@ -18,10 +23,39 @@ import {
   saveStoredTree,
   updateStoredTreeMeta,
   deleteStoredTree,
+  purgeExpiredStoredTrees,
+  clearCachedHostedTreeFromSwCache,
+  getSavedMyStart,
+  setSavedMyStart,
   consumePendingSharedFile,
+  saveKioskTicket,
+  listKioskTickets,
+  deleteKioskTicket,
+  clearKioskTickets,
   type StoredTreeRecord,
 } from './storage';
-import { readDeepLinkHenryCode, startQrCameraScan } from './qrScanner';
+import {
+  computeTicketSnapshotHash,
+  encodePatchBlock,
+  generateTicketId,
+  serializePatchBundle,
+  sha256Hex,
+  type UpdateTicket,
+} from './shared/patchFormat';
+import {
+  clearDeepLinkUrlHash,
+  readDeepLinkHenryCode,
+  startQrCameraScan,
+} from './qrScanner';
+import {
+  evaluateQrScanOutcome,
+  type QrScanOutcome,
+} from './shared/qrWorkflow';
+import {
+  computeViewerStatistics,
+  type LgviewStatistics,
+} from './shared/viewerStatistics';
+import ViewerStatsPanel from './components/ViewerStatsPanel.vue';
 
 const props = defineProps<{
   previewPayload?: LgviewPayload | null;
@@ -53,6 +87,54 @@ const unlockError = ref<string>('');
 const isDecrypting = ref<boolean>(false);
 const isDragOver = ref<boolean>(false);
 const fileInputRef = ref<HTMLInputElement | null>(null);
+const expiredBanner = ref<{
+  treeLabel: string;
+  eventModeLabel?: string;
+  expiresAtIso: string;
+  isHosted: boolean;
+} | null>(null);
+const isHostedEnvelope = ref<boolean>(false);
+const isReloadingHosted = ref<boolean>(false);
+let expiryCheckTimer: number | null = null;
+
+function formatExpiryDateTime(iso: string | undefined, lang: ViewerLocale): string {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  const locMap: Record<ViewerLocale, string> = {
+    de: 'de-DE',
+    en: 'en-US',
+    fr: 'fr-FR',
+    pt: 'pt-PT',
+  };
+  try {
+    return new Intl.DateTimeFormat(locMap[lang] || 'de-DE', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(ms));
+  } catch {
+    return iso.slice(0, 16).replace('T', ' ');
+  }
+}
+
+function stopExpiryTimer() {
+  if (expiryCheckTimer !== null) {
+    window.clearInterval(expiryCheckTimer);
+    expiryCheckTimer = null;
+  }
+}
+
+const pendingCachePolicy = computed<LgviewCachePolicy>(() =>
+  normalizeCachePolicy(pendingEnvelope.value?.cachePolicy)
+);
+
+const activeCachePolicy = computed<LgviewCachePolicy>(() =>
+  resolveEffectiveCachePolicy(activePayload.value?.meta, null)
+);
+
+const activeExpiresAtIso = computed<string | undefined>(() =>
+  activePayload.value?.meta.expiresAtIso
+);
 const deferredInstallPrompt = ref<any>(null);
 const isPwaInstalled = ref<boolean>(false);
 
@@ -133,10 +215,42 @@ const relResult = ref<RelationshipResult | null>(null);
 const showQrModal = ref<boolean>(false);
 const qrVideoRef = ref<HTMLVideoElement | null>(null);
 const qrErrorMsg = ref<string>('');
+const qrScanOverlay = ref<QrScanOutcome | null>(null);
+let qrSelfToastTimer: number | null = null;
 let stopQrScanFn: (() => void) | null = null;
+
+function dismissQrScanOverlay() {
+  if (qrSelfToastTimer !== null) {
+    window.clearTimeout(qrSelfToastTimer);
+    qrSelfToastTimer = null;
+  }
+  qrScanOverlay.value = null;
+}
 
 const showInfoModal = ref<boolean>(false);
 const infoModalTab = ref<'legend' | 'info'>('legend');
+const showStatsPanel = ref<boolean>(false);
+
+const activeStatistics = computed<LgviewStatistics | null>(() => {
+  const payload = activePayload.value;
+  if (!payload?.rootNode) return null;
+  if (payload.statistics) return payload.statistics;
+  return computeViewerStatistics(
+    payload.rootNode,
+    payload.branches || [],
+    payload.meta.privacyLevel
+  );
+});
+
+function handleStatsJumpToCode(code: string) {
+  showStatsPanel.value = false;
+  if (jumpToIdentity(code)) {
+    isSidebarOpen.value = true;
+    if (isCompactViewport.value) {
+      isMobileDrawerOpen.value = false;
+    }
+  }
+}
 
 function openInfoHelpModal(tab: 'legend' | 'info' = 'legend') {
   isViewMenuOpen.value = false;
@@ -145,7 +259,7 @@ function openInfoHelpModal(tab: 'legend' | 'info' = 'legend') {
   showInfoModal.value = true;
 }
 const showFeedbackModal = ref<boolean>(false);
-const fbTab = ref<'person' | 'spouse' | 'child' | 'note'>('person');
+const fbTab = ref<'person' | 'spouse' | 'child' | 'parents_gap' | 'note'>('person');
 const fbSenderName = ref<string>('');
 const fbSenderContact = ref<string>('');
 const fbStatusType = ref<'' | 'success' | 'error'>('');
@@ -165,7 +279,166 @@ const fbSpouse = ref({
 const fbChild = ref({
   first_name: '', last_name: '', sex: 'U', birth_date: '', birth_place: '', parentsNote: '', note: '',
 });
+const fbParents = ref({
+  father_first_name: '', father_last_name: '', father_birth_date: '', father_birth_place: '', father_death_date: '', father_death_place: '',
+  mother_first_name: '', mother_last_name: '', mother_birth_date: '', mother_birth_place: '', mother_death_date: '', mother_death_place: '',
+  marriage_date: '', marriage_place: '', note: '',
+});
 const fbGeneralNote = ref<string>('');
+
+// --- Kiosk Mode State ---
+const isKioskMode = computed<boolean>(() => Boolean(activePayload.value?.meta.kiosk?.enabled));
+const kioskTickets = ref<UpdateTicket[]>([]);
+const showKioskAdminModal = ref<boolean>(false);
+const kioskPinInput = ref<string>('');
+const kioskPinError = ref<string>('');
+const isKioskAdminUnlocked = ref<boolean>(false);
+const confirmClearKiosk = ref<boolean>(false);
+const kioskIdleCountdown = ref<number>(0);
+let kioskIdleTimer: number | null = null;
+let kioskLastActivityTs = Date.now();
+
+function touchKioskActivity() {
+  kioskLastActivityTs = Date.now();
+  if (kioskIdleCountdown.value > 0) {
+    kioskIdleCountdown.value = 0;
+  }
+}
+
+function stopKioskIdleTimer() {
+  if (kioskIdleTimer !== null) {
+    window.clearInterval(kioskIdleTimer);
+    kioskIdleTimer = null;
+  }
+  kioskIdleCountdown.value = 0;
+}
+
+function startKioskIdleTimer() {
+  stopKioskIdleTimer();
+  if (props.isEmbeddedPreview || !isKioskMode.value) return;
+  const timeoutSec = activePayload.value?.meta.kiosk?.inactivityTimeoutSec || 0;
+  if (timeoutSec < 30) return;
+  kioskLastActivityTs = Date.now();
+  kioskIdleTimer = window.setInterval(() => {
+    if (showFeedbackModal.value || showKioskAdminModal.value || showQrModal.value) {
+      kioskLastActivityTs = Date.now();
+      kioskIdleCountdown.value = 0;
+      return;
+    }
+    const elapsedSec = Math.floor((Date.now() - kioskLastActivityTs) / 1000);
+    const remaining = timeoutSec - elapsedSec;
+    if (remaining <= 0) {
+      kioskIdleCountdown.value = 0;
+      void resetForNextGuest();
+    } else if (remaining <= 15) {
+      kioskIdleCountdown.value = remaining;
+    } else {
+      kioskIdleCountdown.value = 0;
+    }
+  }, 1000);
+}
+
+async function refreshKioskTickets() {
+  if (!activeTreeId.value || props.isEmbeddedPreview) return;
+  kioskTickets.value = await listKioskTickets(activeTreeId.value);
+}
+
+async function resetForNextGuest() {
+  touchKioskActivity();
+  showFeedbackModal.value = false;
+  showInfoModal.value = false;
+  showMyStartModal.value = false;
+  showRelModal.value = false;
+  showStatsPanel.value = false;
+  showKioskAdminModal.value = false;
+  isKioskAdminUnlocked.value = false;
+  kioskPinInput.value = '';
+  kioskPinError.value = '';
+  confirmClearKiosk.value = false;
+  dismissQrScanOverlay();
+  closeQrScanner();
+  searchQuery.value = '';
+  showSearchDropdown.value = false;
+  highlightedPathCodes.value = new Set();
+  myHenryCode.value = '';
+  isMobileMenuOpen.value = false;
+  isMobileDrawerOpen.value = false;
+  if (d3Root) {
+    d3Root.each(n => {
+      if (n.depth >= 1 && n.children) collapseNode(n);
+      else if (n.depth === 0 && n._children) {
+        n.children = n._children;
+        n._children = null;
+      }
+    });
+    d3Selected = d3Root;
+    selectedNodeData.value = d3Root.data;
+    selectedSpouseContext.value = null;
+    updateD3Tree(d3Root);
+    centerOnNode(d3Root);
+  }
+}
+
+function openKioskAdminModal() {
+  isMobileMenuOpen.value = false;
+  kioskPinInput.value = '';
+  kioskPinError.value = '';
+  isKioskAdminUnlocked.value = false;
+  confirmClearKiosk.value = false;
+  showKioskAdminModal.value = true;
+}
+
+async function verifyKioskAdminPin() {
+  kioskPinError.value = '';
+  const expectedHash = activePayload.value?.meta.kiosk?.adminPinHash || '';
+  if (!expectedHash) {
+    isKioskAdminUnlocked.value = true;
+    await refreshKioskTickets();
+    return;
+  }
+  const actualHash = await sha256Hex(kioskPinInput.value.trim());
+  if (actualHash === expectedHash) {
+    isKioskAdminUnlocked.value = true;
+    kioskPinInput.value = '';
+    await refreshKioskTickets();
+  } else {
+    kioskPinError.value = t('kioskPinWrong');
+  }
+}
+
+function triggerTextDownload(fileName: string, content: string, mime = 'application/json;charset=utf-8') {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportAllKioskTickets() {
+  if (kioskTickets.value.length === 0) return;
+  const dateSlug = new Date().toISOString().slice(0, 10);
+  const content = serializePatchBundle(activeTreeId.value, kioskTickets.value);
+  triggerTextDownload(`kiosk-tickets-${dateSlug}.lgpatch`, content);
+}
+
+async function removeSingleKioskTicket(ticketId: string) {
+  await deleteKioskTicket(ticketId, activeTreeId.value);
+  await refreshKioskTickets();
+}
+
+async function clearAllKioskTickets() {
+  if (!confirmClearKiosk.value) {
+    confirmClearKiosk.value = true;
+    return;
+  }
+  await clearKioskTickets(activeTreeId.value);
+  confirmClearKiosk.value = false;
+  await refreshKioskTickets();
+}
 
 // --- D3 Internals ---
 interface D3TreeNode extends d3.HierarchyNode<ExportTreeNode> {
@@ -591,17 +864,65 @@ async function refreshStoredTrees() {
   storedTrees.value = await listStoredTrees();
 }
 
-async function handleRawLgviewText(rawText: string) {
+async function handleExpiredTree(
+  treeId: string,
+  treeLabel: string,
+  expiresAtIso: string,
+  fromHosted: boolean,
+  eventModeLabel?: string
+) {
+  stopExpiryTimer();
+  dismissQrScanOverlay();
+  showStatsPanel.value = false;
+  await deleteStoredTree(treeId);
+  if (fromHosted) {
+    await clearCachedHostedTreeFromSwCache();
+  }
+  await refreshStoredTrees();
+  activePayload.value = null;
+  pendingEnvelope.value = null;
+  selectedNodeData.value = null;
+  selectedSpouseContext.value = null;
+  highlightedPathCodes.value = new Set();
+  d3Root = null;
+  d3Selected = null;
   unlockError.value = '';
+  expiredBanner.value = {
+    treeLabel: treeLabel || t('appName'),
+    eventModeLabel,
+    expiresAtIso,
+    isHosted: fromHosted,
+  };
+}
+
+async function handleRawLgviewText(rawText: string, fromHosted = false) {
+  unlockError.value = '';
+  expiredBanner.value = null;
+  isHostedEnvelope.value = fromHosted;
   try {
     const env = parseLgviewEnvelope(rawText);
+    if (isLgviewExpired(env.expiresAtIso)) {
+      await handleExpiredTree(
+        env.treeId,
+        env.treeLabel,
+        env.expiresAtIso || '',
+        fromHosted,
+        env.eventModeLabel
+      );
+      return;
+    }
+    const envPolicy = normalizeCachePolicy(env.cachePolicy);
+    if (envPolicy === 'ram_only') {
+      rememberDevice.value = false;
+    }
     pendingEnvelope.value = env;
     const existing = storedTrees.value.find(r => r.treeId === env.treeId);
-    if (existing?.cryptoKey) {
+    const savedMyStart = existing?.myHenryCode || getSavedMyStart(env.treeId);
+    if (envPolicy !== 'ram_only' && existing?.cryptoKey) {
       try {
         const rawKey = toRaw(existing.cryptoKey);
         const payload = await decryptLgviewWithKey(env, rawKey);
-        await activatePayload(payload, env, rawKey, existing.myHenryCode || '');
+        await activatePayload(payload, env, rawKey, savedMyStart);
         return;
       } catch {
         // Key changed (new password), fall back to password prompt
@@ -609,6 +930,33 @@ async function handleRawLgviewText(rawText: string) {
     }
   } catch {
     unlockError.value = t('invalidFile');
+  }
+}
+
+async function reloadHostedTree() {
+  isReloadingHosted.value = true;
+  unlockError.value = '';
+  try {
+    const resp = await fetch('./tree.lgview', { cache: 'no-store' });
+    if (!resp.ok) {
+      unlockError.value = t('expiredStillUnavailable');
+      return;
+    }
+    const text = await resp.text();
+    if (!text.includes('"LGVIEW1"')) {
+      unlockError.value = t('expiredStillUnavailable');
+      return;
+    }
+    const env = parseLgviewEnvelope(text);
+    if (isLgviewExpired(env.expiresAtIso)) {
+      unlockError.value = t('expiredStillUnavailable');
+      return;
+    }
+    await handleRawLgviewText(text, true);
+  } catch {
+    unlockError.value = t('expiredStillUnavailable');
+  } finally {
+    isReloadingHosted.value = false;
   }
 }
 
@@ -631,14 +979,34 @@ async function onFileDrop(event: DragEvent) {
 
 async function selectStoredTree(rec: StoredTreeRecord) {
   unlockError.value = '';
+  expiredBanner.value = null;
   const rawEnvelope = toRaw(rec.envelope);
+  const recPolicy = normalizeCachePolicy(rec.cachePolicy ?? rawEnvelope.cachePolicy);
+  const recExpires = rec.expiresAtIso ?? rawEnvelope.expiresAtIso;
+  if (recPolicy === 'ram_only' || isLgviewExpired(recExpires)) {
+    if (isLgviewExpired(recExpires)) {
+      await handleExpiredTree(
+        rec.treeId,
+        rec.treeLabel,
+        recExpires || '',
+        false,
+        rawEnvelope.eventModeLabel
+      );
+    } else {
+      await deleteStoredTree(rec.treeId);
+      await refreshStoredTrees();
+    }
+    return;
+  }
+  isHostedEnvelope.value = false;
   pendingEnvelope.value = rawEnvelope;
+  const savedMyStart = rec.myHenryCode || getSavedMyStart(rec.treeId);
   if (rec.cryptoKey) {
     isDecrypting.value = true;
     try {
       const rawKey = toRaw(rec.cryptoKey);
       const payload = await decryptLgviewWithKey(rawEnvelope, rawKey);
-      await activatePayload(payload, rawEnvelope, rawKey, rec.myHenryCode || '');
+      await activatePayload(payload, rawEnvelope, rawKey, savedMyStart);
       return;
     } catch {
       // prompt for password
@@ -665,12 +1033,15 @@ async function submitUnlock() {
       pendingEnvelope.value,
       passwordInput.value
     );
+    const effectivePolicy = resolveEffectiveCachePolicy(payload.meta, pendingEnvelope.value);
+    const shouldRemember = effectivePolicy !== 'ram_only' && rememberDevice.value;
     const existing = storedTrees.value.find(r => r.treeId === pendingEnvelope.value!.treeId);
+    const savedMyStart = existing?.myHenryCode || getSavedMyStart(pendingEnvelope.value.treeId);
     await activatePayload(
       payload,
       pendingEnvelope.value,
-      rememberDevice.value ? key : undefined,
-      existing?.myHenryCode || ''
+      shouldRemember ? key : undefined,
+      savedMyStart
     );
     passwordInput.value = '';
   } catch {
@@ -686,6 +1057,35 @@ async function activatePayload(
   rememberedKey?: CryptoKey,
   savedMyCode?: string
 ) {
+  const effectivePolicy = resolveEffectiveCachePolicy(payload.meta, envelope);
+  const effectiveExpiresAt = resolveEffectiveExpiresAt(payload.meta, envelope);
+  payload.meta.cachePolicy = effectivePolicy;
+  if (effectiveExpiresAt) {
+    payload.meta.expiresAtIso = effectiveExpiresAt;
+  }
+
+  // Post-decrypt integrity check: unencrypted header edits cannot bypass encrypted expiry
+  if (!props.isEmbeddedPreview && isLgviewExpired(effectiveExpiresAt)) {
+    const label =
+      payload.meta.titleDe ||
+      payload.meta.titleEn ||
+      envelope?.treeLabel ||
+      payload.rootNode.name ||
+      t('appName');
+    await handleExpiredTree(
+      payload.meta.treeId,
+      label,
+      effectiveExpiresAt || '',
+      isHostedEnvelope.value,
+      payload.meta.eventModeLabel || envelope?.eventModeLabel
+    );
+    return;
+  }
+
+  stopExpiryTimer();
+
+  const resolvedSavedMyCode =
+    savedMyCode || (!props.isEmbeddedPreview ? getSavedMyStart(payload.meta.treeId) : '');
   const preservePreviewMyStart =
     Boolean(props.isEmbeddedPreview) &&
     savedMyCode === undefined &&
@@ -693,27 +1093,65 @@ async function activatePayload(
     Boolean(myHenryCode.value);
   activePayload.value = payload;
   activeTreeId.value = payload.meta.treeId;
-  myHenryCode.value = preservePreviewMyStart ? myHenryCode.value : (savedMyCode || '');
+  myHenryCode.value = preservePreviewMyStart ? myHenryCode.value : resolvedSavedMyCode;
   if (payload.meta.defaultLang && !props.isEmbeddedPreview) {
     currentLang.value = payload.meta.defaultLang;
   }
-  if (envelope && !props.isEmbeddedPreview) {
-    const rawEnvelope: LgviewEnvelope = { ...toRaw(envelope) };
-    const rawKey = rememberedKey ? toRaw(rememberedKey) : undefined;
-    await saveStoredTree({
-      treeId: rawEnvelope.treeId,
-      treeLabel: rawEnvelope.treeLabel,
-      createdAt: rawEnvelope.createdAt,
-      updatedAt: Date.now(),
-      envelope: rawEnvelope,
-      cryptoKey: rawKey,
-      myHenryCode: savedMyCode || undefined,
-    });
-    await refreshStoredTrees();
+  if (!props.isEmbeddedPreview) {
+    if (effectivePolicy === 'ram_only') {
+      await deleteStoredTree(payload.meta.treeId);
+      await clearCachedHostedTreeFromSwCache();
+      await refreshStoredTrees();
+    } else if (envelope) {
+      const rawEnvelope: LgviewEnvelope = {
+        ...toRaw(envelope),
+        ...(effectivePolicy !== 'persistent' ? { cachePolicy: effectivePolicy } : {}),
+        ...(effectiveExpiresAt ? { expiresAtIso: effectiveExpiresAt } : {}),
+      };
+      const rawKey = rememberedKey ? toRaw(rememberedKey) : undefined;
+      await saveStoredTree({
+        treeId: rawEnvelope.treeId,
+        treeLabel: rawEnvelope.treeLabel,
+        createdAt: rawEnvelope.createdAt,
+        updatedAt: Date.now(),
+        envelope: rawEnvelope,
+        cryptoKey: rawKey,
+        myHenryCode: resolvedSavedMyCode || undefined,
+        cachePolicy: effectivePolicy,
+        expiresAtIso: effectiveExpiresAt,
+      });
+      await refreshStoredTrees();
+    }
+
+    if (effectiveExpiresAt) {
+      const expLabel =
+        payload.meta.titleDe ||
+        payload.meta.titleEn ||
+        envelope?.treeLabel ||
+        payload.rootNode.name ||
+        t('appName');
+      expiryCheckTimer = window.setInterval(() => {
+        if (isLgviewExpired(effectiveExpiresAt)) {
+          void handleExpiredTree(
+            payload.meta.treeId,
+            expLabel,
+            effectiveExpiresAt,
+            isHostedEnvelope.value,
+            payload.meta.eventModeLabel || envelope?.eventModeLabel
+          );
+        }
+      }, 30_000);
+    }
   }
   await nextTick();
   initD3Tree();
   fitBackgroundImage();
+  if (!props.isEmbeddedPreview && payload.meta.kiosk?.enabled) {
+    await refreshKioskTickets();
+    startKioskIdleTimer();
+  } else {
+    stopKioskIdleTimer();
+  }
   if (pendingDeepLinkCode.value) {
     const code = pendingDeepLinkCode.value;
     pendingDeepLinkCode.value = null;
@@ -725,6 +1163,9 @@ async function activatePayload(
 }
 
 async function switchTreeView() {
+  stopKioskIdleTimer();
+  dismissQrScanOverlay();
+  showStatsPanel.value = false;
   if (!props.isEmbeddedPreview) {
     await refreshStoredTrees();
   }
@@ -761,6 +1202,9 @@ async function onTreeSelectChange(event: Event) {
 }
 
 async function lockViewer() {
+  stopKioskIdleTimer();
+  dismissQrScanOverlay();
+  showStatsPanel.value = false;
   if (activeTreeId.value && !props.isEmbeddedPreview) {
     await updateStoredTreeMeta(activeTreeId.value, { cryptoKey: undefined });
     await refreshStoredTrees();
@@ -1486,7 +1930,10 @@ function toggleSpouses() {
 async function setMyStart(code: string) {
   myHenryCode.value = code;
   if (activeTreeId.value && !props.isEmbeddedPreview) {
-    await updateStoredTreeMeta(activeTreeId.value, { myHenryCode: code || undefined });
+    setSavedMyStart(activeTreeId.value, code || '');
+    if (activeCachePolicy.value !== 'ram_only') {
+      await updateStoredTreeMeta(activeTreeId.value, { myHenryCode: code || undefined });
+    }
   }
   showMyStartModal.value = false;
   if (code && activePayload.value?.rootNode) {
@@ -1679,13 +2126,58 @@ function clearPathHighlight() {
 
 // --- QR Scanner & Deep-Link ---
 function handleIncomingQrOrDeepLink(code: string) {
-  if (!jumpToIdentity(code)) {
+  if (!props.isEmbeddedPreview) {
+    clearDeepLinkUrlHash();
+  }
+  const root = activePayload.value?.rootNode;
+  if (!root) return;
+
+  dismissQrScanOverlay();
+  const outcome = evaluateQrScanOutcome(root, code, myHenryCode.value, currentLang.value);
+  if (outcome.kind === 'unknown') {
     qrErrorMsg.value = t('qrUnknownCode', { code });
     showQrModal.value = true;
     return;
   }
+
+  jumpToIdentity(outcome.scanned.code);
+  showMyStartModal.value = false;
+  showRelModal.value = false;
+  isMobileDrawerOpen.value = false;
+  qrScanOverlay.value = outcome;
+
+  if (outcome.kind === 'kinship_card' && outcome.relationship) {
+    relFromCode.value = outcome.me.code;
+    relToCode.value = outcome.scanned.code;
+    relResult.value = outcome.relationship;
+  } else if (outcome.kind === 'self_scan') {
+    qrSelfToastTimer = window.setTimeout(() => {
+      dismissQrScanOverlay();
+    }, 4500);
+  }
+}
+
+async function confirmQrMyStart() {
+  if (qrScanOverlay.value?.kind !== 'prompt_my_start') return;
+  const code = qrScanOverlay.value.scanned.code;
+  dismissQrScanOverlay();
+  await setMyStart(code);
+}
+
+function openQrScannedDetails() {
+  dismissQrScanOverlay();
   isSidebarOpen.value = true;
   if (isCompactViewport.value) isMobileDrawerOpen.value = true;
+}
+
+function highlightQrKinshipPath() {
+  highlightRelationshipPath();
+  dismissQrScanOverlay();
+}
+
+function scanNextQrFromOverlay() {
+  dismissQrScanOverlay();
+  void openQrScanner();
 }
 
 async function openQrScanner() {
@@ -1746,6 +2238,11 @@ function openFeedbackModal(preselectedSpouseIdx?: number) {
       first_name: '', last_name: p.last_name || '', sex: 'U',
       birth_date: '', birth_place: '', parentsNote: '', note: '',
     };
+    fbParents.value = {
+      father_first_name: '', father_last_name: p.last_name || '', father_birth_date: '', father_birth_place: '', father_death_date: '', father_death_place: '',
+      mother_first_name: '', mother_last_name: '', mother_birth_date: '', mother_birth_place: '', mother_death_date: '', mother_death_place: '',
+      marriage_date: '', marriage_place: '', note: '',
+    };
   }
   fbGeneralNote.value = '';
   showFeedbackModal.value = true;
@@ -1767,7 +2264,183 @@ function loadSpouseIntoForm(idx: number) {
   };
 }
 
+function buildUpdateTicket(): UpdateTicket | null {
+  const p = selectedNodeData.value;
+  const meta = activePayload.value?.meta;
+  const changes: Record<string, { old?: string; next: string }> = {};
+  const newEntity: Record<string, string> = {};
+  let hasContent = false;
+  let noteText = '';
+  let targetPersonId = p?.id || undefined;
+  let targetHenryCode = p?.henry_code || 'ROOT';
+  let targetDisplayName = p?.name || t('feedbackGeneral');
+
+  const snapshotSource: Record<string, string | undefined> = p
+    ? {
+        first_name: p.first_name,
+        last_name: p.last_name,
+        sex: p.sex,
+        birth_date: p.birth_date,
+        birth_place: p.birth_place,
+        baptism_date: p.baptism_date,
+        baptism_place: p.baptism_place,
+        death_date: p.death_date,
+        death_place: p.death_place,
+        occupation: p.occupation,
+        residence: p.residence,
+        notes: p.notes,
+      }
+    : {};
+
+  const recordDiff = (fieldKey: string, oldVal: string | undefined, newVal: string) => {
+    const o = (oldVal || '').trim();
+    const n = (newVal || '').trim();
+    if (o !== n) {
+      hasContent = true;
+      changes[fieldKey] = { old: o || undefined, next: n };
+    }
+  };
+  const recordNew = (fieldKey: string, val: string) => {
+    const v = (val || '').trim();
+    if (v) {
+      hasContent = true;
+      newEntity[fieldKey] = v;
+    }
+  };
+
+  if (fbTab.value === 'person' && p) {
+    recordDiff('given_name', p.first_name, fbPerson.value.first_name);
+    recordDiff('surname', p.last_name, fbPerson.value.last_name);
+    const origSex = ['M', 'F'].includes((p.sex || '').toUpperCase()) ? (p.sex || '').toUpperCase() : 'U';
+    recordDiff('sex', origSex, fbPerson.value.sex);
+    recordDiff('birth_date', p.birth_date, fbPerson.value.birth_date);
+    recordDiff('birth_place', p.birth_place, fbPerson.value.birth_place);
+    recordDiff('baptism_date', p.baptism_date, fbPerson.value.baptism_date);
+    recordDiff('baptism_place', p.baptism_place, fbPerson.value.baptism_place);
+    recordDiff('death_date', p.death_date, fbPerson.value.death_date);
+    recordDiff('death_place', p.death_place, fbPerson.value.death_place);
+    recordDiff('occupation', p.occupation, fbPerson.value.occupation);
+    recordDiff('residence', p.residence, fbPerson.value.residence);
+    recordDiff('notes', p.notes, fbPerson.value.notes);
+  } else if (fbTab.value === 'spouse' && p) {
+    const sp = fbSpouseIdx.value >= 0 ? p.spouses?.[fbSpouseIdx.value] : null;
+    if (sp) {
+      if (sp.person_id) newEntity.spouse_person_id = sp.person_id;
+      newEntity.spouse_partner_code = sp.partner_code || '';
+      recordDiff('spouse_name', sp.name, fbSpouse.value.name);
+      recordDiff('marriage_date', sp.marriage_date, fbSpouse.value.marriage_date);
+      recordDiff('marriage_place', sp.marriage_place, fbSpouse.value.marriage_place);
+      recordDiff('divorce_date', sp.divorce_date, fbSpouse.value.divorce_date);
+      recordDiff('birth_date', sp.birth_date, fbSpouse.value.birth_date);
+      recordDiff('birth_place', sp.birth_place, fbSpouse.value.birth_place);
+      recordDiff('death_date', sp.death_date, fbSpouse.value.death_date);
+      recordDiff('death_place', sp.death_place, fbSpouse.value.death_place);
+    } else {
+      recordNew('spouse_name', fbSpouse.value.name);
+      recordNew('marriage_date', fbSpouse.value.marriage_date);
+      recordNew('marriage_place', fbSpouse.value.marriage_place);
+      recordNew('divorce_date', fbSpouse.value.divorce_date);
+      recordNew('birth_date', fbSpouse.value.birth_date);
+      recordNew('birth_place', fbSpouse.value.birth_place);
+      recordNew('death_date', fbSpouse.value.death_date);
+      recordNew('death_place', fbSpouse.value.death_place);
+    }
+    if (fbSpouse.value.note.trim()) {
+      hasContent = true;
+      noteText = fbSpouse.value.note.trim();
+    }
+  } else if (fbTab.value === 'child' && p) {
+    recordNew('given_name', fbChild.value.first_name);
+    if (fbChild.value.last_name.trim()) {
+      newEntity.surname = fbChild.value.last_name.trim();
+    }
+    if (fbChild.value.sex !== 'U') newEntity.sex = fbChild.value.sex;
+    recordNew('birth_date', fbChild.value.birth_date);
+    recordNew('birth_place', fbChild.value.birth_place);
+    if (fbChild.value.note.trim()) {
+      hasContent = true;
+      noteText = fbChild.value.note.trim();
+    }
+  } else if (fbTab.value === 'parents_gap' && p) {
+    recordNew('father_first_name', fbParents.value.father_first_name);
+    recordNew('father_last_name', fbParents.value.father_last_name);
+    recordNew('father_birth_date', fbParents.value.father_birth_date);
+    recordNew('father_birth_place', fbParents.value.father_birth_place);
+    recordNew('father_death_date', fbParents.value.father_death_date);
+    recordNew('father_death_place', fbParents.value.father_death_place);
+    recordNew('mother_first_name', fbParents.value.mother_first_name);
+    recordNew('mother_last_name', fbParents.value.mother_last_name);
+    recordNew('mother_birth_date', fbParents.value.mother_birth_date);
+    recordNew('mother_birth_place', fbParents.value.mother_birth_place);
+    recordNew('mother_death_date', fbParents.value.mother_death_date);
+    recordNew('mother_death_place', fbParents.value.mother_death_place);
+    recordNew('marriage_date', fbParents.value.marriage_date);
+    recordNew('marriage_place', fbParents.value.marriage_place);
+    if (fbParents.value.note.trim()) {
+      hasContent = true;
+      noteText = fbParents.value.note.trim();
+    }
+  } else {
+    if (fbGeneralNote.value.trim()) {
+      hasContent = true;
+      noteText = fbGeneralNote.value.trim();
+    }
+  }
+
+  if (!hasContent) return null;
+
+  return {
+    ticketId: generateTicketId(),
+    createdAt: new Date().toISOString(),
+    source: isKioskMode.value ? 'kiosk_local' : 'pwa_mobile',
+    treeId: activeTreeId.value || meta?.treeId || 'default',
+    exportDateIso: meta?.exportDateIso || new Date().toISOString().slice(0, 10),
+    targetPersonId,
+    targetHenryCode,
+    targetDisplayName,
+    targetSnapshotHash: computeTicketSnapshotHash(snapshotSource),
+    kind: fbTab.value,
+    changes,
+    ...(Object.keys(newEntity).length > 0 ? { newEntity } : {}),
+    ...(noteText ? { note: noteText } : {}),
+    ...(fbSenderName.value.trim() ? { senderName: fbSenderName.value.trim() } : {}),
+    ...(fbSenderContact.value.trim() ? { senderContact: fbSenderContact.value.trim() } : {}),
+  };
+}
+
+async function saveTicketInKiosk() {
+  const ticket = buildUpdateTicket();
+  if (!ticket) {
+    fbStatusType.value = 'error';
+    fbStatusMsg.value = t('noChangesError');
+    return;
+  }
+  await saveKioskTicket(ticket);
+  await refreshKioskTickets();
+  fbStatusType.value = 'success';
+  fbStatusMsg.value = t('kioskTicketSavedMsg', { count: String(kioskTickets.value.length) });
+  touchKioskActivity();
+}
+
+function downloadSinglePatchFile() {
+  const ticket = buildUpdateTicket();
+  if (!ticket) {
+    fbStatusType.value = 'error';
+    fbStatusMsg.value = t('noChangesError');
+    return;
+  }
+  const codeSlug = ticket.targetHenryCode.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'ticket';
+  triggerTextDownload(
+    `ticket-${codeSlug}.lgpatch`,
+    serializePatchBundle(ticket.treeId, [ticket])
+  );
+  fbStatusType.value = 'success';
+  fbStatusMsg.value = t('feedbackPatchDownloaded');
+}
+
 function buildFeedbackReport(): { subject: string; body: string } | null {
+  const ticket = buildUpdateTicket();
+  if (!ticket) return null;
   const p = selectedNodeData.value;
   const meta = activePayload.value?.meta;
   const refText = p ? `[${p.henry_code}] ${p.name}` : t('feedbackGeneral');
@@ -1777,83 +2450,23 @@ function buildFeedbackReport(): { subject: string; body: string } | null {
     `${t('feedbackRef')}: ${refText}`,
     '',
   ];
-  let hasContent = false;
-  const pushDiff = (label: string, oldVal: string | undefined, newVal: string) => {
-    const o = (oldVal || '').trim();
-    const n = (newVal || '').trim();
-    if (o !== n) {
-      hasContent = true;
-      lines.push(`- ${label}: "${o || '—'}" → "${n || '—'}"`);
-    }
-  };
-  const pushVal = (label: string, val: string) => {
-    const v = (val || '').trim();
-    if (v) {
-      hasContent = true;
-      lines.push(`- ${label}: ${v}`);
-    }
-  };
-
-  if (fbTab.value === 'person' && p) {
-    lines.push(`[${t('feedbackTabPerson')}]`);
-    pushDiff(t('firstName'), p.first_name, fbPerson.value.first_name);
-    pushDiff(t('lastName'), p.last_name, fbPerson.value.last_name);
-    const origSex = ['M', 'F'].includes((p.sex || '').toUpperCase()) ? (p.sex || '').toUpperCase() : 'U';
-    pushDiff(t('sexLabel'), origSex, fbPerson.value.sex);
-    pushDiff(`${t('birth')} (${t('dateLabel')})`, p.birth_date, fbPerson.value.birth_date);
-    pushDiff(`${t('birth')} (${t('placeLabel')})`, p.birth_place, fbPerson.value.birth_place);
-    pushDiff(`${t('baptism')} (${t('dateLabel')})`, p.baptism_date, fbPerson.value.baptism_date);
-    pushDiff(`${t('baptism')} (${t('placeLabel')})`, p.baptism_place, fbPerson.value.baptism_place);
-    pushDiff(`${t('death')} (${t('dateLabel')})`, p.death_date, fbPerson.value.death_date);
-    pushDiff(`${t('death')} (${t('placeLabel')})`, p.death_place, fbPerson.value.death_place);
-    pushDiff(t('occupation'), p.occupation, fbPerson.value.occupation);
-    pushDiff(t('residence'), p.residence, fbPerson.value.residence);
-    pushDiff(t('noteLabel'), p.notes, fbPerson.value.notes);
-  } else if (fbTab.value === 'spouse' && p) {
-    const sp = fbSpouseIdx.value >= 0 ? p.spouses?.[fbSpouseIdx.value] : null;
-    lines.push(`[${t('feedbackTabSpouse')}: ${sp ? sp.name : '+'}]`);
-    if (sp) {
-      pushDiff(t('partner'), sp.name, fbSpouse.value.name);
-      pushDiff(`${t('marriage')} (${t('dateLabel')})`, sp.marriage_date, fbSpouse.value.marriage_date);
-      pushDiff(`${t('marriage')} (${t('placeLabel')})`, sp.marriage_place, fbSpouse.value.marriage_place);
-      pushDiff(t('divorce'), sp.divorce_date, fbSpouse.value.divorce_date);
-      pushDiff(`${t('birth')} (${t('dateLabel')})`, sp.birth_date, fbSpouse.value.birth_date);
-      pushDiff(`${t('birth')} (${t('placeLabel')})`, sp.birth_place, fbSpouse.value.birth_place);
-      pushDiff(`${t('death')} (${t('dateLabel')})`, sp.death_date, fbSpouse.value.death_date);
-      pushDiff(`${t('death')} (${t('placeLabel')})`, sp.death_place, fbSpouse.value.death_place);
-    } else {
-      pushVal(t('partner'), fbSpouse.value.name);
-      pushVal(`${t('marriage')} (${t('dateLabel')})`, fbSpouse.value.marriage_date);
-      pushVal(`${t('marriage')} (${t('placeLabel')})`, fbSpouse.value.marriage_place);
-      pushVal(t('divorce'), fbSpouse.value.divorce_date);
-      pushVal(`${t('birth')} (${t('dateLabel')})`, fbSpouse.value.birth_date);
-      pushVal(`${t('birth')} (${t('placeLabel')})`, fbSpouse.value.birth_place);
-      pushVal(`${t('death')} (${t('dateLabel')})`, fbSpouse.value.death_date);
-      pushVal(`${t('death')} (${t('placeLabel')})`, fbSpouse.value.death_place);
-    }
-    pushVal(t('noteLabel'), fbSpouse.value.note);
-  } else if (fbTab.value === 'child' && p) {
-    lines.push(`[${t('feedbackTabChild')}]`);
-    pushVal(t('firstName'), fbChild.value.first_name);
-    if (fbChild.value.last_name.trim() && fbChild.value.last_name.trim() !== (p.last_name || '').trim()) {
-      pushVal(t('lastName'), fbChild.value.last_name);
-    }
-    if (fbChild.value.sex !== 'U') pushVal(t('sexLabel'), fbChild.value.sex);
-    pushVal(`${t('birth')} (${t('dateLabel')})`, fbChild.value.birth_date);
-    pushVal(`${t('birth')} (${t('placeLabel')})`, fbChild.value.birth_place);
-    pushVal(t('noteLabel'), fbChild.value.note);
-  } else {
-    lines.push(`[${t('feedbackTabNote')}]`);
-    pushVal(t('noteLabel'), fbGeneralNote.value);
+  for (const [key, ch] of Object.entries(ticket.changes)) {
+    lines.push(`- ${key}: "${ch.old || '—'}" → "${ch.next || '—'}"`);
   }
-
-  if (!hasContent) return null;
-
-  if (fbSenderName.value.trim() || fbSenderContact.value.trim()) {
+  if (ticket.newEntity) {
+    for (const [key, val] of Object.entries(ticket.newEntity)) {
+      lines.push(`- ${key}: ${val}`);
+    }
+  }
+  if (ticket.note) {
+    lines.push(`- ${t('noteLabel')}: ${ticket.note}`);
+  }
+  if (ticket.senderName || ticket.senderContact) {
     lines.push('');
-    if (fbSenderName.value.trim()) lines.push(`${t('senderName')}: ${fbSenderName.value.trim()}`);
-    if (fbSenderContact.value.trim()) lines.push(`${t('senderContact')}: ${fbSenderContact.value.trim()}`);
+    if (ticket.senderName) lines.push(`${t('senderName')}: ${ticket.senderName}`);
+    if (ticket.senderContact) lines.push(`${t('senderContact')}: ${ticket.senderContact}`);
   }
+  lines.push('', encodePatchBlock(ticket));
 
   return {
     subject: `${activeTitle.value}: ${t('feedbackTitle')} (${refText})`,
@@ -1929,6 +2542,18 @@ watch(
 watch(currentLang, () => {
   if (d3Root) updateD3Tree(d3Root);
   if (showRelModal.value) recomputeRelationship();
+  if (qrScanOverlay.value?.kind === 'kinship_card' && activePayload.value?.rootNode) {
+    const refreshed = evaluateQrScanOutcome(
+      activePayload.value.rootNode,
+      qrScanOverlay.value.scanned.code,
+      myHenryCode.value,
+      currentLang.value
+    );
+    if (refreshed.kind === 'kinship_card') {
+      qrScanOverlay.value = refreshed;
+      relResult.value = refreshed.relationship;
+    }
+  }
 });
 
 const onHashChange = () => {
@@ -1960,6 +2585,10 @@ watch(isCompactViewport, compact => {
 onMounted(async () => {
   window.addEventListener('resize', onResize);
   window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('pointerdown', touchKioskActivity, { passive: true });
+  window.addEventListener('keydown', touchKioskActivity, { passive: true });
+  window.addEventListener('wheel', touchKioskActivity, { passive: true });
+  window.addEventListener('touchstart', touchKioskActivity, { passive: true });
   isPwaInstalled.value = detectStandaloneInstalled();
   if (!props.isEmbeddedPreview) {
     window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
@@ -1980,22 +2609,39 @@ onMounted(async () => {
   if (props.isEmbeddedPreview) return;
 
   pendingDeepLinkCode.value = readDeepLinkHenryCode();
+  await purgeExpiredStoredTrees();
   await refreshStoredTrees();
 
   // 1. Check Android PWA Share Target handoff
   const sharedText = await consumePendingSharedFile();
   if (sharedText) {
-    await handleRawLgviewText(sharedText);
+    await handleRawLgviewText(sharedText, false);
     return;
   }
 
-  // 2. Check hosted `./tree.lgview` (1-click Web-Package mode)
+  // 2. Check embedded offline kiosk envelope (`kiosk-data.js`)
+  const embeddedEnv = (window as unknown as { __LG_EMBEDDED_ENVELOPE__?: unknown })
+    .__LG_EMBEDDED_ENVELOPE__;
+  if (embeddedEnv) {
+    try {
+      const raw =
+        typeof embeddedEnv === 'string' ? embeddedEnv : JSON.stringify(embeddedEnv);
+      if (raw.includes('"LGVIEW1"')) {
+        await handleRawLgviewText(raw, false);
+        return;
+      }
+    } catch {
+      // ignore malformed embedded envelope
+    }
+  }
+
+  // 3. Check hosted `./tree.lgview` (1-click Web-Package mode)
   try {
     const resp = await fetch('./tree.lgview', { cache: 'no-cache' });
     if (resp.ok) {
       const text = await resp.text();
       if (text.includes('"LGVIEW1"')) {
-        await handleRawLgviewText(text);
+        await handleRawLgviewText(text, true);
         return;
       }
     }
@@ -2010,11 +2656,19 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  stopExpiryTimer();
+  stopKioskIdleTimer();
+  dismissQrScanOverlay();
+  showStatsPanel.value = false;
   closeQrScanner();
   resizeObserver?.disconnect();
   resizeObserver = null;
   window.removeEventListener('resize', onResize);
   window.removeEventListener('hashchange', onHashChange);
+  window.removeEventListener('pointerdown', touchKioskActivity);
+  window.removeEventListener('keydown', touchKioskActivity);
+  window.removeEventListener('wheel', touchKioskActivity);
+  window.removeEventListener('touchstart', touchKioskActivity);
   window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
   window.removeEventListener('appinstalled', onAppInstalled);
 });
@@ -2049,11 +2703,49 @@ onBeforeUnmount(() => {
 
         <p class="lgv-privacy-note">🔒 {{ t('unlockSubtitle') }}</p>
 
+        <!-- Expired Event Snapshot Banner -->
+        <div v-if="expiredBanner" class="lgv-expired-card">
+          <strong>⏳ {{ t('expiredTitle') }}</strong>
+          <p>
+            {{
+              t('expiredDesc', {
+                title: expiredBanner.eventModeLabel || expiredBanner.treeLabel,
+                date: formatExpiryDateTime(expiredBanner.expiresAtIso, currentLang),
+              })
+            }}
+          </p>
+          <div v-if="unlockError" class="lgv-error">{{ unlockError }}</div>
+          <div class="lgv-btn-row">
+            <button
+              v-if="expiredBanner.isHosted"
+              type="button"
+              class="lgv-btn-primary"
+              :disabled="isReloadingHosted"
+              @click="reloadHostedTree"
+            >
+              {{ isReloadingHosted ? '⏳ …' : '🔄 ' + t('expiredReloadBtn') }}
+            </button>
+            <button type="button" class="lgv-btn-secondary" @click="expiredBanner = null; unlockError = ''">
+              {{ t('switchTree') }}
+            </button>
+          </div>
+        </div>
+
         <!-- Password form when an envelope is loaded -->
-        <form v-if="pendingEnvelope" class="lgv-pwd-box" @submit.prevent="submitUnlock">
+        <form v-else-if="pendingEnvelope" class="lgv-pwd-box" @submit.prevent="submitUnlock">
           <div class="lgv-pending-banner">
             <strong>🌳 {{ pendingEnvelope.treeLabel }}</strong>
             <span>{{ formatIsoDateForLocale(pendingEnvelope.createdAt, currentLang) }}</span>
+          </div>
+
+          <div v-if="pendingCachePolicy === 'ram_only'" class="lgv-policy-pill ram-only">
+            🔒 {{ pendingEnvelope.eventModeLabel ? `${pendingEnvelope.eventModeLabel} · ` : '' }}{{ t('ramOnlyBadge') }}
+          </div>
+          <div
+            v-else-if="pendingCachePolicy === 'until_expiry' && pendingEnvelope.expiresAtIso"
+            class="lgv-policy-pill event-expiry"
+          >
+            ⏳ {{ pendingEnvelope.eventModeLabel ? `${pendingEnvelope.eventModeLabel} · ` : '' }}{{ t('eventModeBadge', { date: formatExpiryDateTime(pendingEnvelope.expiresAtIso, currentLang) }) }}
           </div>
 
           <label class="lgv-field-label" for="lgv-pwd-input">{{ t('passwordLabel') }}</label>
@@ -2067,9 +2759,18 @@ onBeforeUnmount(() => {
             required
           />
 
-          <label class="lgv-check-row">
+          <div v-if="pendingCachePolicy === 'ram_only'" class="lgv-ram-only-notice">
+            🛡️ {{ t('ramOnlyNotice') }}
+          </div>
+          <label v-else class="lgv-check-row">
             <input type="checkbox" v-model="rememberDevice" />
-            <span>{{ t('rememberDevice') }}</span>
+            <span>
+              {{
+                pendingCachePolicy === 'until_expiry' && pendingEnvelope.expiresAtIso
+                  ? t('rememberDeviceUntilExpiry', { date: formatExpiryDateTime(pendingEnvelope.expiresAtIso, currentLang) })
+                  : t('rememberDevice')
+              }}
+            </span>
           </label>
 
           <div v-if="unlockError" class="lgv-error">{{ unlockError }}</div>
@@ -2196,6 +2897,21 @@ onBeforeUnmount(() => {
         </select>
         <h1 v-else class="lgv-tree-title" :title="activeTitle">{{ activeTitle }}</h1>
 
+        <span
+          v-if="activeCachePolicy === 'ram_only'"
+          class="lgv-topbar-policy-pill ram-only"
+          :title="t('ramOnlyNotice')"
+        >
+          🔒 {{ t('ramOnlyBadge') }}
+        </span>
+        <span
+          v-else-if="activeCachePolicy === 'until_expiry' && activeExpiresAtIso"
+          class="lgv-topbar-policy-pill event-expiry"
+          :title="t('validUntilLabel') + ': ' + formatExpiryDateTime(activeExpiresAtIso, currentLang)"
+        >
+          ⏳ {{ t('eventModeBadge', { date: formatExpiryDateTime(activeExpiresAtIso, currentLang) }) }}
+        </span>
+
         <!-- Search Box (Persons + Spouses) -->
         <div class="lgv-search-wrap">
           <input
@@ -2288,10 +3004,36 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="lgv-tb-btn"
+            :class="{ active: showStatsPanel }"
+            @click="isViewMenuOpen = false; showStatsPanel = true"
+          >
+            📊 {{ t('statsBtn') }}
+          </button>
+
+          <button
+            type="button"
+            class="lgv-tb-btn"
             @click="openInfoHelpModal('legend')"
           >
             {{ activePayload.meta.enableFeedbackForm ? '💬 ' + t('helpInfoBtn') : 'ℹ️ ' + t('helpInfoBtn') }}
           </button>
+
+          <template v-if="isKioskMode">
+            <button
+              type="button"
+              class="lgv-tb-btn lgv-kiosk-reset-btn"
+              @click="resetForNextGuest"
+            >
+              🔄 {{ t('kioskNextGuestBtn') }}
+            </button>
+            <button
+              type="button"
+              class="lgv-tb-btn lgv-kiosk-ticket-btn"
+              @click="openKioskAdminModal"
+            >
+              🎫 {{ t('kioskTicketsBtn', { count: String(kioskTickets.length) }) }}
+            </button>
+          </template>
         </div>
       </header>
 
@@ -2393,6 +3135,9 @@ onBeforeUnmount(() => {
           <button type="button" @click="openRelationshipModal()">
             🔗 {{ t('relationshipBtn') }}
           </button>
+          <button type="button" @click="isMobileMenuOpen = false; showStatsPanel = true">
+            📊 {{ t('statsBtn') }}
+          </button>
           <button type="button" :class="{ active: showSpouses }" @click="toggleSpouses()">
             👥 {{ showSpouses ? t('spousesOn') : t('spousesOff') }}
           </button>
@@ -2416,10 +3161,101 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <!-- Kiosk Inactivity Countdown Banner -->
+      <div v-if="isKioskMode && kioskIdleCountdown > 0" class="lgv-kiosk-idle-banner" role="alert">
+        <span>⏳ {{ t('kioskIdleBanner', { sec: String(kioskIdleCountdown) }) }}</span>
+        <button type="button" class="lgv-btn-primary" @click="touchKioskActivity">
+          {{ t('kioskStayBtn') }}
+        </button>
+      </div>
+
       <!-- Path Highlight Banner -->
       <div v-if="highlightedPathCodes.size > 0" class="lgv-path-banner">
         <span>🔗 {{ relResult?.label }} ({{ relResult?.explanation }})</span>
         <button type="button" @click="clearPathHighlight">✕ {{ t('relClearPath') }}</button>
+      </div>
+
+      <!-- 2-Stage QR Scan Result Card / Onboarding Banner -->
+      <div
+        v-if="qrScanOverlay && qrScanOverlay.kind !== 'unknown'"
+        class="lgv-qr-card"
+        :class="'is-' + qrScanOverlay.kind"
+        role="status"
+        aria-live="polite"
+      >
+        <!-- Stage 1: First scan without My Start -->
+        <template v-if="qrScanOverlay.kind === 'prompt_my_start'">
+          <div class="lgv-qr-card-head">
+            <strong>🧭 {{ t('qrPromptMyStartTitle', { name: qrScanOverlay.scanned.name }) }}</strong>
+            <button type="button" class="lgv-qr-close" @click="dismissQrScanOverlay">✕</button>
+          </div>
+          <p class="lgv-qr-card-desc">
+            <span class="lgv-code-pill">{{ qrScanOverlay.scanned.code }}</span>
+            {{ t('qrPromptMyStartDesc') }}
+          </p>
+          <div class="lgv-qr-card-actions">
+            <button type="button" class="lgv-btn-primary" @click="confirmQrMyStart">
+              ✓ {{ t('qrSaveAsMyStartBtn') }}
+            </button>
+            <button type="button" class="lgv-btn-secondary" @click="openQrScannedDetails">
+              👤 {{ t('qrViewDetailsBtn') }}
+            </button>
+          </div>
+        </template>
+
+        <!-- Self-scan toast -->
+        <template v-else-if="qrScanOverlay.kind === 'self_scan'">
+          <div class="lgv-qr-self-row">
+            <span>🧭 {{ t('qrSelfScanToast', { name: qrScanOverlay.scanned.name }) }}</span>
+            <div class="lgv-qr-self-btns">
+              <button type="button" class="lgv-btn-secondary" @click="scanNextQrFromOverlay">
+                📷 {{ t('qrScanNextBtn') }}
+              </button>
+              <button type="button" class="lgv-qr-close" @click="dismissQrScanOverlay">✕</button>
+            </div>
+          </div>
+        </template>
+
+        <!-- Stage 2: Instant Kinship Card -->
+        <template v-else-if="qrScanOverlay.kind === 'kinship_card'">
+          <div class="lgv-qr-card-head">
+            <strong>🔗 {{ t('qrKinshipTitle') }}</strong>
+            <button type="button" class="lgv-qr-close" @click="dismissQrScanOverlay">✕</button>
+          </div>
+          <div class="lgv-qr-pair">
+            <span class="lgv-qr-person me">{{ qrScanOverlay.me.name }}</span>
+            <span class="lgv-qr-arrow">↔</span>
+            <span class="lgv-qr-person other">
+              {{ qrScanOverlay.scanned.name }}
+              <small>[{{ qrScanOverlay.scanned.code }}]</small>
+            </span>
+          </div>
+          <div v-if="qrScanOverlay.relationship" class="lgv-qr-rel-box">
+            <div class="lgv-qr-rel-label">{{ qrScanOverlay.relationship.label }}</div>
+            <div class="lgv-qr-rel-expl">{{ qrScanOverlay.relationship.explanation }}</div>
+            <div v-if="qrScanOverlay.relationship.commonAncestorName" class="lgv-qr-rel-ancestor">
+              <strong>{{ t('qrCommonAncestor') }}:</strong>
+              {{ qrScanOverlay.relationship.commonAncestorName }}
+            </div>
+          </div>
+          <div v-else class="lgv-qr-card-desc">{{ t('relNotFound') }}</div>
+          <div class="lgv-qr-card-actions">
+            <button
+              v-if="qrScanOverlay.relationship"
+              type="button"
+              class="lgv-btn-primary"
+              @click="highlightQrKinshipPath"
+            >
+              ✨ {{ t('relHighlightPath') }}
+            </button>
+            <button type="button" class="lgv-btn-secondary" @click="openQrScannedDetails">
+              👤 {{ t('qrViewDetailsBtn') }}
+            </button>
+            <button type="button" class="lgv-btn-secondary" @click="scanNextQrFromOverlay">
+              📷 {{ t('qrScanNextBtn') }}
+            </button>
+          </div>
+        </template>
       </div>
 
       <!-- Tree Canvas -->
@@ -2451,6 +3287,17 @@ onBeforeUnmount(() => {
       >
         ◀ {{ t('detailsTitle') }}
       </button>
+
+      <!-- Statistics & Facts Dashboard Overlay -->
+      <ViewerStatsPanel
+        v-if="showStatsPanel && activeStatistics"
+        :stats="activeStatistics"
+        :lang="currentLang"
+        :compact-mode="isCompactViewport"
+        :title="activeTitle"
+        @close="showStatsPanel = false"
+        @jump-to-code="handleStatsJumpToCode"
+      />
 
       <!-- Details Sidebar / Mobile Drawer -->
       <aside
@@ -3142,6 +3989,11 @@ onBeforeUnmount(() => {
             <template v-else>
               <div class="lgv-info-box">
                 <div><strong>{{ t('exportDateLabel') }}:</strong> {{ formatIsoDateForLocale(activePayload.meta.exportDateIso, currentLang) }}</div>
+                <div v-if="activePayload.meta.eventModeLabel"><strong>Event:</strong> {{ activePayload.meta.eventModeLabel }}</div>
+                <div v-if="activeCachePolicy === 'ram_only'"><strong>{{ t('cachePolicyLabel') }}:</strong> 🔒 {{ t('ramOnlyBadge') }}</div>
+                <div v-else-if="activeCachePolicy === 'until_expiry' && activeExpiresAtIso">
+                  <strong>{{ t('validUntilLabel') }}:</strong> ⏳ {{ formatExpiryDateTime(activeExpiresAtIso, currentLang) }}
+                </div>
                 <div v-if="activePayload.meta.creatorName"><strong>{{ t('creatorLabel') }}:</strong> {{ activePayload.meta.creatorName }}</div>
                 <div v-if="activePayload.meta.creatorEmail">
                   <strong>{{ t('contactLabel') }}:</strong>
@@ -3220,6 +4072,7 @@ onBeforeUnmount(() => {
               <button v-if="selectedNodeData" type="button" :class="{ active: fbTab === 'person' }" @click="fbTab = 'person'">{{ t('feedbackTabPerson') }}</button>
               <button v-if="selectedNodeData" type="button" :class="{ active: fbTab === 'spouse' }" @click="fbTab = 'spouse'">{{ t('feedbackTabSpouse') }}</button>
               <button v-if="selectedNodeData" type="button" :class="{ active: fbTab === 'child' }" @click="fbTab = 'child'">{{ t('feedbackTabChild') }}</button>
+              <button v-if="selectedNodeData" type="button" :class="{ active: fbTab === 'parents_gap' }" @click="fbTab = 'parents_gap'">{{ t('feedbackTabParentsGap') }}</button>
               <button type="button" :class="{ active: fbTab === 'note' }" @click="fbTab = 'note'">{{ t('feedbackTabNote') }}</button>
             </div>
 
@@ -3263,6 +4116,27 @@ onBeforeUnmount(() => {
               <div class="full"><label>{{ t('noteLabel') }}</label><textarea v-model="fbChild.note" rows="2" class="lgv-input" :placeholder="t('notePlaceholder')" /></div>
             </div>
 
+            <div v-else-if="fbTab === 'parents_gap' && selectedNodeData" class="lgv-fb-grid">
+              <div class="full lgv-fb-subhead">{{ t('feedbackFatherSection') }}</div>
+              <div><label>{{ t('firstName') }}</label><input v-model="fbParents.father_first_name" class="lgv-input" /></div>
+              <div><label>{{ t('lastName') }}</label><input v-model="fbParents.father_last_name" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('dateLabel') }})</label><input v-model="fbParents.father_birth_date" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('placeLabel') }})</label><input v-model="fbParents.father_birth_place" class="lgv-input" /></div>
+              <div><label>{{ t('death') }} ({{ t('dateLabel') }})</label><input v-model="fbParents.father_death_date" class="lgv-input" /></div>
+              <div><label>{{ t('death') }} ({{ t('placeLabel') }})</label><input v-model="fbParents.father_death_place" class="lgv-input" /></div>
+              <div class="full lgv-fb-subhead">{{ t('feedbackMotherSection') }}</div>
+              <div><label>{{ t('firstName') }}</label><input v-model="fbParents.mother_first_name" class="lgv-input" /></div>
+              <div><label>{{ t('lastName') }}</label><input v-model="fbParents.mother_last_name" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('dateLabel') }})</label><input v-model="fbParents.mother_birth_date" class="lgv-input" /></div>
+              <div><label>{{ t('birth') }} ({{ t('placeLabel') }})</label><input v-model="fbParents.mother_birth_place" class="lgv-input" /></div>
+              <div><label>{{ t('death') }} ({{ t('dateLabel') }})</label><input v-model="fbParents.mother_death_date" class="lgv-input" /></div>
+              <div><label>{{ t('death') }} ({{ t('placeLabel') }})</label><input v-model="fbParents.mother_death_place" class="lgv-input" /></div>
+              <div class="full lgv-fb-subhead">{{ t('feedbackParentsMarriage') }}</div>
+              <div><label>{{ t('marriage') }} ({{ t('dateLabel') }})</label><input v-model="fbParents.marriage_date" class="lgv-input" /></div>
+              <div><label>{{ t('marriage') }} ({{ t('placeLabel') }})</label><input v-model="fbParents.marriage_place" class="lgv-input" /></div>
+              <div class="full"><label>{{ t('noteLabel') }}</label><textarea v-model="fbParents.note" rows="2" class="lgv-input" :placeholder="t('notePlaceholder')" /></div>
+            </div>
+
             <div v-else class="lgv-fb-grid">
               <div class="full"><label>{{ t('noteLabel') }}</label><textarea v-model="fbGeneralNote" rows="4" class="lgv-input" :placeholder="t('notePlaceholder')" /></div>
             </div>
@@ -3276,7 +4150,15 @@ onBeforeUnmount(() => {
               {{ fbStatusMsg }}
             </div>
 
-            <div class="lgv-fb-actions">
+            <div v-if="isKioskMode" class="lgv-fb-actions">
+              <button type="button" class="lgv-btn-primary" @click="saveTicketInKiosk">
+                💾 {{ t('kioskTicketSaveBtn') }}
+              </button>
+              <button type="button" class="lgv-btn-secondary" @click="showFeedbackModal = false">
+                {{ t('qrCancel') }}
+              </button>
+            </div>
+            <div v-else class="lgv-fb-actions">
               <button type="button" class="lgv-btn-whatsapp" @click="sendFeedbackWhatsApp">
                 💬 {{ t('sendWhatsApp') }}
               </button>
@@ -3286,7 +4168,70 @@ onBeforeUnmount(() => {
               <button type="button" class="lgv-btn-secondary" @click="copyFeedbackText">
                 📋 {{ t('copyText') }}
               </button>
+              <button type="button" class="lgv-btn-secondary" @click="downloadSinglePatchFile">
+                💾 {{ t('feedbackDownloadPatchBtn') }}
+              </button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal: Kiosk Admin Ticket Export -->
+      <div v-if="showKioskAdminModal" class="lgv-modal-backdrop" @click.self="showKioskAdminModal = false">
+        <div class="lgv-modal">
+          <div class="lgv-modal-head">
+            <h3>🎫 {{ t('kioskAdminTitle') }}</h3>
+            <button type="button" @click="showKioskAdminModal = false">✕</button>
+          </div>
+          <div class="lgv-modal-body">
+            <form v-if="!isKioskAdminUnlocked" class="lgv-pwd-box" @submit.prevent="verifyKioskAdminPin">
+              <label class="lgv-field-label">{{ t('kioskPinLabel') }}</label>
+              <input
+                v-model="kioskPinInput"
+                type="password"
+                class="lgv-input"
+                :placeholder="t('kioskPinPlaceholder')"
+                autocomplete="off"
+                required
+              />
+              <div v-if="kioskPinError" class="lgv-error">{{ kioskPinError }}</div>
+              <button type="submit" class="lgv-btn-primary">
+                🔓 {{ t('kioskUnlockAdminBtn') }}
+              </button>
+            </form>
+            <template v-else>
+              <p v-if="kioskTickets.length === 0" class="lgv-muted">{{ t('kioskNoTickets') }}</p>
+              <div v-else class="lgv-kiosk-ticket-list">
+                <div v-for="tk in kioskTickets" :key="tk.ticketId" class="lgv-kiosk-ticket-row">
+                  <div>
+                    <strong>[{{ tk.targetHenryCode }}] {{ tk.targetDisplayName }}</strong>
+                    <div class="lgv-kiosk-ticket-meta">
+                      {{ tk.kind }} · {{ tk.createdAt.slice(0, 16).replace('T', ' ') }}
+                      <span v-if="tk.senderName"> · {{ tk.senderName }}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="lgv-qr-close" @click="removeSingleKioskTicket(tk.ticketId)">✕</button>
+                </div>
+              </div>
+              <div class="lgv-fb-actions">
+                <button
+                  type="button"
+                  class="lgv-btn-primary"
+                  :disabled="kioskTickets.length === 0"
+                  @click="exportAllKioskTickets"
+                >
+                  📥 {{ t('kioskExportTicketsBtn') }} ({{ kioskTickets.length }})
+                </button>
+                <button
+                  v-if="kioskTickets.length > 0"
+                  type="button"
+                  class="lgv-btn-secondary"
+                  @click="clearAllKioskTickets"
+                >
+                  🗑️ {{ confirmClearKiosk ? t('kioskClearConfirm') : t('kioskClearTicketsBtn') }}
+                </button>
+              </div>
+            </template>
           </div>
         </div>
       </div>
@@ -4935,5 +5880,298 @@ onBeforeUnmount(() => {
   .lgv-fb-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.lgv-expired-card {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  padding: 14px;
+  color: #78350f;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lgv-expired-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lgv-policy-pill,
+.lgv-topbar-policy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+
+.lgv-policy-pill.event-expiry,
+.lgv-topbar-policy-pill.event-expiry {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.lgv-policy-pill.ram-only,
+.lgv-topbar-policy-pill.ram-only {
+  background: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+}
+
+.lgv-ram-only-notice {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #312e81;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.lgv-qr-card {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 45;
+  width: min(440px, calc(100% - 32px));
+  background: rgba(255, 255, 255, 0.98);
+  border: 1.5px solid #bfdbfe;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #0f172a;
+}
+
+.lgv-qr-card.is-prompt_my_start {
+  border-color: #6ee7b7;
+}
+
+.lgv-qr-card.is-self_scan {
+  width: min(420px, calc(100% - 32px));
+  padding: 10px 14px;
+  border-color: #cbd5e1;
+}
+
+.lgv-qr-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14.5px;
+}
+
+.lgv-qr-close {
+  border: none;
+  background: #f1f5f9;
+  color: #475569;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.lgv-qr-close:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.lgv-qr-card-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lgv-qr-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.lgv-qr-person {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.lgv-qr-person.me {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.lgv-qr-person.other {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+.lgv-qr-person small {
+  font-weight: 500;
+  opacity: 0.85;
+  margin-left: 3px;
+}
+
+.lgv-qr-arrow {
+  color: #64748b;
+  font-weight: 700;
+}
+
+.lgv-qr-rel-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lgv-qr-rel-label {
+  font-size: 16px;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+
+.lgv-qr-rel-expl {
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.lgv-qr-rel-ancestor {
+  font-size: 11.5px;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.lgv-qr-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lgv-qr-card-actions button {
+  min-height: 38px;
+  font-size: 12.5px;
+  padding: 7px 12px;
+}
+
+.lgv-qr-self-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lgv-qr-self-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lgv-root.is-compact .lgv-qr-card {
+  left: 10px;
+  right: 10px;
+  bottom: 62px;
+  width: auto;
+  padding: 12px 13px;
+}
+
+@media (max-width: 900px) {
+  .lgv-qr-card {
+    left: 10px;
+    right: 10px;
+    bottom: 62px;
+    width: auto;
+  }
+}
+
+.lgv-kiosk-reset-btn {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.lgv-kiosk-ticket-btn {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.lgv-kiosk-idle-banner {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fef3c7;
+  color: #78350f;
+  border: 1.5px solid #f59e0b;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.2);
+}
+
+.lgv-fb-subhead {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1d4ed8;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 3px;
+  margin-top: 6px;
+}
+
+.lgv-kiosk-ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.lgv-kiosk-ticket-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.lgv-kiosk-ticket-meta {
+  font-size: 11px;
+  color: #64748b;
 }
 </style>

@@ -43,6 +43,7 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
     - [2.4.6 Hierarchische Stamm- und Zweig-Layouts (Zweig-Designs)](#246-hierarchische-stamm--und-zweig-layouts-zweig-designs)
     - [2.4.7 Zielzonen, Auto-Placement & Prüfungen](#247-zielzonen-auto-placement--prüfungen)
     - [2.4.8 Feinsteuerung: Wegpunkte, Ebenen, Andocken & Harmonisierung](#248-feinsteuerung-wegpunkte-ebenen-andocken--harmonisierung)
+    - [2.4.9 Tafel-Composer: Mehrstamm-Wandposter & Stamm-Tafeln](#249-tafel-composer-mehrstamm-wandposter--stamm-tafeln)
   - [2.5 GEDCOM-Import & 3-Wege-Datenabgleich](#25-gedcom-import--3-wege-datenabgleich)
     - [2.5.1 GEDCOM-Dateien importieren: Neues Projekt vs. Ersetzen](#251-gedcom-dateien-importieren-neues-projekt-vs-ersetzen)
     - [2.5.2 Der intelligente Abgleich-Assistent (Staging & Erkennung)](#252-der-intelligente-abgleich-assistent-staging--erkennung)
@@ -59,6 +60,8 @@ Dieses Handbuch führt Sie Schritt für Schritt durch alle Funktionen der Anwend
       - [2.6.5.2 Umgang mit der .lgview-Datei (iOS, Android & Desktop)](#2652-umgang-mit-der-lgview-datei-ios-android--desktop)
       - [2.6.5.3 Umgang mit dem Statischen Web-Paket (.zip) für eigenes Hosting](#2653-umgang-mit-dem-statischen-web-paket-zip-für-eigenes-hosting)
       - [2.6.5.4 Alle Funktionen im PWA-Viewer (inkl. Mein Einstieg, Verwandtschaft & QR-Scanner)](#2654-alle-funktionen-im-pwa-viewer-inkl-mein-einstieg-verwandtschaft--qr-scanner)
+      - [2.6.5.5 Browser-Kiosk, Update-Tickets (.lgpatch) & Sammel-Import in den Prüfkorb](#2655-browser-kiosk-update-tickets-lgpatch--sammel-import-in-den-prüfkorb)
+    - [2.6.6 Event & Drucksachen (QR-Namensschilder, Tischaufsteller, Korrekturkarten & Forschungslücken-Plakat)](#266-event--drucksachen-qr-namensschilder-tischaufsteller-korrekturkarten--forschungslücken-plakat)
   - [2.7 Forschungsassistent & Lücken-Finder](#27-forschungsassistent--lücken-finder)
     - [2.7.1 Automatische Lückenerkennung & genealogische Heuristiken](#271-automatische-lückenerkennung--genealogische-heuristiken)
     - [2.7.2 Kontextuelle Recherche-Empfehlungen & konfigurierbare Online-Archiv-Suche](#272-kontextuelle-recherche-empfehlungen--konfigurierbare-online-archiv-suche)
@@ -720,6 +723,20 @@ Für den letzten Schliff erlaubt das Design Studio Eingriffe in Verbindungslinie
 #### Was ist das Ergebnis?
 Sie erhalten ein sauber geführtes, individuell nachjustiertes Schaubild, dessen manuelle Eingriffe bei späteren automatischen Berechnungen erhalten bleiben (sofern fixiert).
 
+### 2.4.9 Tafel-Composer: Mehrstamm-Wandposter & Stamm-Tafeln
+
+#### Was macht die Funktion?
+Mit dem **Tafel-Composer** setzen Sie große Stammbäume mit vielen Ästen auf einem einzigen Wandposter (z. B. DIN A0) zusammen. Jeder ausgelagerte Stamm lässt sich neben **Inline** und **Kapsel** auch als eigenständige **Stamm-Tafel (`detached_panel`)** ohne gekreuzte Verbindungslinien zwischen Übersicht und Tafel darstellen.
+
+#### Wie bediene ich sie?
+1. Lagern Sie die gewünschten Stämme über **`🌿 Stämme`** oder direkt an der Personenkachel als Sub-Baum aus.
+2. Öffnen Sie in der Werkzeugleiste **`🧩 Tafel-Composer`**:
+   * Klicken Sie auf **`🧩 Alle Stämme als Tafel`** (oder stellen Sie einzelne Zweige direkt über den Button **`🧩 Tafel`** um). Im Übersichts-Stammbaum erscheint jeweils eine blaue Verweis-Kapsel (**STAMM-TAFEL**), während der vollständige Zweig als eigenes gerahmtes Poster-Panel mit Zweigfarbe liegt.
+   * Schalten Sie bei Bedarf **„Übersichts-Stammbaum (Master) anzeigen“** aus, um ausschließlich die Stamm-Tafeln nebeneinander zu drucken.
+   * Aktivieren Sie **„QR-Anker auf Stamm-Tafeln drucken“**, um in jeder Tafel-Kopfzeile einen offline erzeugten Vektor-QR-Code (`#rel=<Henry-Code>`) einzubetten (URL synchron mit *Teilen & Mobil*).
+   * Ordnen Sie alle nicht angepinnten Tafeln mit einem Klick über **`📐 Stämme auf Tafel anordnen (Auto-Grid)`** überlappungsfrei an.
+3. Exportieren Sie das fertige Gesamtposter über **`🖨️ Grafik-Export`** als SVG, PDF, PNG oder JPG.
+
 ---
 
 ## 2.5 GEDCOM-Import & 3-Wege-Datenabgleich
@@ -991,8 +1008,13 @@ Die Oberfläche trennt bewusst zwischen **Vorschau-Einstellungen** (links auf de
    * **Lebende datensparsam *(Empfohlen)*:** Personen ohne Sterbedatum, die jünger als 100 Jahre sind (bzw. geschätzt noch leben), werden nur mit **Vor- und Nachname** angezeigt – exakte Geburts-/Taufdaten, Wohnorte, Berufe und Notizen werden entfernt.
    * **Lebende anonymisiert:** Lebende Personen erscheinen neutral als *„Lebende Person“* ohne personenbezogene Details.
    * **Vollständig:** Exportiert alle Daten unverändert (inkl. deutlichem Hinweis auf die Anzahl ungeschützter potenziell lebender Personen — nur für den engsten Familienkreis empfohlen).
-4. **Titel & optionales Hintergrundbild:** Passen Sie den deutschen/englischen Titel an und hinterlegen Sie bei Bedarf ein Hintergrundbild (z. B. Familienwappen) samt Deckkraft-Regler.
-5. **Live-Vorschau prüfen:** Rechts sehen Sie den fertigen PWA-Viewer live im **Desktop-** oder **Mobile-Modus** (Hoch- und Querformat) – inklusive Stammfarben, Klick-Verhalten, Suche, *Mein Einstieg* und *Verwandtschafts-Finder*.
+4. **Event-Deployment & Ablaufzeit *(optional, z. B. für Familientreffen)*:**
+   * **Standard (dauerhaft offline speicherbar):** Empfohlen für dauerhafte `datensparsam`- oder `anonymisiert`-Exporte.
+   * **Event-Modus mit Ablaufdatum (`until_expiry`):** Ideal, wenn Sie während eines Familientreffens vorübergehend den vollen Datenbestand freigeben möchten. Schlüssel und Baum bleiben bis zum gewählten Datum auf den Gäste-Geräten zwischengespeichert (externe QR-Kamera-Scans funktionieren ohne erneute Passworteingabe) und werden danach automatisch aus `IndexedDB` und dem Service-Worker-Cache entfernt. Der persönliche *„Mein Einstieg“*-Anker bleibt erhalten.
+   * **Strenger RAM-Only-Modus (`ram_only`):** Speichert weder Baum noch Schlüssel im Browser- oder Service-Worker-Cache. Beim Schließen des Tabs werden alle Daten sofort verworfen; externe QR-Kamera-Scans fragen das Passwort erneut ab.
+   * *Manipulationsschutz:* Ablaufdatum und Speichermodus liegen sowohl im Header als auch **AES-256-verschlüsselt** in den Nutzdaten.
+5. **Titel & optionales Hintergrundbild:** Passen Sie den deutschen/englischen Titel an und hinterlegen Sie bei Bedarf ein Hintergrundbild (z. B. Familienwappen) samt Deckkraft-Regler.
+6. **Live-Vorschau prüfen:** Rechts sehen Sie den fertigen PWA-Viewer live im **Desktop-** oder **Mobile-Modus** (Hoch- und Querformat) – inklusive Stammfarben, Klick-Verhalten, Suche, *Mein Einstieg* und *Verwandtschafts-Finder*.
 
 ##### Stufe 2: Verschlüsseln & Speichern im Export-Modal
 6. Klicken Sie links auf **„🔒 Verschlüsselte .lgview-Datei speichern“** oder **„🌐 Statisches Web-Paket (.zip) speichern“**. Es öffnet sich das **Export-Modal**:
@@ -1056,12 +1078,38 @@ Wenn Sie eigenen Webspace, GitHub Pages, Cloudflare Pages oder Netlify nutzen un
   * Die eigene Person wird mit einem Stern (`★`) markiert. Beim Start der Ansicht wird der Stammbaum automatisch mit Fokus auf diesen Eintrag sowie – sofern vorhanden – **einer (1) Vorgängergeneration und einer (1) Nachfolgegeneration** geöffnet; zudem erscheint beim Auswählen beliebiger anderer Personen sofort ein **Verwandtschafts-Banner** in der Detail-Seitenleiste.
 * **🔗 Verwandtschafts-Finder:**
   * Berechnet den kürzesten Verwandtschaftspfad zwischen zwei beliebigen Personen (Standard: *„Ich“* ↔ ausgewählte Person): Beide Personen werden komfortabel jeweils in **einem kombinierten Such- und Anzeigefeld** (mit Live-Vorschlagsliste, `✕`-Leeren und `⇅`-Tauschen) gewählt. Der Finder benennt den **gemeinsamen Vorfahren** sowie die genaue Beziehung in der aktiven Sprache (z. B. *„Cousin 2. Grades“*, *„Großtante“*) und kann den gesamten Pfad per Klick **im Stammbaum farblich hervorheben**.
-* **📷 2D-QR-Code-Scanner & offenes QR-Format (Familientreffen):**
-  * Über **„📷 QR scannen“** (oder direkt über die native iPhone-/Android-Kamera) können 2D-QR-Codes (z. B. auf Namensschildern) gescannt werden, um direkt den **Verwandtschafts-Finder** zur gescannten Person zu starten. Auf Android greift der hardwarebeschleunigte native `BarcodeDetector`, auf iOS Safari & Firefox der eingebaute `jsQR`-Scanner – beides auch **offline**.
+* **📷 2D-QR-Code-Scanner & 2-Stufen-Workflow (Familientreffen):**
+  * Über **„📷 QR scannen“** (oder direkt über die native iPhone-/Android-Kamera) können 2D-QR-Codes (z. B. auf Namensschildern) gescannt werden. Auf Android greift der hardwarebeschleunigte native `BarcodeDetector`, auf iOS Safari & Firefox der eingebaute `jsQR`-Scanner – beides auch **offline**.
+  * **1. Scan (eigenes Schild, noch kein *„Mein Einstieg“*):** Öffnet direkt die gescannte Person und fragt per kompaktem Banner *„Sind Sie [Name]?“* → 1 Tipp auf **„Ja, als ‚Mein Einstieg‘ speichern“**.
+  * **Jeder weitere Scan (Schild eines anderen Gastes):** Öffnet sofort die Karte **„Wie sind wir verwandt?“** inkl. Verwandtschaftsgrad, gemeinsamem Vorfahren sowie 1-Tipp-Buttons für **„Pfad im Baum hervorheben“**, **„Personen-Details“** und **„Nächsten QR scannen“** (funktioniert auch für angeheiratete Partner-Codes wie `11-1`). Beim erneuten Laden der Seite wird der verarbeitete URL-Hash automatisch entfernt, damit die alte Karte nicht unerwartet wieder erscheint.
   * **Offenes, deterministisches Format:** Jeder QR-Code setzt sich strikt aus der statischen Basis-URL und dem Henry-Code zusammen: **`<Basis-URL>#rel=<Henry-Code>`** (z. B. `https://dryanwhitney-hub.github.io/LineageGraph/viewer/#rel=123`). Damit können auch externe Programme (Serienbrief, Excel, LaTeX, Etikettendrucker) durch einfaches Verketten kompatible QR-Codes erzeugen.
   * *Ausblick:* Der direkte Export druckfertiger **Namensschilder & QR-Bögen** aus LineageGraph heraus ist für eine zukünftige Version geplant (entsprechender Hinweis im Export-Modul).
+* **📊 Statistik & Fakten (Mobil & Großbild):**
+  * Zeigt kompakte Kennzahlen (**Personen**, **Familien**, **Generationen**, **Höchststand**), ein interaktives D3-Flächendiagramm **„Lebende Verwandte im Zeitverlauf“**, einen **Zweig- & Stamm-Vergleich** in den definierten Stammfarben (per Klick direkt im Baum anspringbar), **Rekorde** (höchstes Alter & größte Familien) sowie Top-10-Listen für **Vornamen**, **Nachnamen** und **Orte**.
+  * *Datenschutz-Garantie:* Alle Auswertungen werden strikt aus dem bereits datenschutzgefilterten Baum berechnet – unter `datensparsam` und `anonymisiert` fließen keinerlei geschützte Lebensdaten oder Orte lebender Personen ein.
 * **💬 Serverloses Hybrid-Feedback (*„Korrektur / Ergänzung melden“*):**
-  * Über das 4-Tab-Formular (*Personendaten* mit automatischem `Alt → Neu`-Diff, *Partner*, *Kind ergänzen*, *Allgemein*) können Verwandte Korrekturen oder Ergänzungen strukturiert übermitteln – wahlweise per **WhatsApp-Antwort (`wa.me`)**, **E-Mail (`mailto:`)** oder **„Text kopieren“** für beliebige Messenger und Webmail.
+  * Über das 5-Tab-Formular (*Personendaten* mit automatischem `Alt → Neu`-Diff, *Partner*, *Kind ergänzen*, *Eltern / Lücke*, *Allgemein*) können Verwandte Korrekturen oder Ergänzungen strukturiert übermitteln – wahlweise per **WhatsApp-Antwort (`wa.me`)**, **E-Mail (`mailto:`)**, **„Text kopieren“** (jeweils inklusive maschinenlesbarem `LGPATCH1`-Block) oder als direkte **`.lgpatch`-Datei**.
+
+#### 2.6.5.5 Browser-Kiosk, Update-Tickets (`.lgpatch`) & Sammel-Import in den Prüfkorb
+* **Offline Browser-Kiosk für Vor-Ort-Displays:** Aktivieren Sie im Tab **„Teilen & Mobil“** die Option **„Browser-Kiosk-Modus aktivieren“** samt **Admin-PIN** und **Inaktivitäts-Timeout**. Das exportierte Web-Paket (`.zip`) enthält automatisch lokale Starter (**`Start-Kiosk.bat`** für Windows & **`Start-Kiosk.command`** für macOS/Linux), die den Viewer ohne Zusatzsoftware lokal unter `http://127.0.0.1:8787/` im Browser starten (mit `F11` Vollbild).
+* **Lokale Update-Tickets statt Live-Editing:** Gäste können an der Kiosk-Station über alle 5 Ticket-Typen (*Personendaten*, *Partner*, *Kind*, *Eltern / Lücke*, *Notiz*) Änderungsvorschläge lokal speichern. Der Button **„Nächster Gast“** sowie der automatische Inaktivitäts-Reset setzen Ansicht und Suche zurück.
+* **Admin-PIN-Sammel-Export:** Über **`🎫 Tickets`** + Admin-PIN exportieren Sie am Ende des Treffens alle gesammelten Tickets mit einem Klick als **`kiosk-tickets-YYYY-MM-DD.lgpatch`**.
+* **Sammel-Import in den Prüfkorb:** Über den immer verfügbaren Button **`📥 Prüfkorb`** in der oberen Werkzeugleiste importieren Sie sowohl `.lgpatch`-Dateien als auch kopierte WhatsApp-/E-Mail-Nachrichten mit `LGPATCH1`-Blöcken (automatische Deduplizierung). Alle Tickets erscheinen gefiltert unter **`Gäste-Tickets`** mit Side-by-Side-Diff gegen die Live-Datenbank und striktem **`RESN: LOCKED`**-Schutz.
+
+### 2.6.6 Event & Drucksachen (QR-Namensschilder, Tischaufsteller, Korrekturkarten & Forschungslücken-Plakat)
+
+#### Was macht die Funktion?
+Der Reiter **„🎉 Event & Drucksachen“** im Export-Center erzeugt vollständig offline druckfertige **A4-/A3-Vorlagen** sowie eine **Excel-/Canva-CSV** mit gestochen scharfen Vektor-QR-Codes (ohne externe Web-Dienste):
+1. **QR-Namensschilder:** Personalisierte Schilder in Zweigfarben mit individuellem `#rel=<Henry-Code>`-QR-Code (inkl. eingeheirateter Partner und automatischer Implex-Deduplizierung), optionalen Blanko-Gastschildern (mit allgemeinem Event-QR) und direktem Abgleich gegen eine Anmeldeliste (CSV).
+2. **Tischaufsteller (A5 / A6 gefaltet):** Doppelseitige Faltaufsteller mit Event-Titel, großem PWA-QR-Code, 3-Schritte-Anleitung (*Eigenes Schild scannen → Andere Gäste scannen → Korrekturen melden*) und optional gedrucktem Event-Passwort (wird niemals dauerhaft gespeichert).
+3. **Korrekturkarten (4 pro A4 quer):** A6-Einwurfkarten zum Ankreuzen mit genau denselben **5 Ticket-Typen** wie im mobilen Viewer (*Personendaten*, *Partner/in*, *Kind ergänzen*, *Eltern / Lücke*, *Hinweis*).
+4. **Forschungslücken-Plakat (A3 / A4):** Fasst offene, priorisierte Aufgaben aus dem Forschungsassistenten nach Lückentyp gruppiert mit Zweigfarbe, Henry-Code, Frage und Schreibfeld für die gemeinsame Suche vor Ort zusammen.
+
+#### Wie bediene ich sie?
+1. Öffnen Sie **Export** → **`🎉 Event & Drucksachen`**.
+2. Wählen Sie oben links den Dokumenttyp, prüfen Sie **Event-Titel**, **Stammahne** und **Viewer Basis-URL** (synchron mit *Teilen & Mobil*).
+3. Bei **Namensschildern** können Sie nach **lebenden Personen**, **Zweig**, **Generation** und **eingeheirateten Partnern** filtern oder über **`📥 Anmeldeliste (CSV) abgleichen`** automatisch alle angemeldeten Gäste anhaken (inkl. Anzeige mehrdeutiger oder nicht gefundener Zeilen).
+4. Prüfen Sie die Live-Vorschau rechts und klicken Sie auf **`🖨️ Drucken / Als PDF`**, **`💾 Druck-HTML speichern`** oder (bei Namensschildern) **`💾 CSV speichern (Excel / Canva)`**.
 
 ---
 

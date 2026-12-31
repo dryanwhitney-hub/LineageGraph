@@ -313,6 +313,10 @@ pub struct PlacementSettingsDto {
     pub solved_origin_x: Option<f64>,
     #[serde(default)]
     pub solved_top_y: Option<f64>,
+    #[serde(default)]
+    pub show_panel_qr_codes: bool,
+    #[serde(default)]
+    pub panel_qr_base_url: Option<String>,
 }
 
 impl Default for PlacementSettingsDto {
@@ -331,6 +335,8 @@ impl Default for PlacementSettingsDto {
             edge_line_spacing_px: default_edge_line_spacing_px(),
             solved_origin_x: None,
             solved_top_y: None,
+            show_panel_qr_codes: false,
+            panel_qr_base_url: None,
         }
     }
 }
@@ -377,7 +383,7 @@ pub struct GroupDesignRuleDto {
 pub struct SubtreeMountRuleDto {
     pub anchor_person_id: String,
     pub sub_document_id: String,
-    pub display_mode: String, // "inline" | "capsule"
+    pub display_mode: String, // "inline" | "capsule" | "detached_panel"
     #[serde(default)]
     pub relative_delta_x: f64,
     #[serde(default)]
@@ -424,6 +430,8 @@ pub struct DesignDocumentDto {
     pub placement_settings: PlacementSettingsDto,
     #[serde(default)]
     pub known_person_ids: Vec<String>,
+    #[serde(default = "default_true")]
+    pub show_master_root_tree: bool,
     #[serde(default)]
     pub target_zones: Vec<DesignTargetZoneDto>,
     pub created_at: String,
@@ -704,13 +712,14 @@ pub fn load_design_document(conn: &Connection, document_id: &str) -> Result<Desi
             "SELECT id, name, root_person_id, document_kind, growth_direction, lineage_policy,
                     routing_style, enable_line_bridges, card_density_profile, card_config_json,
                     bg_asset_id, bg_config_json, placement_settings_json, known_person_ids_json,
-                    created_at, updated_at
+                    show_master_root_tree, created_at, updated_at
              FROM design_documents WHERE id = ?1",
             [document_id],
             |r| {
                 let card_config_json: String = r.get(9)?;
                 let placement_json: String = r.get(12)?;
                 let known_json: String = r.get(13)?;
+                let show_master_root_tree = r.get::<_, i32>(14).unwrap_or(1) != 0;
 
                 let card_display_config = serde_json::from_str::<CardDisplayConfigDto>(&card_config_json)
                     .ok()
@@ -736,9 +745,10 @@ pub fn load_design_document(conn: &Connection, document_id: &str) -> Result<Desi
                     bg_config_json: r.get(11)?,
                     placement_settings,
                     known_person_ids,
+                    show_master_root_tree,
                     target_zones: Vec::new(),
-                    created_at: r.get(14)?,
-                    updated_at: r.get(15)?,
+                    created_at: r.get(15)?,
+                    updated_at: r.get(16)?,
                     person_rules: Vec::new(),
                     group_rules: Vec::new(),
                     subtree_mounts: Vec::new(),
@@ -1171,8 +1181,8 @@ pub fn save_design_document_checked(
             id, name, root_person_id, document_kind, growth_direction, lineage_policy,
             routing_style, enable_line_bridges, card_density_profile, card_config_json,
             bg_asset_id, bg_config_json, placement_settings_json, known_person_ids_json,
-            created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            show_master_root_tree, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
         ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             root_person_id = excluded.root_person_id,
@@ -1187,6 +1197,7 @@ pub fn save_design_document_checked(
             bg_config_json = excluded.bg_config_json,
             placement_settings_json = excluded.placement_settings_json,
             known_person_ids_json = excluded.known_person_ids_json,
+            show_master_root_tree = excluded.show_master_root_tree,
             updated_at = excluded.updated_at",
         params![
             doc.id,
@@ -1203,6 +1214,7 @@ pub fn save_design_document_checked(
             doc.bg_config_json,
             placement_settings_json,
             known_person_ids_json,
+            if doc.show_master_root_tree { 1 } else { 0 },
             doc.created_at,
             doc.updated_at
         ],
@@ -2623,6 +2635,7 @@ mod tests {
                 ..Default::default()
             },
             known_person_ids: vec!["I1".to_string()],
+            show_master_root_tree: true,
             target_zones: vec![
                 DesignTargetZoneDto {
                     id: "z_poly".to_string(),
@@ -2733,6 +2746,7 @@ mod tests {
             bg_config_json: None,
             placement_settings: PlacementSettingsDto::default(),
             known_person_ids: vec!["I1".to_string()],
+            show_master_root_tree: true,
             target_zones: Vec::new(),
             created_at: String::new(),
             updated_at: String::new(),
@@ -2845,6 +2859,7 @@ mod tests {
             bg_config_json: None,
             placement_settings: PlacementSettingsDto::default(),
             known_person_ids: vec!["I2".to_string()],
+            show_master_root_tree: true,
             target_zones: Vec::new(),
             created_at: String::new(),
             updated_at: String::new(),
@@ -2882,6 +2897,7 @@ mod tests {
             bg_config_json: None,
             placement_settings: PlacementSettingsDto::default(),
             known_person_ids: vec!["I1".to_string(), "I2".to_string()],
+            show_master_root_tree: true,
             target_zones: Vec::new(),
             created_at: String::new(),
             updated_at: String::new(),
@@ -3068,5 +3084,119 @@ mod tests {
             )
             .unwrap();
         assert_eq!(old_count, 0);
+    }
+
+    #[test]
+    fn test_tafel_composer_detached_panel_and_master_root_toggle_roundtrip() {
+        let mut conn = seed_v2_database_with_data();
+        crate::db::ensure_design_v3_schema(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO individuals (id, xref_id, given_name, surname, sex, json_data)
+             VALUES ('I1', 'I1', 'Ahnherr', 'Test', 'M', '{}'),
+                    ('I2', 'I2', 'Zweig', 'Test', 'F', '{}');",
+        )
+        .unwrap();
+
+        let sub_doc = DesignDocumentDto {
+            id: "sub_panel_1".to_string(),
+            name: "Nordzweig".to_string(),
+            root_person_id: "I2".to_string(),
+            document_kind: "subtree".to_string(),
+            growth_direction: "bottom_up".to_string(),
+            lineage_policy: "patrilinear".to_string(),
+            routing_style: "orthogonal_bus".to_string(),
+            enable_line_bridges: true,
+            card_density_profile: "standard".to_string(),
+            card_config_json: "{}".to_string(),
+            card_display_config: None,
+            bg_asset_id: None,
+            bg_config_json: None,
+            placement_settings: PlacementSettingsDto::default(),
+            known_person_ids: vec!["I2".to_string()],
+            show_master_root_tree: true,
+            target_zones: Vec::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            person_rules: Vec::new(),
+            group_rules: Vec::new(),
+            subtree_mounts: Vec::new(),
+            edge_waypoints: Vec::new(),
+        };
+        save_design_document(&mut conn, sub_doc, false).unwrap();
+
+        let mut ps = PlacementSettingsDto::default();
+        ps.show_panel_qr_codes = true;
+        ps.panel_qr_base_url = Some("https://lineagegraph-viewer.web.app/treffen/".to_string());
+
+        let master_doc = DesignDocumentDto {
+            id: "master_tafel".to_string(),
+            name: "Wandposter 2026".to_string(),
+            root_person_id: "I1".to_string(),
+            document_kind: "master".to_string(),
+            growth_direction: "bottom_up".to_string(),
+            lineage_policy: "patrilinear".to_string(),
+            routing_style: "orthogonal_bus".to_string(),
+            enable_line_bridges: true,
+            card_density_profile: "standard".to_string(),
+            card_config_json: "{}".to_string(),
+            card_display_config: None,
+            bg_asset_id: None,
+            bg_config_json: None,
+            placement_settings: ps,
+            known_person_ids: vec!["I1".to_string(), "I2".to_string()],
+            show_master_root_tree: false,
+            target_zones: Vec::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            person_rules: Vec::new(),
+            group_rules: Vec::new(),
+            subtree_mounts: vec![SubtreeMountRuleDto {
+                anchor_person_id: "I2".to_string(),
+                sub_document_id: "sub_panel_1".to_string(),
+                display_mode: "detached_panel".to_string(),
+                relative_delta_x: 0.0,
+                target_zone_id: None,
+                detach_from_level_bands: true,
+                auto_transform: Transform2DDto::default(),
+                layout_override: LayoutOverrideDto::default(),
+            }],
+            edge_waypoints: Vec::new(),
+        };
+        save_design_document(&mut conn, master_doc, false).unwrap();
+
+        let loaded = load_design_document(&conn, "master_tafel").unwrap();
+        assert!(!loaded.show_master_root_tree);
+        assert!(loaded.placement_settings.show_panel_qr_codes);
+        assert_eq!(
+            loaded.placement_settings.panel_qr_base_url.as_deref(),
+            Some("https://lineagegraph-viewer.web.app/treffen/")
+        );
+        assert_eq!(loaded.subtree_mounts.len(), 1);
+        assert_eq!(loaded.subtree_mounts[0].display_mode, "detached_panel");
+
+        // Legacy JSON without show_master_root_tree must default to true
+        let legacy_json = serde_json::json!({
+            "id": "legacy",
+            "name": "Legacy",
+            "root_person_id": "I1",
+            "document_kind": "master",
+            "growth_direction": "bottom_up",
+            "lineage_policy": "patrilinear",
+            "routing_style": "orthogonal_bus",
+            "enable_line_bridges": true,
+            "card_density_profile": "standard",
+            "card_config_json": "{}",
+            "bg_asset_id": null,
+            "bg_config_json": null,
+            "created_at": "",
+            "updated_at": "",
+            "person_rules": [],
+            "group_rules": [],
+            "subtree_mounts": [],
+            "edge_waypoints": []
+        });
+        let legacy: DesignDocumentDto = serde_json::from_value(legacy_json).unwrap();
+        assert!(legacy.show_master_root_tree);
+        assert!(!legacy.placement_settings.show_panel_qr_codes);
     }
 }

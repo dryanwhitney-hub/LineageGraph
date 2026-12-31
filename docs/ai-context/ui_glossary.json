@@ -53,12 +53,27 @@
         "en": "Design Studio"
       },
       "purpose": {
-        "de": "Hierarchische Master-/Zweig-Layouts, Zielzonen, Wappen, Pinning und .lgai.json-Austausch",
-        "en": "Hierarchical master/subtree layouts, target zones, crests, pinning, and .lgai.json exchange"
+        "de": "Hierarchische Master-/Zweig-Layouts, Tafel-Composer (Mehrstamm-Wandposter & QR-Anker), Zielzonen, Wappen, Pinning und .lgai.json-Austausch",
+        "en": "Hierarchical master/subtree layouts, Poster Board Composer (multi-stem wall posters & QR anchors), target zones, crests, pinning, and .lgai.json exchange"
       },
       "guide_section": {
         "de": "24-stammbaum-design-studio",
         "en": "24-family-tree-design-studio"
+      }
+    },
+    {
+      "id": "design_tafel_composer",
+      "label": {
+        "de": "Design Studio → Tafel-Composer",
+        "en": "Design Studio → Poster Board Composer"
+      },
+      "purpose": {
+        "de": "Eigenständige Stamm-Tafeln (detached_panel), Master-Übersicht an/aus, Auto-Grid-Anordnung und offline Vektor-QR-Anker für Großformat-Wandposter",
+        "en": "Detached stem panels (detached_panel), master overview toggle, Auto-Grid arrangement, and offline vector QR anchors for large-format wall posters"
+      },
+      "guide_section": {
+        "de": "249-tafel-composer-mehrstamm-wandposter--stamm-tafeln",
+        "en": "249-poster-board-composer-multi-stem-wall-posters--stem-panels"
       }
     },
     {
@@ -122,14 +137,29 @@
       }
     },
     {
-      "id": "ai_staging_modal",
+      "id": "event_print_export",
       "label": {
-        "de": "KI-Vorschlagskorb (Human-in-the-Loop)",
-        "en": "AI Suggestion Basket (Human-in-the-Loop)"
+        "de": "Export → Event & Drucksachen",
+        "en": "Export → Event & Printables"
       },
       "purpose": {
-        "de": "Prüfen, Übernehmen, Verwerfen oder im Merge-Dialog öffnen von ai_draft-Vorschlägen",
-        "en": "Inspect, accept, reject, or open in Merge Dialog for ai_draft proposals"
+        "de": "Offline-Vektor-QR-Namensschilder (inkl. Anmelde-CSV-Abgleich & CSV-Export), Falt-Tischaufsteller, Korrekturkarten und Forschungslücken-Plakat",
+        "en": "Offline vector QR name badges (incl. registration CSV matching & CSV export), foldable table tents, correction cards, and research gap poster"
+      },
+      "guide_section": {
+        "de": "266-event--drucksachen-qr-namensschilder-tischaufsteller-korrekturkarten--forschungslücken-plakat",
+        "en": "266-event--printables-qr-name-badges-table-tents-correction-cards--research-gap-poster"
+      }
+    },
+    {
+      "id": "ai_staging_modal",
+      "label": {
+        "de": "Prüfkorb (KI & Gäste-Tickets)",
+        "en": "Review Inbox (AI & Guest Tickets)"
+      },
+      "purpose": {
+        "de": "Prüfen, Importieren (.lgpatch / WhatsApp LGPATCH1-Blöcke), Übernehmen oder Verwerfen von KI-Entwürfen (ai_draft) und Gäste-Tickets (guest_ticket)",
+        "en": "Inspect, batch-import (.lgpatch / WhatsApp LGPATCH1 blocks), accept, or reject AI drafts (ai_draft) and guest tickets (guest_ticket)"
       },
       "guide_section": {
         "de": "295-ki-vorschlagskorb-human-in-the-loop",

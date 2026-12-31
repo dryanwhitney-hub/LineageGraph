@@ -13,6 +13,7 @@ import {
   type DesignCardConfig,
 } from '../types/design';
 import { buildDesignSceneGraph } from '../domain/design/sceneGraphBuilder';
+import { computeAutoGridPlacements } from '../domain/design/tafelComposer';
 import { DENSITY_PROFILE_SPECS } from '../domain/design/cardMetrics';
 import {
   BRANCH_GAP_X,
@@ -136,6 +137,8 @@ interface PlacementSettingsDto {
   edge_line_spacing_px?: number;
   solved_origin_x?: number | null;
   solved_top_y?: number | null;
+  show_panel_qr_codes?: boolean;
+  panel_qr_base_url?: string | null;
 }
 
 interface PersonDesignRuleDto {
@@ -202,6 +205,7 @@ export interface DesignDocumentDto {
   bg_config_json: string | null;
   placement_settings?: PlacementSettingsDto;
   known_person_ids?: string[];
+  show_master_root_tree?: boolean;
   target_zones?: DesignTargetZoneDto[];
   created_at: string;
   updated_at: string;
@@ -386,6 +390,8 @@ function dtoToPlacementSettings(dto?: PlacementSettingsDto | null): PlacementSet
     edgeLineSpacingPx: dto.edge_line_spacing_px ?? def.edgeLineSpacingPx ?? 8,
     solvedOriginX: dto.solved_origin_x ?? null,
     solvedTopY: dto.solved_top_y ?? null,
+    showPanelQrCodes: Boolean(dto.show_panel_qr_codes),
+    panelQrBaseUrl: dto.panel_qr_base_url ?? undefined,
   };
 }
 
@@ -411,6 +417,8 @@ function placementSettingsToDto(ps?: PlacementSettings | null): PlacementSetting
     edge_line_spacing_px: s.edgeLineSpacingPx ?? 8,
     solved_origin_x: s.solvedOriginX ?? null,
     solved_top_y: s.solvedTopY ?? null,
+    show_panel_qr_codes: Boolean(s.showPanelQrCodes),
+    panel_qr_base_url: s.panelQrBaseUrl ?? null,
   };
 }
 
@@ -470,7 +478,12 @@ export function dtoToModel(dto: DesignDocumentDto): DesignDocumentModel {
     subtreeMounts[m.anchor_person_id] = {
       anchorPersonId: m.anchor_person_id,
       subDocumentId: m.sub_document_id,
-      displayMode: m.display_mode === 'capsule' ? 'capsule' : 'inline',
+      displayMode:
+        m.display_mode === 'detached_panel'
+          ? 'detached_panel'
+          : m.display_mode === 'capsule'
+          ? 'capsule'
+          : 'inline',
       relativeDeltaX: ovr.offsetX,
       targetZoneId: m.target_zone_id ?? null,
       detachFromLevelBands: Boolean(m.detach_from_level_bands),
@@ -516,6 +529,7 @@ export function dtoToModel(dto: DesignDocumentDto): DesignDocumentModel {
     bgConfig: { ...DEFAULT_BACKGROUND_CONFIG, ...parsedBgCfg },
     placementSettings: dtoToPlacementSettings(dto.placement_settings),
     knownPersonIds: Array.isArray(dto.known_person_ids) ? [...dto.known_person_ids] : [],
+    showMasterRootTree: dto.show_master_root_tree !== false,
     targetZones: (dto.target_zones || []).map(dtoToTargetZone),
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
@@ -543,6 +557,7 @@ function modelToDto(m: DesignDocumentModel): DesignDocumentDto {
     bg_config_json: JSON.stringify(m.bgConfig),
     placement_settings: placementSettingsToDto(m.placementSettings),
     known_person_ids: [...(m.knownPersonIds || [])],
+    show_master_root_tree: m.showMasterRootTree !== false,
     target_zones: (m.targetZones || []).map(targetZoneToDto),
     created_at: m.createdAt,
     updated_at: m.updatedAt,
@@ -615,6 +630,7 @@ function createFreshDocument(
     bgConfig: { ...DEFAULT_BACKGROUND_CONFIG },
     placementSettings: createDefaultPlacementSettings(),
     knownPersonIds: [],
+    showMasterRootTree: true,
     targetZones: [],
     createdAt: now,
     updatedAt: now,
@@ -970,11 +986,29 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     void layoutRevision.value;
     const b = currentBundle.value;
     if (!b) return null;
+    const branchMetaByAnchorId = new Map<string, { color?: string; shortCode?: string; henryCode?: string }>();
+    const idx = resolvedBranchIndex.value;
+    if (idx?.branchByAnchorId) {
+      for (const [aid, br] of idx.branchByAnchorId.entries()) {
+        branchMetaByAnchorId.set(aid, {
+          color: br.color || undefined,
+          shortCode: br.short_code || undefined,
+          henryCode: br.henryCode || undefined,
+        });
+      }
+    }
+    let defaultQrBaseUrl: string | undefined;
+    try {
+      defaultQrBaseUrl = localStorage.getItem('lineagegraph_share_viewer_url') || undefined;
+    } catch {
+      defaultQrBaseUrl = undefined;
+    }
     return buildDesignSceneGraph(
       b,
       persons.value,
       resolveLocale(locale.value) ?? FALLBACK_LOCALE,
-      routedGlobalEdges.value
+      routedGlobalEdges.value,
+      { branchMetaByAnchorId, defaultQrBaseUrl }
     );
   });
 
@@ -3016,6 +3050,116 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     if (!doc || !mount || mount.displayMode === mode) return;
     pushUndoSnapshot();
     mount.displayMode = mode;
+    if (mode === 'detached_panel') {
+      mount.detachFromLevelBands = true;
+    }
+    saveDraftToLocal();
+  }
+
+  function setShowMasterRootTree(show: boolean) {
+    const doc = activeDocument.value;
+    if (!doc || (doc.showMasterRootTree !== false) === show) return;
+    pushUndoSnapshot();
+    doc.showMasterRootTree = show;
+    saveDraftToLocal();
+  }
+
+  function setShowPanelQrCodes(enabled: boolean, baseUrl?: string) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    pushUndoSnapshot();
+    if (!doc.placementSettings) {
+      doc.placementSettings = createDefaultPlacementSettings();
+    }
+    doc.placementSettings.showPanelQrCodes = enabled;
+    if (baseUrl !== undefined) {
+      doc.placementSettings.panelQrBaseUrl = baseUrl.trim() || undefined;
+    } else if (enabled && !doc.placementSettings.panelQrBaseUrl) {
+      try {
+        const synced = localStorage.getItem('lineagegraph_share_viewer_url');
+        if (synced) doc.placementSettings.panelQrBaseUrl = synced;
+      } catch {}
+    }
+    saveDraftToLocal();
+  }
+
+  function setAllSubtreesDisplayMode(mode: SubtreeDisplayMode) {
+    const doc = activeDocument.value;
+    if (!doc) return;
+    const mounts = Object.values(doc.subtreeMounts || {});
+    if (mounts.length === 0) return;
+    pushUndoSnapshot();
+    for (const m of mounts) {
+      m.displayMode = mode;
+      if (mode === 'detached_panel') {
+        m.detachFromLevelBands = true;
+      }
+    }
+    saveDraftToLocal();
+  }
+
+  function autoArrangeDetachedPanelsGrid(columns?: number) {
+    const doc = activeDocument.value;
+    const sg = sceneGraph.value;
+    if (!doc || !sg) return;
+    const detachedFrames = sg.subtreeFrames.filter(
+      f => f.parentDocumentId === doc.id && f.displayMode === 'detached_panel'
+    );
+    if (detachedFrames.length === 0) return;
+
+    let masterBounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+    if (doc.showMasterRootTree !== false) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const c of sg.cards) {
+        if (c.ownerDocumentId !== doc.id) continue;
+        if (c.worldAabb.minX < minX) minX = c.worldAabb.minX;
+        if (c.worldAabb.minY < minY) minY = c.worldAabb.minY;
+        if (c.worldAabb.maxX > maxX) maxX = c.worldAabb.maxX;
+        if (c.worldAabb.maxY > maxY) maxY = c.worldAabb.maxY;
+      }
+      if (Number.isFinite(minX)) {
+        masterBounds = { minX, minY, maxX, maxY };
+      }
+    }
+
+    const placements = computeAutoGridPlacements(
+      detachedFrames.map(f => ({
+        anchorPersonId: f.anchorPersonId,
+        subDocumentId: f.subDocumentId,
+        name: f.subDocumentName,
+        baseX: f.x,
+        baseY: f.y,
+        width: f.width,
+        height: f.height,
+        isPinned: f.isPinned,
+      })),
+      masterBounds,
+      { columns, gapX: 80, gapY: 90, masterGapY: 110, originX: 100, originY: 100 }
+    );
+    if (placements.length === 0) return;
+
+    pushUndoSnapshot();
+    for (const pl of placements) {
+      const mount = doc.subtreeMounts[pl.anchorPersonId];
+      if (!mount) continue;
+      mount.detachFromLevelBands = true;
+      mount.autoTransform = {
+        x: pl.autoTransformX,
+        y: pl.autoTransformY,
+        rotationDeg: 0,
+        scale: 1,
+      };
+      mount.layoutOverride = {
+        ...mount.layoutOverride,
+        offsetX: 0,
+        offsetY: 0,
+        rotationDeg: 0,
+        scale: 1,
+      };
+    }
     saveDraftToLocal();
   }
 
@@ -4916,6 +5060,10 @@ export function useDesignStudioStore(options: UseDesignStudioOptions) {
     openSubtreeFromCatalog,
     unmountSubtree,
     setSubtreeDisplayMode,
+    setShowMasterRootTree,
+    setShowPanelQrCodes,
+    setAllSubtreesDisplayMode,
+    autoArrangeDetachedPanelsGrid,
     setSubtreeTransformLive,
     commitSubtreeTransform,
     toggleSubtreePinned,

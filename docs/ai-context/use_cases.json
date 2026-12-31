@@ -638,8 +638,8 @@
         "en": "Share family tree encrypted for iOS, Android & Desktop (.lgview & PWA web package)"
       },
       "summary": {
-        "de": "AES-256-GCM-verschlüsselte .lgview-Dateien oder ein selbst hostbares statisches PWA-Web-Paket (.zip) mit Datenschutzstufen, Mein Einstieg, Verwandtschafts-Finder, 2D-QR-Scanner und Offline-Modus erzeugen.",
-        "en": "Create AES-256-GCM encrypted .lgview files or a self-hostable static PWA web package (.zip) with privacy levels, My Start, Relationship Finder, 2D QR scanner, and offline support."
+        "de": "AES-256-GCM-verschlüsselte .lgview-Dateien oder ein selbst hostbares statisches PWA-Web-Paket (.zip) mit Datenschutzstufen, Event-Ablaufdatum/RAM-Only, Mein Einstieg, Verwandtschafts-Finder, 2-Stufen-QR-Scanner, Statistik- & Fakten-Dashboard und Offline-Modus erzeugen.",
+        "en": "Create AES-256-GCM encrypted .lgview files or a self-hostable static PWA web package (.zip) with privacy levels, event expiration/RAM-Only mode, My Start, Relationship Finder, 2-stage QR scanner, Statistics & Facts dashboard, and offline support."
       },
       "preconditions": {
         "de": [
@@ -676,12 +676,14 @@
         "de": [
           "Die .lgview-Datei und die Passphrase stets über zwei getrennte Kanäle weitergeben (Zero-Knowledge: ohne Passphrase ist keine Entschlüsselung möglich)",
           "Selbst gehostete .zip-Web-Pakete müssen über HTTPS ausgeliefert werden, damit Service Worker (Offline-Nutzung) und Kamera-/QR-Scanner auf iOS/Android funktionieren",
-          "Eine einzelne gehostete Viewer-URL kann dauerhaft beliebig viele getrennte Stammbäume im lokalen IndexedDB-Speicher verwalten"
+          "Eine einzelne gehostete Viewer-URL kann dauerhaft beliebig viele getrennte Stammbäume im lokalen IndexedDB-Speicher verwalten",
+          "Für temporäre Voll-Daten-Deployments (z. B. Familientreffen) den Event-Modus mit Ablaufdatum (until_expiry) oder den strengen RAM-Only-Modus (ram_only) wählen, damit Daten nach dem Event nicht dauerhaft offline im Browser-Cache bleiben."
         ],
         "en": [
           "Always send the .lgview file and the passphrase via two separate channels (Zero-Knowledge: recovery without the passphrase is impossible)",
           "Self-hosted .zip web packages must be served over HTTPS so the Service Worker (offline mode) and camera/QR scanner work on iOS/Android",
-          "A single hosted viewer URL can permanently store and switch between multiple separate family trees in local IndexedDB storage"
+          "A single hosted viewer URL can permanently store and switch between multiple separate family trees in local IndexedDB storage",
+          "For temporary full-data deployments (e.g. family reunions), use Event mode with an expiration date (until_expiry) or strict RAM-Only mode (ram_only) so full data does not remain permanently cached offline in guest browsers."
         ]
       }
     },
@@ -898,6 +900,110 @@
         "en": [
           "CloudSafe profiles never allow Tier 3 or local media tools (always 403 Forbidden)",
           "The one-time token is shown only once on creation/rotation and stored as a SHA-256 hash in mcp_config.json"
+        ]
+      }
+    },
+    {
+      "id": "event_printables_reunion",
+      "category": "export_and_sharing",
+      "execution_mode": "ui_only",
+      "title": {
+        "de": "Event & Drucksachen für Familientreffen erstellen",
+        "en": "Create event printables for family reunions"
+      },
+      "summary": {
+        "de": "Offline-Vektor-QR-Namensschilder, Falt-Tischaufsteller, A6-Korrekturkarten und A3/A4-Forschungslücken-Plakate direkt als Druck-HTML oder CSV exportieren.",
+        "en": "Export offline vector QR name badges, foldable table tents, A6 correction cards, and A3/A4 research gap posters directly as print-ready HTML or CSV."
+      },
+      "preconditions": {
+        "de": [
+          "Aktiver Stammbaum mit gewähltem Stammahne"
+        ],
+        "en": [
+          "Active family tree with a selected root ancestor"
+        ]
+      },
+      "mcp_tools_applicable": [],
+      "ui_only_steps": {
+        "de": [
+          "Export-Center -> Event & Drucksachen öffnen",
+          "Dokumenttyp wählen (Namensschilder, Tischaufsteller, Korrekturkarten oder Lücken-Plakat) und optional Anmeldeliste (CSV) abgleichen",
+          "Live-Vorschau prüfen und als PDF drucken, Druck-HTML speichern oder Namensschilder-CSV exportieren"
+        ],
+        "en": [
+          "Open Export Center -> Event & Printables",
+          "Pick document type (Name Badges, Table Tents, Correction Cards, or Gap Poster) and optionally match a registration CSV",
+          "Review the live preview and print to PDF, save print HTML, or export the badge CSV"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "266-event--drucksachen-qr-namensschilder-tischaufsteller-korrekturkarten--forschungslücken-plakat"
+        ],
+        "en": [
+          "266-event--printables-qr-name-badges-table-tents-correction-cards--research-gap-poster"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "Das optionale Event-Passwort für Tischaufsteller wird niemals dauerhaft gespeichert",
+          "Alle QR-Codes werden vollständig offline als Vektor-SVG erzeugt"
+        ],
+        "en": [
+          "The optional table-tent event password is never persisted",
+          "All QR codes are generated completely offline as vector SVGs"
+        ]
+      }
+    },
+    {
+      "id": "tafel_composer_wall_poster",
+      "category": "design_and_export",
+      "execution_mode": "ui_only",
+      "title": {
+        "de": "Mehrstamm-Wandposter im Tafel-Composer erstellen",
+        "en": "Build a multi-stem wall poster in Poster Board Composer"
+      },
+      "summary": {
+        "de": "Ausgelagerte Stämme als eigenständige Tafeln ohne Kreuzlinien auf einem gemeinsamen Poster anordnen, optional mit QR-Ankern und ein-/ausblendbarer Master-Übersicht.",
+        "en": "Arrange mounted stems as independent panels with zero cross-poster edges on a single poster, with optional QR anchors and toggleable master overview."
+      },
+      "preconditions": {
+        "de": [
+          "Master-Design mit mindestens einem ausgelagerten Sub-Baum"
+        ],
+        "en": [
+          "Master design document with at least one mounted subtree"
+        ]
+      },
+      "mcp_tools_applicable": [],
+      "ui_only_steps": {
+        "de": [
+          "Design Studio -> Tafel-Composer öffnen",
+          "Alle Stämme als Tafel umstellen, Master-Übersicht und QR-Anker nach Bedarf aktivieren",
+          "Mit 'Stämme auf Tafel anordnen (Auto-Grid)' ausrichten und über Grafik-Export speichern"
+        ],
+        "en": [
+          "Open Design Studio -> Board Composer",
+          "Convert all stems to panels and toggle master overview or QR anchors as needed",
+          "Click 'Arrange panels in grid (Auto-Grid)' and export via Graphics Export"
+        ]
+      },
+      "user_guide_sections": {
+        "de": [
+          "249-tafel-composer-mehrstamm-wandposter--stamm-tafeln"
+        ],
+        "en": [
+          "249-poster-board-composer-multi-stem-wall-posters--stem-panels"
+        ]
+      },
+      "pitfalls": {
+        "de": [
+          "Angepinnte Stamm-Tafeln werden beim Auto-Grid bewusst übersprungen",
+          "Alle Verbindungen innerhalb einer Stamm-Tafel bleiben strikt im Panel gekapselt"
+        ],
+        "en": [
+          "Pinned stem panels are intentionally preserved during Auto-Grid",
+          "All edges inside a stem panel stay strictly inside that panel with zero cross-poster lines"
         ]
       }
     }

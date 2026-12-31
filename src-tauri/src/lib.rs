@@ -7299,6 +7299,22 @@ fn list_ai_staging_proposals(
 }
 
 #[tauri::command]
+fn import_guest_patch_input(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    raw_input: String,
+) -> Result<mcp_staging::GuestPatchImportResultDto, String> {
+    let (res, pending) = {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        let res = mcp_staging::import_guest_patch_input(&conn, &raw_input)?;
+        let pending = mcp_staging::count_pending_proposals(&conn).unwrap_or(0);
+        (res, pending)
+    };
+    let _ = app.emit("mcp://staging-updated", pending);
+    Ok(res)
+}
+
+#[tauri::command]
 fn count_pending_ai_staging_proposals(state: State<AppState>) -> Result<usize, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     mcp_staging::count_pending_proposals(&conn)
@@ -7576,6 +7592,7 @@ pub fn run() {
             clear_mcp_audit_log,
             sync_design_live_metrics,
             list_ai_staging_proposals,
+            import_guest_patch_input,
             count_pending_ai_staging_proposals,
             accept_ai_staging_proposal,
             reject_ai_staging_proposal,
@@ -8894,6 +8911,7 @@ mod tests {
             bg_config_json: None,
             placement_settings: Default::default(),
             known_person_ids: vec![],
+            show_master_root_tree: true,
             target_zones: vec![],
             created_at: "2026-11-13T12:00:00Z".to_string(),
             updated_at: "2026-11-13T12:00:00Z".to_string(),
@@ -8920,6 +8938,7 @@ mod tests {
             bg_config_json: None,
             placement_settings: Default::default(),
             known_person_ids: vec![],
+            show_master_root_tree: true,
             target_zones: vec![],
             created_at: "2026-11-13T12:00:00Z".to_string(),
             updated_at: "2026-11-13T12:00:00Z".to_string(),
@@ -9302,6 +9321,7 @@ mod tests {
             bg_config_json: None,
             placement_settings: Default::default(),
             known_person_ids: Vec::new(),
+            show_master_root_tree: true,
             target_zones: Vec::new(),
             created_at: String::new(),
             updated_at: String::new(),

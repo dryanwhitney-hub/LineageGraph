@@ -3,6 +3,7 @@ import { ref, watch, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ExportPersonInput } from '../utils/exportTreeBuilder';
 import MobileShareExportPane from './export/MobileShareExportPane.vue';
+import EventPrintExportPane from './export/EventPrintExportPane.vue';
 import DesignImageExportPane from './export/DesignImageExportPane.vue';
 import LatexExportPane from './export/LatexExportPane.vue';
 import GedcomExportPane from './export/GedcomExportPane.vue';
@@ -36,8 +37,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-// Export Modul Tabs (Teilen & Mobil, Stammbaum Design Bild, LaTeX/PDF, CSV, GEDCOM)
-const activeExportModuleTab = ref<'pwa_share' | 'design_image' | 'pdf' | 'csv' | 'gedcom'>('pwa_share');
+// Export Modul Tabs (Teilen & Mobil, Event & Drucksachen, Stammbaum Design Bild, LaTeX/PDF, CSV, GEDCOM)
+const activeExportModuleTab = ref<'pwa_share' | 'event_print' | 'design_image' | 'pdf' | 'csv' | 'gedcom'>('pwa_share');
 
 const selectedExportRootId = ref<string>('');
 const exportStartCode = ref<string>('1');
@@ -113,6 +114,14 @@ watch(
         <button
           type="button"
           class="module-tab-btn"
+          :class="{ active: activeExportModuleTab === 'event_print' }"
+          @click="activeExportModuleTab = 'event_print'"
+        >
+          🎉 {{ t('export_tab_event_print') }}
+        </button>
+        <button
+          type="button"
+          class="module-tab-btn"
           :class="{ active: activeExportModuleTab === 'design_image' }"
           @click="activeExportModuleTab = 'design_image'"
         >
@@ -148,6 +157,17 @@ watch(
     <!-- Modul-Ansicht 0: Plattformübergreifendes Teilen & Mobil (iOS / Android / PWA) -->
     <MobileShareExportPane
       v-if="activeExportModuleTab === 'pwa_share'"
+      :persons="persons"
+      :root-ancestors="rootAncestors"
+      :active-proband-id="activeProbandId"
+      v-model:selected-export-root-id="selectedExportRootId"
+      v-model:export-start-code="exportStartCode"
+      @select-proband="id => emit('select-proband', id)"
+    />
+
+    <!-- Modul-Ansicht 0b: Event & Drucksachen (QR-Namensschilder, Tischaufsteller, Korrekturkarten, Lücken-Plakat) -->
+    <EventPrintExportPane
+      v-else-if="activeExportModuleTab === 'event_print'"
       :persons="persons"
       :root-ancestors="rootAncestors"
       :active-proband-id="activeProbandId"
